@@ -16,6 +16,9 @@ limitations under the License.
 
 package v1alpha1
 
+// FinalizerCleanup is set by the operator on WorkspaceUsers and Workspaces (FP2-F-02, FP2-F-11).
+const FinalizerCleanup = "ide.appscape.xyz/cleanup"
+
 // Annotations on a Workspace, set by the web UI when needed.
 const (
 	// AnnotationDeleteData deletes the home volume together with the workspace (ADR-0005).
@@ -30,14 +33,17 @@ const (
 const (
 	// ConditionNamespaceReady is true when the user namespace and its policies exist (ADR-0004).
 	ConditionNamespaceReady = "NamespaceReady"
+	// ConditionDeletionBlocked is true while a deleted user still has workspaces or retained
+	// volumes (FP2-F-02).
+	ConditionDeletionBlocked = "DeletionBlocked"
 )
 
 // Condition types of a Workspace.
 const (
 	// ConditionTemplateFound is true when the referenced WorkspaceTemplate exists.
 	ConditionTemplateFound = "TemplateFound"
-	// ConditionOwnerActive is false while the owner is disabled; the workspace is stopped then
-	// (ADR-0007).
+	// ConditionOwnerActive is false while the owner is disabled or missing, or does not match the
+	// namespace; the workspace is stopped then (ADR-0007, FP2-F-05).
 	ConditionOwnerActive = "OwnerActive"
 	// ConditionVolumeReady is true when the home volume is bound.
 	ConditionVolumeReady = "VolumeReady"
@@ -49,10 +55,41 @@ const (
 
 // Condition reasons shared by the operator and the web UI.
 const (
+	// ReasonOwnerActive: the owner exists, is enabled and matches the namespace.
+	ReasonOwnerActive = "OwnerActive"
 	// ReasonOwnerDisabled is the reason of OwnerActive=False (ADR-0007).
 	ReasonOwnerDisabled = "OwnerDisabled"
+	// ReasonOwnerNotFound: the owning WorkspaceUser does not exist.
+	ReasonOwnerNotFound = "OwnerNotFound"
 	// ReasonOwnerMismatch marks a workspace whose owner does not match its namespace (FP2-F-05).
 	ReasonOwnerMismatch = "OwnerMismatch"
+
+	// ReasonTemplateFound and ReasonTemplateNotFound are the reasons of TemplateFound.
+	ReasonTemplateFound    = "TemplateFound"
+	ReasonTemplateNotFound = "TemplateNotFound"
+
+	// ReasonVolumeBound and ReasonVolumePending describe the binding of the home volume.
+	ReasonVolumeBound   = "Bound"
+	ReasonVolumePending = "Pending"
 	// ReasonVolumeConflict marks a retained volume that was not adopted (ADR-0005).
 	ReasonVolumeConflict = "VolumeConflict"
+	// ReasonExpansionNotSupported: spec.storage grew, but the StorageClass cannot expand (FP2-F-10).
+	ReasonExpansionNotSupported = "ExpansionNotSupported"
+	// ReasonResizing: the volume is being expanded.
+	ReasonResizing = "Resizing"
+
+	// Reasons of PodReady.
+	ReasonPodReady         = "PodReady"
+	ReasonPodStarting      = "Starting"
+	ReasonPodStopped       = "Stopped"
+	ReasonProgressDeadline = "ProgressDeadlineExceeded"
+
+	// Reasons of NamespaceReady.
+	ReasonNamespaceReady       = "NamespaceReady"
+	ReasonNamespaceTerminating = "NamespaceTerminating"
+
+	// Reasons of DeletionBlocked.
+	ReasonWorkspacesExist      = "WorkspacesExist"
+	ReasonRetainedVolumesExist = "RetainedVolumesExist"
+	ReasonNamespaceDeleting    = "NamespaceDeleting"
 )

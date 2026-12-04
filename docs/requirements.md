@@ -203,7 +203,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 | ServiceAccount | Permissions |
 | --- | --- |
 | Web UI | `workspaceusers`: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read; Secrets: read and write in the system namespace only; Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage; custom resources: read, update status and finalizers; Events: create |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage; StorageClasses: read (volume expansion, FP2-F-10); custom resources: read, patch (finalizers only), update status; Events (`events.k8s.io`): create |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -388,7 +388,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Goal:** a `Workspace` created with `kubectl` becomes a running code-server with a persistent home.
 
-- **FP2-F-01** MUST reconcile each `WorkspaceUser` into the namespace `ws-<username>` with labels and a LimitRange, and report `NamespaceReady` (ADR-0004).
+- **FP2-F-01** MUST reconcile each `WorkspaceUser` into the namespace `ws-<username>` with labels (including the Pod Security Admission profile `restricted`, which workspace pods meet) and a LimitRange, and report `NamespaceReady` (ADR-0004).
 - **FP2-F-02** MUST block the deletion of a `WorkspaceUser` with a finalizer while the user namespace still holds workspaces or retained volumes (condition with the reason); once it is empty, the operator deletes the namespace.
 - **FP2-F-03** MUST stop the workspaces of a disabled owner as in ADR-0007: scale their Deployments to 0 without changing `spec.running`, report phase `Stopped` with condition `OwnerActive=False` (reason `OwnerDisabled`), and restore the state of `spec.running` when the owner is enabled again. This is the operator part of FP4-F-17.
 - **FP2-F-04** MUST reconcile each `Workspace` into PVC, Deployment and Service as in section 5, idempotently with server-side apply (field manager `ide-operator`).

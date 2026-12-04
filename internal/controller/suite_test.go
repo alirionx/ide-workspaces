@@ -1,0 +1,219 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/builder"
+)
+
+// testStorageClass is the StorageClass the test operator puts on new home volumes.
+const testStorageClass = "test-expandable"
+
+var (
+	// k8s talks to the envtest API server directly, without the manager's cache.
+	k8s client.Client
+	// fixedNow is the time the test operator uses for retained-at annotations.
+	fixedNow = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(run(m))
+}
+
+func run(m *testing.M) int {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		fmt.Println("KUBEBUILDER_ASSETS is not set: skipping envtest tests (run them with `make test`)")
+		return m.Run()
+	}
+	// Operator logs only with TEST_LOG=1, to keep test output readable.
+	logOut := io.Discard
+	if os.Getenv("TEST_LOG") != "" {
+		logOut = os.Stderr
+	}
+	ctrl.SetLogger(zap.New(zap.UseDevMode(true), zap.WriteTo(logOut)))
+
+	env := &envtest.Environment{
+		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+		ErrorIfCRDPathMissing: true,
+	}
+	cfg, err := env.Start()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "starting envtest:", err)
+		return 1
+	}
+	defer func() { _ = env.Stop() }()
+
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	if err := idev1alpha1.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	if k8s, err = client.New(cfg, client.Options{Scheme: scheme}); err != nil {
+		fmt.Fprintln(os.Stderr, "creating client:", err)
+		return 1
+	}
+
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "creating manager:", err)
+		return 1
+	}
+	if err := (&WorkspaceUserReconciler{
+		Client: mgr.GetClient(),
+		LimitRange: builder.LimitRangeOptions{
+			DefaultCPU: resource.MustParse("500m"), DefaultMemory: resource.MustParse("512Mi"),
+		},
+	}).SetupWithManager(mgr); err != nil {
+		fmt.Fprintln(os.Stderr, "setting up WorkspaceUser reconciler:", err)
+		return 1
+	}
+	if err := (&WorkspaceReconciler{
+		Client:           mgr.GetClient(),
+		Recorder:         mgr.GetEventRecorder("ide-operator"),
+		StorageClassName: testStorageClass,
+		Now:              func() time.Time { return fixedNow },
+	}).SetupWithManager(mgr); err != nil {
+		fmt.Fprintln(os.Stderr, "setting up Workspace reconciler:", err)
+		return 1
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		if err := mgr.Start(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "manager stopped:", err)
+		}
+	}()
+	return m.Run()
+}
+
+func requireEnvtest(t *testing.T) {
+	t.Helper()
+	if k8s == nil {
+		t.Skip("envtest is not available (KUBEBUILDER_ASSETS is not set)")
+	}
+}
+
+// eventually retries check until it returns nil or the timeout passes.
+func eventually(t *testing.T, what string, check func() error) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	var err error
+	for time.Now().Before(deadline) {
+		if err = check(); err == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("%s: %v", what, err)
+}
+
+// consistently checks that check keeps returning nil for a short while.
+func consistently(t *testing.T, what string, check func() error) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := check(); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func get(obj client.Object, namespace, name string) error {
+	return k8s.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: name}, obj)
+}
+
+func newUser(name string) *idev1alpha1.WorkspaceUser {
+	return &idev1alpha1.WorkspaceUser{
+		Name: name,
+		Spec: idev1alpha1.WorkspaceUserSpec{
+			Auth: idev1alpha1.UserAuth{
+				Type: idev1alpha1.AuthOIDC,
+				OIDC: &idev1alpha1.OIDCAuth{Issuer: "https://login.example.org", Subject: name},
+			},
+		},
+	}
+}
+
+func newTemplate(name, image string) *idev1alpha1.WorkspaceTemplate {
+	res := idev1alpha1.TemplateResources{
+		CPU: resource.MustParse("1"), Memory: resource.MustParse("1Gi"), Storage: resource.MustParse("10Gi"),
+	}
+	return &idev1alpha1.WorkspaceTemplate{
+		Name: name,
+		Spec: idev1alpha1.WorkspaceTemplateSpec{
+			DisplayName: name, Image: image, Defaults: res, Limits: res,
+			Env: []idev1alpha1.EnvVar{{Name: "TZ", Value: "Europe/Berlin"}},
+		},
+	}
+}
+
+func newWorkspace(owner, name, template string) *idev1alpha1.Workspace {
+	return &idev1alpha1.Workspace{
+		Name: name, Namespace: "ws-" + owner,
+		Spec: idev1alpha1.WorkspaceSpec{
+			Owner: owner, Template: template, Image: "img:1", Running: true,
+			Resources: idev1alpha1.WorkspaceResources{CPU: resource.MustParse("1"), Memory: resource.MustParse("1Gi")},
+			Storage:   resource.MustParse("10Gi"),
+		},
+	}
+}
+
+func create(t *testing.T, obj client.Object) {
+	t.Helper()
+	if err := k8s.Create(context.Background(), obj); err != nil {
+		t.Fatalf("creating %T %s: %v", obj, obj.GetName(), err)
+	}
+}
+
+// createUser creates a user and waits for its namespace.
+func createUser(t *testing.T, name string) *idev1alpha1.WorkspaceUser {
+	t.Helper()
+	user := newUser(name)
+	create(t, user)
+	eventually(t, "user namespace ready", func() error {
+		if err := get(user, "", name); err != nil {
+			return err
+		}
+		if user.Status.Namespace == "" {
+			return fmt.Errorf("status.namespace is empty")
+		}
+		return nil
+	})
+	return user
+}

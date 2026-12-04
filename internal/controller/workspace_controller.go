@@ -1,0 +1,447 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	wsbuilder "github.com/alirionx/ide-workspaces/internal/builder"
+	"github.com/alirionx/ide-workspaces/internal/naming"
+)
+
+// valueTrue is the value of the boolean annotations and of the retained label.
+const valueTrue = "true"
+
+// templateIndex indexes workspaces by spec.template, so template changes reach their workspaces.
+const templateIndex = "spec.template"
+
+// WorkspaceReconciler reconciles a Workspace into its home volume, Deployment and Service
+// (FP2-F-03 to FP2-F-12).
+type WorkspaceReconciler struct {
+	client.Client
+	Recorder events.EventRecorder
+	// StorageClassName of new home volumes; empty uses the cluster default.
+	StorageClassName string
+	// Now returns the current time; tests may replace it.
+	Now func() time.Time
+}
+
+// +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaces,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaces/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaces/finalizers,verbs=update
+// +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspacetemplates,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
+
+// Reconcile brings a workspace's child resources and status to the desired state.
+func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ws := &idev1alpha1.Workspace{}
+	if err := r.Get(ctx, req.NamespacedName, ws); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if !ws.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, r.reconcileDelete(ctx, ws)
+	}
+	if err := setFinalizer(ctx, r.Client, ws, true); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	orig := ws.DeepCopy()
+	ws.Status.ObservedGeneration = ws.Generation
+	err := r.reconcileWorkspace(ctx, ws)
+	if statusErr := r.patchStatus(ctx, orig, ws); err == nil {
+		err = statusErr
+	}
+	return ctrl.Result{}, err
+}
+
+func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1alpha1.Workspace) error {
+	// FP2-F-05: the owner must match the namespace; nothing is created otherwise.
+	if username, _ := naming.UsernameFromNamespace(ws.Namespace); username != ws.Spec.Owner {
+		r.fail(ws, idev1alpha1.ConditionOwnerActive, idev1alpha1.ReasonOwnerMismatch,
+			fmt.Sprintf("spec.owner %q does not match namespace %s (expected %s)",
+				ws.Spec.Owner, ws.Namespace, naming.Namespace(ws.Spec.Owner)))
+		return nil
+	}
+
+	ownerActive, err := r.checkOwner(ctx, ws)
+	if err != nil {
+		return err
+	}
+	env, err := r.resolveTemplate(ctx, ws)
+	if err != nil {
+		return err
+	}
+	_, ok, err := r.reconcileVolume(ctx, ws)
+	if err != nil || !ok {
+		return err
+	}
+
+	if err := apply(ctx, r.Client, wsbuilder.Deployment(ws, wsbuilder.DeploymentInput{
+		OwnerActive: ownerActive, Env: env,
+	})); err != nil {
+		return fmt.Errorf("applying Deployment: %w", err)
+	}
+	if err := apply(ctx, r.Client, wsbuilder.Service(ws)); err != nil {
+		return fmt.Errorf("applying Service: %w", err)
+	}
+
+	deploy := &appsv1.Deployment{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.DeploymentName(ws.Name)}, deploy); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	r.deriveStatus(ws, wsbuilder.Replicas(ws, ownerActive), deploy)
+	return nil
+}
+
+// checkOwner sets OwnerActive and reports whether the workspace may run (ADR-0007, FP2-F-03).
+func (r *WorkspaceReconciler) checkOwner(ctx context.Context, ws *idev1alpha1.Workspace) (bool, error) {
+	owner := &idev1alpha1.WorkspaceUser{}
+	err := r.Get(ctx, types.NamespacedName{Name: ws.Spec.Owner}, owner)
+	switch {
+	case apierrors.IsNotFound(err):
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionOwnerActive, metav1.ConditionFalse,
+			idev1alpha1.ReasonOwnerNotFound, fmt.Sprintf("WorkspaceUser %q does not exist; the workspace stays stopped", ws.Spec.Owner))
+		return false, nil
+	case err != nil:
+		return false, err
+	case owner.Spec.Disabled:
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionOwnerActive, metav1.ConditionFalse,
+			idev1alpha1.ReasonOwnerDisabled, fmt.Sprintf("user %q is disabled; the workspace stays stopped", ws.Spec.Owner))
+		return false, nil
+	}
+	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionOwnerActive, metav1.ConditionTrue,
+		idev1alpha1.ReasonOwnerActive, "")
+	return true, nil
+}
+
+// resolveTemplate sets TemplateFound and updateAvailable and returns the container environment:
+// the template's, or, while the template is missing, the one of the existing Deployment, so a
+// deleted template restarts nothing (FP2-F-06, FP2-F-07).
+func (r *WorkspaceReconciler) resolveTemplate(ctx context.Context, ws *idev1alpha1.Workspace) ([]corev1.EnvVar, error) {
+	tmpl := &idev1alpha1.WorkspaceTemplate{}
+	err := r.Get(ctx, types.NamespacedName{Name: ws.Spec.Template}, tmpl)
+	if err == nil {
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionTemplateFound, metav1.ConditionTrue,
+			idev1alpha1.ReasonTemplateFound, "")
+		ws.Status.UpdateAvailable = tmpl.Spec.Image != ws.Spec.Image
+		env := make([]corev1.EnvVar, 0, len(tmpl.Spec.Env))
+		for _, e := range tmpl.Spec.Env {
+			env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+		}
+		return env, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+
+	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionTemplateFound, metav1.ConditionFalse,
+		idev1alpha1.ReasonTemplateNotFound,
+		fmt.Sprintf("WorkspaceTemplate %q does not exist; the workspace keeps running its image", ws.Spec.Template))
+	ws.Status.UpdateAvailable = false
+
+	deploy := &appsv1.Deployment{}
+	err = r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.DeploymentName(ws.Name)}, deploy)
+	if err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	for _, c := range deploy.Spec.Template.Spec.Containers {
+		if c.Name == wsbuilder.ContainerName {
+			return c.Env, nil
+		}
+	}
+	return nil, nil
+}
+
+// reconcileVolume applies the home volume and sets VolumeReady (FP2-F-10, FP2-F-11, ADR-0005). It
+// returns false when the workspace must not go on, e.g. on a volume conflict.
+func (r *WorkspaceReconciler) reconcileVolume(ctx context.Context, ws *idev1alpha1.Workspace) (*corev1.PersistentVolumeClaim, bool, error) {
+	key := types.NamespacedName{Namespace: ws.Namespace, Name: naming.HomePVCName(ws.Name)}
+	existing := &corev1.PersistentVolumeClaim{}
+	err := r.Get(ctx, key, existing)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, false, err
+	}
+	found := err == nil
+
+	if found && existing.Labels[naming.LabelRetained] == valueTrue {
+		if ws.Annotations[idev1alpha1.AnnotationAdoptVolume] != valueTrue {
+			r.fail(ws, idev1alpha1.ConditionVolumeReady, idev1alpha1.ReasonVolumeConflict,
+				fmt.Sprintf("a retained home volume %s exists; reuse it with the annotation %s: \"true\" or delete it",
+					key.Name, idev1alpha1.AnnotationAdoptVolume))
+			return nil, false, nil
+		}
+		if err := r.adoptVolume(ctx, existing); err != nil {
+			return nil, false, err
+		}
+		r.Recorder.Eventf(ws, existing, corev1.EventTypeNormal, "VolumeAdopted", "Adopt",
+			"Reusing the retained home volume %s", key.Name)
+	}
+
+	size := ws.Spec.Storage
+	reason, message := idev1alpha1.ReasonVolumeBound, ""
+	if found {
+		current := existing.Spec.Resources.Requests[corev1.ResourceStorage]
+		switch cmp := size.Cmp(current); {
+		case cmp < 0:
+			size = current // never shrink, e.g. an adopted larger volume
+		case cmp > 0:
+			expandable, err := r.expandable(ctx, existing)
+			if err != nil {
+				return nil, false, err
+			}
+			if !expandable {
+				reason = idev1alpha1.ReasonExpansionNotSupported
+				message = fmt.Sprintf("the StorageClass of %s does not allow volume expansion; it stays at %s",
+					key.Name, current.String())
+				size = current
+			}
+		}
+	}
+
+	if err := apply(ctx, r.Client, wsbuilder.HomePVC(ws, r.StorageClassName, size)); err != nil {
+		return nil, false, fmt.Errorf("applying home volume: %w", err)
+	}
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := r.Get(ctx, key, pvc); err != nil {
+		return nil, false, client.IgnoreNotFound(err)
+	}
+
+	switch {
+	case reason == idev1alpha1.ReasonExpansionNotSupported:
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionVolumeReady, metav1.ConditionFalse, reason, message)
+	case pvc.Status.Phase != corev1.ClaimBound:
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionVolumeReady, metav1.ConditionFalse,
+			idev1alpha1.ReasonVolumePending, "the home volume is not bound yet (it may wait for the first start)")
+	case resizing(pvc):
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionVolumeReady, metav1.ConditionTrue,
+			idev1alpha1.ReasonResizing, "the home volume is being expanded")
+	default:
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionVolumeReady, metav1.ConditionTrue,
+			idev1alpha1.ReasonVolumeBound, "")
+	}
+	return pvc, true, nil
+}
+
+// resizing reports whether a bound volume has not reached its requested size yet.
+func resizing(pvc *corev1.PersistentVolumeClaim) bool {
+	requested := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+	capacity, ok := pvc.Status.Capacity[corev1.ResourceStorage]
+	return ok && capacity.Cmp(requested) < 0
+}
+
+// expandable reports whether the StorageClass of a volume allows expansion.
+func (r *WorkspaceReconciler) expandable(ctx context.Context, pvc *corev1.PersistentVolumeClaim) (bool, error) {
+	if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName == "" {
+		return false, nil
+	}
+	sc := &storagev1.StorageClass{}
+	if err := r.Get(ctx, types.NamespacedName{Name: *pvc.Spec.StorageClassName}, sc); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return sc.AllowVolumeExpansion != nil && *sc.AllowVolumeExpansion, nil
+}
+
+// adoptVolume removes the retained marks from a volume a new workspace takes over (ADR-0005).
+func (r *WorkspaceReconciler) adoptVolume(ctx context.Context, pvc *corev1.PersistentVolumeClaim) error {
+	patch := client.MergeFrom(pvc.DeepCopy())
+	delete(pvc.Labels, naming.LabelRetained)
+	delete(pvc.Annotations, naming.AnnotationRetainedAt)
+	return r.Patch(ctx, pvc, patch)
+}
+
+// reconcileDelete handles the cleanup finalizer (FP2-F-11, ADR-0005): the home volume is deleted
+// only with delete-data, otherwise kept and labelled as retained. A volume that is already
+// retained (a conflict this workspace never adopted) is never touched. Deployment and Service go
+// with their owner reference.
+func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, ws *idev1alpha1.Workspace) error {
+	if !controllerutil.ContainsFinalizer(ws, idev1alpha1.FinalizerCleanup) {
+		return nil
+	}
+	pvc := &corev1.PersistentVolumeClaim{}
+	err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.HomePVCName(ws.Name)}, pvc)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err == nil && pvc.Labels[naming.LabelRetained] != valueTrue && pvc.DeletionTimestamp.IsZero() {
+		logger := log.FromContext(ctx)
+		if ws.Annotations[idev1alpha1.AnnotationDeleteData] == valueTrue {
+			logger.Info("Deleting home volume (delete-data)", "pvc", pvc.Name)
+			if err := r.Delete(ctx, pvc); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		} else {
+			logger.Info("Retaining home volume", "pvc", pvc.Name)
+			patch := client.MergeFrom(pvc.DeepCopy())
+			if pvc.Labels == nil {
+				pvc.Labels = map[string]string{}
+			}
+			if pvc.Annotations == nil {
+				pvc.Annotations = map[string]string{}
+			}
+			pvc.Labels[naming.LabelRetained] = valueTrue
+			pvc.Annotations[naming.AnnotationRetainedAt] = r.now().UTC().Format(time.RFC3339)
+			if err := r.Patch(ctx, pvc, patch); err != nil {
+				return err
+			}
+		}
+	}
+	return setFinalizer(ctx, r.Client, ws, false)
+}
+
+// deriveStatus sets phase and PodReady from the Deployment (FP2-F-09).
+func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired int32, deploy *appsv1.Deployment) {
+	ready := deploy.Status.ReadyReplicas > 0 && deploy.Status.ObservedGeneration >= deploy.Generation &&
+		deploy.Status.UpdatedReplicas >= desired
+	setPodReady := func(status bool, reason, message string) {
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionPodReady, boolStatus(status), reason, message)
+	}
+
+	switch {
+	case desired == 0 && deploy.Status.Replicas > 0:
+		ws.Status.Phase = idev1alpha1.PhaseStopping
+		setPodReady(false, idev1alpha1.ReasonPodStopped, "the workspace is stopping")
+	case desired == 0:
+		ws.Status.Phase = idev1alpha1.PhaseStopped
+		setPodReady(false, idev1alpha1.ReasonPodStopped, "the workspace is stopped")
+	case ready:
+		ws.Status.Phase = idev1alpha1.PhaseRunning
+		setPodReady(true, idev1alpha1.ReasonPodReady, "")
+	case progressDeadlineExceeded(deploy):
+		ws.Status.Phase = idev1alpha1.PhaseFailed
+		setPodReady(false, idev1alpha1.ReasonProgressDeadline,
+			"the pod did not become ready in time; check the pod's events (e.g. image pull errors)")
+	case deploy.Status.ObservedGeneration == 0:
+		ws.Status.Phase = idev1alpha1.PhasePending
+		setPodReady(false, idev1alpha1.ReasonPodStarting, "the workspace is being created")
+	default:
+		ws.Status.Phase = idev1alpha1.PhaseStarting
+		setPodReady(false, idev1alpha1.ReasonPodStarting, "the workspace is starting")
+	}
+}
+
+func progressDeadlineExceeded(deploy *appsv1.Deployment) bool {
+	for _, c := range deploy.Status.Conditions {
+		if c.Type == appsv1.DeploymentProgressing && c.Status == corev1.ConditionFalse &&
+			c.Reason == "ProgressDeadlineExceeded" {
+			return true
+		}
+	}
+	return false
+}
+
+// fail sets phase Failed and a False condition with reason and message.
+func (r *WorkspaceReconciler) fail(ws *idev1alpha1.Workspace, conditionType, reason, message string) {
+	ws.Status.Phase = idev1alpha1.PhaseFailed
+	setCondition(&ws.Status.Conditions, ws.Generation, conditionType, metav1.ConditionFalse, reason, message)
+	r.Recorder.Eventf(ws, nil, corev1.EventTypeWarning, reason, "Reconcile", message)
+}
+
+func (r *WorkspaceReconciler) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+// patchStatus writes the status when it changed.
+func (r *WorkspaceReconciler) patchStatus(ctx context.Context, orig, ws *idev1alpha1.Workspace) error {
+	if equality.Semantic.DeepEqual(orig.Status, ws.Status) {
+		return nil
+	}
+	return r.Status().Patch(ctx, ws, client.MergeFrom(orig))
+}
+
+// SetupWithManager registers the reconciler with its watches: owned Deployments and Services, home
+// volumes (no owner reference, ADR-0005), templates (by index) and owners (by namespace).
+func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &idev1alpha1.Workspace{}, templateIndex,
+		func(obj client.Object) []string { return []string{obj.(*idev1alpha1.Workspace).Spec.Template} }); err != nil {
+		return err
+	}
+	managed := predicate.NewPredicateFuncs(func(obj client.Object) bool {
+		return obj.GetLabels()[naming.LabelManagedBy] == naming.ManagedByOperator
+	})
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&idev1alpha1.Workspace{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&corev1.Service{}).
+		Watches(&corev1.PersistentVolumeClaim{}, handler.EnqueueRequestsFromMapFunc(workspaceFromVolume),
+			builder.WithPredicates(managed)).
+		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfTemplate)).
+		Watches(&idev1alpha1.WorkspaceUser{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfUser)).
+		Named("workspace").
+		Complete(r)
+}
+
+// workspaceFromVolume maps a home volume to its workspace.
+func workspaceFromVolume(_ context.Context, obj client.Object) []reconcile.Request {
+	name := obj.GetLabels()[naming.LabelWorkspace]
+	if name == "" {
+		return nil
+	}
+	return []reconcile.Request{{Namespace: obj.GetNamespace(), Name: name}}
+}
+
+func (r *WorkspaceReconciler) workspacesOfTemplate(ctx context.Context, obj client.Object) []reconcile.Request {
+	list := &idev1alpha1.WorkspaceList{}
+	if err := r.List(ctx, list, client.MatchingFields{templateIndex: obj.GetName()}); err != nil {
+		log.FromContext(ctx).Error(err, "Listing workspaces of template", "template", obj.GetName())
+		return nil
+	}
+	return requests(list)
+}
+
+func (r *WorkspaceReconciler) workspacesOfUser(ctx context.Context, obj client.Object) []reconcile.Request {
+	list := &idev1alpha1.WorkspaceList{}
+	if err := r.List(ctx, list, client.InNamespace(naming.Namespace(obj.GetName()))); err != nil {
+		log.FromContext(ctx).Error(err, "Listing workspaces of user", "user", obj.GetName())
+		return nil
+	}
+	return requests(list)
+}
+
+func requests(list *idev1alpha1.WorkspaceList) []reconcile.Request {
+	out := make([]reconcile.Request, 0, len(list.Items))
+	for i := range list.Items {
+		out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+	}
+	return out
+}

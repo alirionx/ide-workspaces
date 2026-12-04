@@ -14,6 +14,14 @@ operator:
   # One active replica at a time through leader election; a second one only takes over faster.
   replicas: 1
   leaderElection: true
+  # StorageClass of new home volumes; empty uses the cluster's default StorageClass. Home volumes
+  # can only grow when the StorageClass sets allowVolumeExpansion (FP2-F-10).
+  storageClass: ""
+  # Defaults for containers without resources in user namespaces (LimitRange, FP2-F-01); workspace
+  # containers always set their own resources.
+  limitRange:
+    defaultCPU: 500m
+    defaultMemory: 512Mi
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }

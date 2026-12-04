@@ -36,7 +36,8 @@ const FieldManager = "ide-operator"
 
 // Fixed values of a workspace pod (requirements section 5, ADR-0008).
 const (
-	containerName = "ide"
+	// ContainerName is the name of the code-server container.
+	ContainerName = "ide"
 	cloneName     = "git-clone"
 	homeVolume    = "home"
 	homeDir       = "/home/coder"
@@ -211,7 +212,7 @@ func podSpec(ws *idev1alpha1.Workspace, env []corev1.EnvVar, resources corev1.Re
 	}
 
 	return spec.WithContainers(corev1ac.Container().
-		WithName(containerName).
+		WithName(ContainerName).
 		WithImage(ws.Spec.Image).
 		WithImagePullPolicy(corev1.PullIfNotPresent).
 		WithArgs(codeServerArgs...).

@@ -1,0 +1,82 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ide-workspaces-operator
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - limitranges
+  - namespaces
+  - persistentvolumeclaims
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ide.appscape.xyz
+  resources:
+  - workspaces
+  - workspaceusers
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - ide.appscape.xyz
+  resources:
+  - workspaces/finalizers
+  - workspaceusers/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - ide.appscape.xyz
+  resources:
+  - workspaces/status
+  - workspaceusers/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ide.appscape.xyz
+  resources:
+  - workspacetemplates
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.k8s.io
+  resources:
+  - storageclasses
+  verbs:
+  - get
+  - list
+  - watch
