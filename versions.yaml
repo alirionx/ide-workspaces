@@ -34,6 +34,19 @@ kind:
 
 # ---- Cluster prerequisites -----------------------------------------------------------------------
 cluster:
+  kubernetes-minimum:
+    version: v1.34.0
+    source:
+      datasource: github-releases
+      package: kubernetes/kubernetes
+    verified: 2026-12-04
+    note: >-
+      Minimum Kubernetes version of the platform (FP1-F-07), not a pin; Renovate leaves it alone.
+      The CRDs need v1.29 or newer: CEL validation rules with transition rules (oldSelf) and
+      root-level access to metadata.name are stable since v1.29, the quantity library (quantity,
+      isGreaterThan, compareTo) is available since v1.29, the URL library (isURL) in all versions.
+      The binding minimum is v1.34 from Envoy Gateway's compatibility matrix (see envoy-gateway).
+      envtest and kind test against v1.37.
   envoy-gateway:
     version: v1.10.0
     source:

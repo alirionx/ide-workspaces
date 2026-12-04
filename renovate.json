@@ -24,6 +24,11 @@
       "matchManagers": ["gomod"],
       "matchPackageNames": ["k8s.io/**", "sigs.k8s.io/controller-runtime"],
       "groupName": "Kubernetes Go libraries"
+    },
+    {
+      "description": "The minimum Kubernetes version in versions.yaml is a floor, not a pin (FP1-F-07).",
+      "matchDepNames": ["cluster.kubernetes-minimum"],
+      "enabled": false
     }
   ],
   "customManagers": [
