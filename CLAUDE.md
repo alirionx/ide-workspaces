@@ -1,10 +1,10 @@
-# CLAUDE.md – Workspace Platform
+# CLAUDE.md – iac-workspaces
 
 This file tells Claude Code how to work in this repository. Read it fully before every session.
 
 ## What this project is
 
-A lightweight, self-hosted alternative to Coder on Kubernetes: one `Workspace` custom resource equals exactly one browser-based development environment (code-server with terminal) with its own persistent home. A web UI manages users and workspaces. Kubernetes resources only, no database, no provisioner of its own.
+**iac-workspaces** is a lightweight, self-hosted alternative to Coder on Kubernetes: one `Workspace` custom resource equals exactly one browser-based development environment (code-server with terminal) with its own persistent home. A web UI manages users and workspaces. Kubernetes resources only, no database, no provisioner of its own.
 
 ## Source of truth
 
@@ -32,7 +32,7 @@ A lightweight, self-hosted alternative to Coder on Kubernetes: one `Workspace` c
 
 | Pack | Content | Status |
 | --- | --- | --- |
-| FP-0 | Project scaffold | open (needs product name, GitHub repository and Go module path) |
+| FP-0 | Project scaffold | open |
 | FP-1 | Custom resources and validation | open |
 | FP-2 | Operator core and base image | open |
 | FP-3 | Gateway, TLS and network isolation | open |
@@ -54,7 +54,7 @@ Browser ──HTTPS──▶ Envoy Gateway ── app.<base domain> ──▶ We
 ```
 
 - The backend writes only custom resources (and password Secrets in the system namespace); the operator owns all other Kubernetes resources.
-- One Go module with two binaries (`cmd/operator`, `cmd/webui`) sharing `api/v1alpha1`; the SPA lives in `web/` and is embedded via `go:embed`; one Helm chart in `charts/ide-platform`.
+- One Go module with two binaries (`cmd/operator`, `cmd/webui`) sharing `api/v1alpha1`; the SPA lives in `web/` and is embedded via `go:embed`; one Helm chart in `charts/iac-workspaces`. Go module `github.com/alirionx/iac-workspaces`; repository github.com/alirionx/iac-workspaces (private).
 
 ## Tech stack
 
