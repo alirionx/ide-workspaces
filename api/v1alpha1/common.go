@@ -1,0 +1,58 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+// Annotations on a Workspace, set by the web UI when needed.
+const (
+	// AnnotationDeleteData deletes the home volume together with the workspace (ADR-0005).
+	AnnotationDeleteData = "ide.appscape.xyz/delete-data"
+	// AnnotationAdoptVolume lets a new workspace reuse a retained home volume (ADR-0005).
+	AnnotationAdoptVolume = "ide.appscape.xyz/adopt-volume"
+	// AnnotationRestartRequestedAt restarts the workspace pod when it changes (FP2-F-08).
+	AnnotationRestartRequestedAt = "ide.appscape.xyz/restart-requested-at"
+)
+
+// Condition types of a WorkspaceUser.
+const (
+	// ConditionNamespaceReady is true when the user namespace and its policies exist (ADR-0004).
+	ConditionNamespaceReady = "NamespaceReady"
+)
+
+// Condition types of a Workspace.
+const (
+	// ConditionTemplateFound is true when the referenced WorkspaceTemplate exists.
+	ConditionTemplateFound = "TemplateFound"
+	// ConditionOwnerActive is false while the owner is disabled; the workspace is stopped then
+	// (ADR-0007).
+	ConditionOwnerActive = "OwnerActive"
+	// ConditionVolumeReady is true when the home volume is bound.
+	ConditionVolumeReady = "VolumeReady"
+	// ConditionPodReady is true when the code-server pod is ready.
+	ConditionPodReady = "PodReady"
+	// ConditionRouteReady is true when the HTTPRoute is accepted by the Gateway.
+	ConditionRouteReady = "RouteReady"
+)
+
+// Condition reasons shared by the operator and the web UI.
+const (
+	// ReasonOwnerDisabled is the reason of OwnerActive=False (ADR-0007).
+	ReasonOwnerDisabled = "OwnerDisabled"
+	// ReasonOwnerMismatch marks a workspace whose owner does not match its namespace (FP2-F-05).
+	ReasonOwnerMismatch = "OwnerMismatch"
+	// ReasonVolumeConflict marks a retained volume that was not adopted (ADR-0005).
+	ReasonVolumeConflict = "VolumeConflict"
+)

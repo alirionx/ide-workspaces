@@ -9,3 +9,26 @@ layout:
 projectName: ide-workspaces
 repo: github.com/alirionx/ide-workspaces
 version: "3"
+resources:
+- api:
+    crdVersion: v1
+  domain: appscape.xyz
+  group: ide
+  kind: WorkspaceUser
+  path: github.com/alirionx/ide-workspaces/api/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+  domain: appscape.xyz
+  group: ide
+  kind: WorkspaceTemplate
+  path: github.com/alirionx/ide-workspaces/api/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  domain: appscape.xyz
+  group: ide
+  kind: Workspace
+  path: github.com/alirionx/ide-workspaces/api/v1alpha1
+  version: v1alpha1

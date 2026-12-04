@@ -1,0 +1,186 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: workspacetemplates.ide.appscape.xyz
+spec:
+  group: ide.appscape.xyz
+  names:
+    kind: WorkspaceTemplate
+    listKind: WorkspaceTemplateList
+    plural: workspacetemplates
+    shortNames:
+    - wstemplate
+    singular: workspacetemplate
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Display Name
+      type: string
+    - jsonPath: .spec.image
+      name: Image
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: WorkspaceTemplate describes an image and the resources workspaces
+          may use; maintained by admins.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the template.
+            properties:
+              defaults:
+                description: defaults are the values a new workspace starts with.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu in cores, e.g. "1" or "500m".
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory, e.g. 2Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  storage:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: storage of the home volume, e.g. 10Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                required:
+                - cpu
+                - memory
+                - storage
+                type: object
+                x-kubernetes-validations:
+                - message: cpu must be greater than 0
+                  rule: quantity(string(self.cpu)).isGreaterThan(quantity('0'))
+                - message: memory must be greater than 0
+                  rule: quantity(string(self.memory)).isGreaterThan(quantity('0'))
+                - message: storage must be greater than 0
+                  rule: quantity(string(self.storage)).isGreaterThan(quantity('0'))
+              description:
+                description: description tells users what the image contains.
+                maxLength: 1000
+                type: string
+              displayName:
+                description: displayName is the name shown in the UI.
+                maxLength: 100
+                minLength: 1
+                type: string
+              env:
+                description: env is set in the workspace container.
+                items:
+                  description: EnvVar is an environment variable with a literal value.
+                  properties:
+                    name:
+                      description: name of the variable.
+                      maxLength: 128
+                      pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                      type: string
+                    value:
+                      description: value of the variable.
+                      maxLength: 4096
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              image:
+                description: image is the workspace image; it SHOULD carry a digest.
+                  New workspaces copy it.
+                maxLength: 512
+                minLength: 1
+                type: string
+              limits:
+                description: limits are the upper bounds a user may choose.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu in cores, e.g. "1" or "500m".
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory, e.g. 2Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  storage:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: storage of the home volume, e.g. 10Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                required:
+                - cpu
+                - memory
+                - storage
+                type: object
+                x-kubernetes-validations:
+                - message: cpu must be greater than 0
+                  rule: quantity(string(self.cpu)).isGreaterThan(quantity('0'))
+                - message: memory must be greater than 0
+                  rule: quantity(string(self.memory)).isGreaterThan(quantity('0'))
+                - message: storage must be greater than 0
+                  rule: quantity(string(self.storage)).isGreaterThan(quantity('0'))
+            required:
+            - defaults
+            - displayName
+            - image
+            - limits
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: defaults.cpu must not exceed limits.cpu
+          rule: quantity(string(self.spec.defaults.cpu)).compareTo(quantity(string(self.spec.limits.cpu)))
+            <= 0
+        - message: defaults.memory must not exceed limits.memory
+          rule: quantity(string(self.spec.defaults.memory)).compareTo(quantity(string(self.spec.limits.memory)))
+            <= 0
+        - message: defaults.storage must not exceed limits.storage
+          rule: quantity(string(self.spec.defaults.storage)).compareTo(quantity(string(self.spec.limits.storage)))
+            <= 0
+    served: true
+    storage: true
+    subresources: {}
