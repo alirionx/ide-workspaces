@@ -1,11 +1,14 @@
 # Build output
 /bin/
 /dist/
-web/dist/
+web/dist/*
+!web/dist/.gitkeep
 node_modules/
 coverage/
 cover.out
+*.out
 *.test
+go.work
 
 # Playwright
 test-results/

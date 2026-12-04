@@ -1,0 +1,101 @@
+# versions.yaml — every version iac-workspaces pins (FP0-F-08, NF-24).
+#
+# The only place to change these versions; scripts and the Makefile read them through
+# hack/version.sh. Versions that have a native home are pinned there instead, never twice:
+#   Go and Go modules          go.mod
+#   Node, pnpm, npm packages   web/package.json (engines, packageManager, dependencies)
+#   Container base images      Dockerfile and images/*/Dockerfile (ARG lines)
+# Renovate updates all of them (renovate.json).
+#
+# Every entry has:
+#   version   the pinned version, exactly as the upstream project tags it
+#   source    where newer versions come from (datasource: github-releases | docker | helm, package)
+#   verified  when the version was last checked against its upstream (docs, CRDs, live test)
+#   note      optional: couplings and caveats
+#
+# Format rules (hack/version.sh reads this file with awk, internal/versions tests it):
+# groups at column 0, entries indented by two spaces, fields by four.
+
+schemaVersion: 1
+
+# ---- Local cluster (hack/kind) -------------------------------------------------------------------
+kind:
+  node-image:
+    version: v1.37.0
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    source:
+      datasource: github-releases
+      package: kubernetes-sigs/kind
+    verified: 2026-12-04
+    note: >-
+      Default node image of kind v0.33.0, which is the minimum kind version for hack/kind. kindnet
+      enforces NetworkPolicies since kind v0.24.0 (kube-network-policies), so no extra CNI is needed.
+
+# ---- Cluster prerequisites -----------------------------------------------------------------------
+cluster:
+  envoy-gateway:
+    version: v1.10.0
+    source:
+      datasource: github-releases
+      package: envoyproxy/gateway
+    verified: 2026-12-04
+    note: >-
+      Helm chart oci://docker.io/envoyproxy/gateway-helm. Bundles Gateway API v1.6.1 and Envoy
+      Proxy v1.40; supports Kubernetes v1.34 to v1.37 (compatibility matrix). v1.9.4 is a newer
+      patch of the older line and does not list Kubernetes v1.37. EnvoyProxy
+      spec.provider.kubernetes.envoyService has type, name and patch (checked in api/v1alpha1).
+  cert-manager:
+    version: v1.20.5
+    source:
+      datasource: github-releases
+      package: cert-manager/cert-manager
+    verified: 2026-12-04
+    note: Helm chart oci://quay.io/jetstack/charts/cert-manager, installed with crds.enabled=true.
+  dex:
+    version: v2.46.1
+    source:
+      datasource: github-releases
+      package: dexidp/dex
+    verified: 2026-12-04
+    note: Local OIDC provider for development and end-to-end tests (FP-4); image ghcr.io/dexidp/dex.
+
+# ---- Workspace image (FP-2) ----------------------------------------------------------------------
+workspace:
+  code-server:
+    version: v4.146.0
+    source:
+      datasource: github-releases
+      package: coder/code-server
+    verified: 2026-12-04
+    note: Installed from the official release into images/devbox-base (FP-2).
+
+# ---- Build and development tools -----------------------------------------------------------------
+tools:
+  controller-tools:
+    version: v0.23.0
+    source:
+      datasource: github-releases
+      package: kubernetes-sigs/controller-tools
+    verified: 2026-12-04
+    note: controller-gen, installed into ./bin by the Makefile.
+  golangci-lint:
+    version: v2.15.0
+    source:
+      datasource: github-releases
+      package: golangci/golangci-lint
+    verified: 2026-12-04
+    note: Installed into ./bin by the Makefile.
+  gitleaks:
+    version: v8.30.1
+    source:
+      datasource: docker
+      package: zricethezav/gitleaks
+    verified: 2026-12-04
+    note: Runs in Docker (make secrets-scan).
+  kubebuilder:
+    version: v4.16.0
+    source:
+      datasource: github-releases
+      package: kubernetes-sigs/kubebuilder
+    verified: 2026-12-04
+    note: Used once to scaffold the project (PROJECT file); not needed for builds.
