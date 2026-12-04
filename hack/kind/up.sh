@@ -2,7 +2,7 @@
 # FP0-F-07: local kind cluster with Envoy Gateway and cert-manager (`make kind-up`).
 #
 # Idempotent: running it again keeps the cluster and only completes missing parts.
-# Afterwards: export KUBECONFIG=.kube/kind-iac-workspaces.kubeconfig
+# Afterwards: export KUBECONFIG=.kube/kind-ide-workspaces.kubeconfig
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 require kind kubectl helm docker
 
@@ -31,11 +31,11 @@ h upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
   --set crds.enabled=true \
   --wait --timeout 5m >/dev/null
 
-log "Creating the local CA (ClusterIssuer iac-workspaces-local-ca)"
+log "Creating the local CA (ClusterIssuer ide-workspaces-local-ca)"
 k apply -f "${ROOT_DIR}/hack/kind/local-ca.yaml" >/dev/null
-k -n cert-manager wait certificate/iac-workspaces-local-ca --for=condition=Ready --timeout 2m >/dev/null
+k -n cert-manager wait certificate/ide-workspaces-local-ca --for=condition=Ready --timeout 2m >/dev/null
 CA_FILE="$(dirname "${KIND_KUBECONFIG}")/kind-${KIND_CLUSTER}-ca.crt"
-k -n cert-manager get secret iac-workspaces-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d >"${CA_FILE}"
+k -n cert-manager get secret ide-workspaces-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d >"${CA_FILE}"
 
 ENVOY_GATEWAY_VERSION="$(version cluster.envoy-gateway)"
 log "Installing Envoy Gateway ${ENVOY_GATEWAY_VERSION}"
@@ -44,9 +44,9 @@ h upgrade --install envoy-gateway oci://docker.io/envoyproxy/gateway-helm \
   --namespace envoy-gateway-system --create-namespace \
   --wait --timeout 5m >/dev/null
 
-log "Creating the GatewayClass iac-workspaces"
+log "Creating the GatewayClass ide-workspaces"
 k apply -f "${ROOT_DIR}/hack/kind/envoy-proxy.yaml" >/dev/null
-k wait gatewayclass/iac-workspaces --for=condition=Accepted --timeout 2m >/dev/null
+k wait gatewayclass/ide-workspaces --for=condition=Accepted --timeout 2m >/dev/null
 
 log "Resolving *.${LOCAL_BASE_DOMAIN} to the gateway inside the cluster"
 "${ROOT_DIR}/hack/kind/coredns.sh"

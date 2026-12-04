@@ -1,13 +1,13 @@
 apiVersion: v2
-name: iac-workspaces
+name: ide-workspaces
 description: Lightweight, self-hosted browser-based development environments on Kubernetes
 type: application
 # Chart and app version are set at release time (FP6-F-06).
 version: 0.0.0-dev
 appVersion: dev
-home: https://github.com/alirionx/iac-workspaces
+home: https://github.com/alirionx/ide-workspaces
 sources:
-  - https://github.com/alirionx/iac-workspaces
+  - https://github.com/alirionx/ide-workspaces
 keywords:
   - workspaces
   - code-server

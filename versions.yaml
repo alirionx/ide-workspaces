@@ -1,4 +1,4 @@
-# versions.yaml — every version iac-workspaces pins (FP0-F-08, NF-24).
+# versions.yaml — every version ide-workspaces pins (FP0-F-08, NF-24).
 #
 # The only place to change these versions; scripts and the Makefile read them through
 # hack/version.sh. Versions that have a native home are pinned there instead, never twice:

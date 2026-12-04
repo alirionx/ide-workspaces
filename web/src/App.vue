@@ -14,7 +14,7 @@ function toggleTheme(): void {
 <template>
   <v-app>
     <v-navigation-drawer permanent width="220">
-      <v-list-item class="py-4" title="iac-workspaces" subtitle="Workspaces on Kubernetes" />
+      <v-list-item class="py-4" title="ide-workspaces" subtitle="Workspaces on Kubernetes" />
       <v-divider />
       <v-list nav density="comfortable">
         <v-list-item :to="{ name: 'home' }" :prepend-icon="mdiMonitorDashboard" title="Home" />

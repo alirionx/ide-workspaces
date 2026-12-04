@@ -21,7 +21,7 @@ onMounted(() => health.check());
 
 <template>
   <v-card max-width="480" variant="outlined">
-    <v-card-title>Welcome to iac-workspaces</v-card-title>
+    <v-card-title>Welcome to ide-workspaces</v-card-title>
     <v-card-text>
       <div class="d-flex align-center ga-2" data-testid="backend-status">
         <v-icon :icon="status.icon" :color="status.color" />

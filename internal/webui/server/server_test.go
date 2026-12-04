@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The iac-workspaces Authors.
+Copyright 2026 The ide-workspaces Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -29,7 +29,7 @@ import (
 
 func testStatic() fstest.MapFS {
 	return fstest.MapFS{
-		"index.html":         {Data: []byte("<!doctype html><title>iac-workspaces</title>")},
+		"index.html":         {Data: []byte("<!doctype html><title>ide-workspaces</title>")},
 		"assets/app-1a2b.js": {Data: []byte("console.log('app')")},
 		"favicon.svg":        {Data: []byte("<svg/>")},
 	}
@@ -38,7 +38,7 @@ func testStatic() fstest.MapFS {
 func TestRoutes(t *testing.T) {
 	srv := New(testStatic(), slog.New(slog.DiscardHandler))
 
-	const indexTitle = "<title>iac-workspaces</title>"
+	const indexTitle = "<title>ide-workspaces</title>"
 	tests := []struct {
 		name        string
 		method      string

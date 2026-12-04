@@ -3,7 +3,7 @@ import { ref } from 'vue';
 
 export type ThemeName = 'light' | 'dark';
 
-const storageKey = 'iac-workspaces.theme';
+const storageKey = 'ide-workspaces.theme';
 
 // The stored choice wins; without one the operating system's preference decides (NF-11).
 export function initialTheme(): ThemeName {

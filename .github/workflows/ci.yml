@@ -1,4 +1,4 @@
-# CI of iac-workspaces (FP0-F-06): lint and tests on every push and pull request; images are
+# CI of ide-workspaces (FP0-F-06): lint and tests on every push and pull request; images are
 # pushed to GHCR only from main and from version tags.
 name: CI
 
@@ -91,7 +91,7 @@ jobs:
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ghcr.io/${{ github.repository_owner }}/iac-workspaces-${{ matrix.target }}
+          images: ghcr.io/${{ github.repository_owner }}/ide-workspaces-${{ matrix.target }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr

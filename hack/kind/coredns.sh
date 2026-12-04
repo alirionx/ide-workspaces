@@ -3,7 +3,7 @@
 # as the browser, e.g. the backend calling the Dex issuer (FP0-F-07). Idempotent.
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
-target="iac-workspaces-gateway.envoy-gateway-system.svc.cluster.local"
+target="ide-workspaces-gateway.envoy-gateway-system.svc.cluster.local"
 pattern="(.*)\\.${LOCAL_BASE_DOMAIN//./\\.}"
 rule="rewrite name regex ${pattern} ${target} answer auto"
 

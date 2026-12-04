@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The iac-workspaces Authors.
+Copyright 2026 The ide-workspaces Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command operator reconciles the iac-workspaces custom resources into Kubernetes resources.
+// Command operator reconciles the ide-workspaces custom resources into Kubernetes resources.
 package main
 
 import (
@@ -34,7 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	"github.com/alirionx/iac-workspaces/internal/version"
+	"github.com/alirionx/ide-workspaces/internal/version"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -86,7 +86,7 @@ func main() {
 		Metrics:                       metricsServerOptions,
 		HealthProbeBindAddress:        probeAddr,
 		LeaderElection:                enableLeaderElection,
-		LeaderElectionID:              "iac-workspaces-operator.ide.appscape.xyz",
+		LeaderElectionID:              "ide-workspaces-operator.ide.appscape.xyz",
 		LeaderElectionReleaseOnCancel: true,
 	})
 	if err != nil {

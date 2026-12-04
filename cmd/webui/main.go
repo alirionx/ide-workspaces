@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The iac-workspaces Authors.
+Copyright 2026 The ide-workspaces Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -28,9 +28,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alirionx/iac-workspaces/internal/version"
-	"github.com/alirionx/iac-workspaces/internal/webui/server"
-	"github.com/alirionx/iac-workspaces/web"
+	"github.com/alirionx/ide-workspaces/internal/version"
+	"github.com/alirionx/ide-workspaces/internal/webui/server"
+	"github.com/alirionx/ide-workspaces/web"
 )
 
 func main() {

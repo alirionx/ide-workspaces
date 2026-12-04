@@ -1,22 +1,22 @@
 # Self-signed CA for the local cluster (FP0-F-07, FP3-F-05): a ClusterIssuer named
-# iac-workspaces-local-ca signs the wildcard certificate of the base domain. Trust the CA in the
-# browser with the file hack/kind/up.sh exports to .kube/kind-iac-workspaces-ca.crt.
+# ide-workspaces-local-ca signs the wildcard certificate of the base domain. Trust the CA in the
+# browser with the file hack/kind/up.sh exports to .kube/kind-ide-workspaces-ca.crt.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
-  name: iac-workspaces-selfsigned
+  name: ide-workspaces-selfsigned
 spec:
   selfSigned: {}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: iac-workspaces-local-ca
+  name: ide-workspaces-local-ca
   namespace: cert-manager
 spec:
   isCA: true
-  commonName: iac-workspaces local CA
-  secretName: iac-workspaces-local-ca
+  commonName: ide-workspaces local CA
+  secretName: ide-workspaces-local-ca
   duration: 87600h # 10 years; local only
   privateKey:
     algorithm: ECDSA
@@ -24,12 +24,12 @@ spec:
   issuerRef:
     group: cert-manager.io
     kind: ClusterIssuer
-    name: iac-workspaces-selfsigned
+    name: ide-workspaces-selfsigned
 ---
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
-  name: iac-workspaces-local-ca
+  name: ide-workspaces-local-ca
 spec:
   ca:
-    secretName: iac-workspaces-local-ca
+    secretName: ide-workspaces-local-ca

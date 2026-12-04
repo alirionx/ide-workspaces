@@ -5,14 +5,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ROOT_DIR
 
-KIND_CLUSTER="${KIND_CLUSTER:-iac-workspaces}"
+KIND_CLUSTER="${KIND_CLUSTER:-ide-workspaces}"
 # A kubeconfig of its own, so the scripts never touch another cluster (FP0-F-07).
 KIND_KUBECONFIG="${KIND_KUBECONFIG:-${ROOT_DIR}/.kube/kind-${KIND_CLUSTER}.kubeconfig}"
 KIND_CONTEXT="kind-${KIND_CLUSTER}"
 # Local base domain: nip.io resolves every name below 127.0.0.1.nip.io to 127.0.0.1, also on the
 # second level (checked 2026-12-04, docs/requirements.md FP0-F-07).
 LOCAL_BASE_DOMAIN="${LOCAL_BASE_DOMAIN:-ide-workspace.127.0.0.1.nip.io}"
-SYSTEM_NAMESPACE="${SYSTEM_NAMESPACE:-iac-workspaces-system}"
+SYSTEM_NAMESPACE="${SYSTEM_NAMESPACE:-ide-workspaces-system}"
 export KIND_CLUSTER KIND_KUBECONFIG KIND_CONTEXT LOCAL_BASE_DOMAIN SYSTEM_NAMESPACE
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }

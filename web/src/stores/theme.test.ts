@@ -9,15 +9,15 @@ describe('theme store (NF-11)', () => {
   });
 
   it('uses the stored choice', () => {
-    localStorage.setItem('iac-workspaces.theme', 'dark');
+    localStorage.setItem('ide-workspaces.theme', 'dark');
     expect(initialTheme()).toBe('dark');
   });
 
   it('toggles and remembers the theme', () => {
-    localStorage.setItem('iac-workspaces.theme', 'light');
+    localStorage.setItem('ide-workspaces.theme', 'light');
     const theme = useThemeStore();
     expect(theme.toggle()).toBe('dark');
-    expect(localStorage.getItem('iac-workspaces.theme')).toBe('dark');
+    expect(localStorage.getItem('ide-workspaces.theme')).toBe('dark');
     expect(theme.toggle()).toBe('light');
   });
 });

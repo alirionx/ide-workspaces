@@ -1,4 +1,4 @@
-# Images of iac-workspaces (FP0-F-04): `--target operator` and `--target webui`.
+# Images of ide-workspaces (FP0-F-04): `--target operator` and `--target webui`.
 # Base image versions live here (versions.yaml, header); Renovate updates them.
 ARG NODE_IMAGE=node:26-alpine
 ARG GO_IMAGE=golang:1.27
@@ -27,22 +27,22 @@ COPY . .
 COPY --from=web /src/web/dist ./web/dist
 RUN for cmd in operator webui; do \
       CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath \
-        -ldflags "-s -w -X github.com/alirionx/iac-workspaces/internal/version.Version=${VERSION} -X github.com/alirionx/iac-workspaces/internal/version.Commit=${COMMIT}" \
+        -ldflags "-s -w -X github.com/alirionx/ide-workspaces/internal/version.Version=${VERSION} -X github.com/alirionx/ide-workspaces/internal/version.Commit=${COMMIT}" \
         -o /out/${cmd} ./cmd/${cmd}; \
     done
 
 # ---- Runtime images ------------------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE} AS operator
-LABEL org.opencontainers.image.source="https://github.com/alirionx/iac-workspaces" \
-      org.opencontainers.image.description="iac-workspaces operator" \
+LABEL org.opencontainers.image.source="https://github.com/alirionx/ide-workspaces" \
+      org.opencontainers.image.description="ide-workspaces operator" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=builder /out/operator /operator
 USER 65532:65532
 ENTRYPOINT ["/operator"]
 
 FROM ${RUNTIME_IMAGE} AS webui
-LABEL org.opencontainers.image.source="https://github.com/alirionx/iac-workspaces" \
-      org.opencontainers.image.description="iac-workspaces web UI" \
+LABEL org.opencontainers.image.source="https://github.com/alirionx/ide-workspaces" \
+      org.opencontainers.image.description="ide-workspaces web UI" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=builder /out/webui /webui
 USER 65532:65532

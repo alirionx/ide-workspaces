@@ -1,12 +1,12 @@
 {{- $ctx := dict "root" . "component" "operator" }}
-{{- $name := include "iac-workspaces.name" $ctx }}
+{{- $name := include "ide-workspaces.name" $ctx }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 ---
 # Leader election and events in the release namespace.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -15,7 +15,7 @@ metadata:
   name: {{ $name }}-leader-election
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
@@ -30,7 +30,7 @@ metadata:
   name: {{ $name }}-leader-election
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -48,7 +48,7 @@ kind: ClusterRole
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 rules:
   {{- toYaml $role.rules | nindent 2 }}
 ---
@@ -57,7 +57,7 @@ kind: ClusterRoleBinding
 metadata:
   name: {{ $name }}
   labels:
-    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -74,16 +74,16 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 spec:
   replicas: {{ .Values.operator.replicas }}
   selector:
     matchLabels:
-      {{- include "iac-workspaces.selectorLabels" $ctx | nindent 6 }}
+      {{- include "ide-workspaces.selectorLabels" $ctx | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "iac-workspaces.labels" $ctx | nindent 8 }}
+        {{- include "ide-workspaces.labels" $ctx | nindent 8 }}
     spec:
       serviceAccountName: {{ $name }}
       {{- with .Values.imagePullSecrets }}
@@ -91,10 +91,10 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        {{- include "iac-workspaces.podSecurityContext" . | nindent 8 }}
+        {{- include "ide-workspaces.podSecurityContext" . | nindent 8 }}
       containers:
         - name: operator
-          image: {{ include "iac-workspaces.image" (dict "root" . "image" .Values.operator.image) }}
+          image: {{ include "ide-workspaces.image" (dict "root" . "image" .Values.operator.image) }}
           imagePullPolicy: {{ .Values.operator.image.pullPolicy }}
           args:
             - --health-probe-bind-address=:8081
@@ -110,7 +110,7 @@ spec:
             httpGet: { path: /readyz, port: probes }
             periodSeconds: 10
           securityContext:
-            {{- include "iac-workspaces.containerSecurityContext" . | nindent 12 }}
+            {{- include "ide-workspaces.containerSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.operator.resources | nindent 12 }}
       {{- with .Values.operator.nodeSelector }}

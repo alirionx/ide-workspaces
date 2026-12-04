@@ -5,14 +5,14 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
-  name: iac-workspaces-kind
+  name: ide-workspaces-kind
   namespace: envoy-gateway-system
 spec:
   provider:
     type: Kubernetes
     kubernetes:
       envoyService:
-        name: iac-workspaces-gateway
+        name: ide-workspaces-gateway
         type: NodePort
         externalTrafficPolicy: Cluster
         patch:
@@ -28,11 +28,11 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
 metadata:
-  name: iac-workspaces
+  name: ide-workspaces
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
   parametersRef:
     group: gateway.envoyproxy.io
     kind: EnvoyProxy
-    name: iac-workspaces-kind
+    name: ide-workspaces-kind
     namespace: envoy-gateway-system

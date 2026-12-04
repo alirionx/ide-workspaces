@@ -10,7 +10,7 @@
 TypeScript 7.0, the native compiler, is the current release (7.0.2). It ships without a
 programmatic API; `typescript-eslint` 8.74 accepts only `typescript < 6.1`, and `vue-tsc` needs
 the same API. capi-navigator runs TypeScript 7 for its Node backend and keeps the TypeScript 6 API
-for the tools through an npm alias (its ADR-0001). iac-workspaces has no TypeScript outside the
+for the tools through an npm alias (its ADR-0001). ide-workspaces has no TypeScript outside the
 SPA: the backend is Go, so all TypeScript is checked by `vue-tsc` and linted by
 `typescript-eslint`.
 

@@ -1,4 +1,4 @@
-# iac-workspaces
+# ide-workspaces
 
 Lightweight, self-hosted browser-based development environments on Kubernetes: one `Workspace`
 custom resource is one code-server with a terminal and its own persistent home, reachable at its
@@ -14,7 +14,7 @@ own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources
 | `cmd/operator`, `cmd/webui` | The two binaries |
 | `internal/` | Reconcilers, builders, naming, web UI server |
 | `web/` | Vue 3 + Vuetify single-page app, embedded into the web UI binary |
-| `charts/iac-workspaces` | Helm chart |
+| `charts/ide-workspaces` | Helm chart |
 | `hack/` | Local cluster, version lookup, secret scan |
 | `versions.yaml` | Every pinned version outside `go.mod`, `web/package.json` and the Dockerfiles |
 
@@ -27,7 +27,7 @@ Docker, kind ≥ v0.33, kubectl, Helm.
 make lint test                 # all linters and unit tests
 make kind-up                   # local cluster with Envoy Gateway and cert-manager
 make kind-deploy               # build the images and install the chart into kind
-export KUBECONFIG=$PWD/.kube/kind-iac-workspaces.kubeconfig
+export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig
 ```
 
 For the SPA with hot reload run `make run-webui` and, in a second terminal, `cd web && pnpm dev`

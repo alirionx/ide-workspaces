@@ -1,4 +1,4 @@
-iac-workspaces {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+ide-workspaces {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
 
 Until the Gateway follows in FP-3, open the web UI with a port forward:
 

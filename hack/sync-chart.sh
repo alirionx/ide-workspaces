@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-chart=charts/iac-workspaces
+chart=charts/ide-workspaces
 
 mkdir -p "${chart}/crds"
 find "${chart}/crds" -name '*.yaml' -delete

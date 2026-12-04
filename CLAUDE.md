@@ -1,10 +1,10 @@
-# CLAUDE.md – iac-workspaces
+# CLAUDE.md – ide-workspaces
 
 This file tells Claude Code how to work in this repository. Read it fully before every session.
 
 ## What this project is
 
-**iac-workspaces** is a lightweight, self-hosted alternative to Coder on Kubernetes: one `Workspace` custom resource equals exactly one browser-based development environment (code-server with terminal) with its own persistent home. A web UI manages users and workspaces. Kubernetes resources only, no database, no provisioner of its own.
+**ide-workspaces** is a lightweight, self-hosted alternative to Coder on Kubernetes: one `Workspace` custom resource equals exactly one browser-based development environment (code-server with terminal) with its own persistent home. A web UI manages users and workspaces. Kubernetes resources only, no database, no provisioner of its own.
 
 ## Source of truth
 
@@ -54,7 +54,7 @@ Browser ──HTTPS──▶ Envoy Gateway ── app.<base domain> ──▶ We
 ```
 
 - The backend writes only custom resources (and password Secrets in the system namespace); the operator owns all other Kubernetes resources.
-- One Go module with two binaries (`cmd/operator`, `cmd/webui`) sharing `api/v1alpha1`; the SPA lives in `web/` and is embedded via `go:embed`; one Helm chart in `charts/iac-workspaces`. Go module `github.com/alirionx/iac-workspaces`; repository github.com/alirionx/iac-workspaces (private).
+- One Go module with two binaries (`cmd/operator`, `cmd/webui`) sharing `api/v1alpha1`; the SPA lives in `web/` and is embedded via `go:embed`; one Helm chart in `charts/ide-workspaces`. Go module `github.com/alirionx/ide-workspaces`; repository github.com/alirionx/ide-workspaces (private).
 
 ## Tech stack
 
@@ -99,10 +99,10 @@ make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA
 make kind-deploy          # build images, load them into kind, install the chart
 make install              # apply the CRDs to the current cluster
 make secrets-scan         # gitleaks over history and working tree; run before handing commits over
-export KUBECONFIG=$PWD/.kube/kind-iac-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
+export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
 ```
 
-Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (once the Gateway exists, FP-3); trust `.kube/kind-iac-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
+Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (once the Gateway exists, FP-3); trust `.kube/kind-ide-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
 
 Planned: `make test-e2e` (Playwright, FP-6), `make dex-up` (Dex, FP-4).
 

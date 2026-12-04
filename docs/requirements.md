@@ -1,10 +1,10 @@
-# iac-workspaces – Requirements Specification
+# ide-workspaces – Requirements Specification
 
 Dec 4, 2026 · @Daniel Quilitzsch
 
 ## 1. About this document
 
-This document specifies **iac-workspaces**, a lightweight, self-hosted platform for browser-based development environments on Kubernetes. It is derived from the concept draft [`rough-concept.md`](rough-concept.md) and the decisions of 2026-12-04 (ADR-0001 to ADR-0005). Where the two disagree, this document wins; the concept draft stays as background, in particular for the image management outlook (FP-11).
+This document specifies **ide-workspaces**, a lightweight, self-hosted platform for browser-based development environments on Kubernetes. It is derived from the concept draft [`rough-concept.md`](rough-concept.md) and the decisions of 2026-12-04 (ADR-0001 to ADR-0005). Where the two disagree, this document wins; the concept draft stays as background, in particular for the image management outlook (FP-11).
 
 **Audience:** software developers, DevOps engineers and site reliability engineers, as well as AI coding agents such as Claude Code. Every feature pack is therefore self-contained, has a unique ID and testable acceptance criteria.
 
@@ -116,8 +116,8 @@ The web UI writes only `WorkspaceUser` and `Workspace` resources (plus password 
 | Frontend | Vue 3 (Composition API, `<script setup>`), Vite, TypeScript (strict), Vuetify, Pinia, Vue Router, Monaco Editor | Built with pnpm, embedded into the backend via `go:embed` |
 | State | Custom resources and Secrets via the Kubernetes API | No database; reads from the informer cache |
 | Live updates | Kubernetes watches forwarded as server-sent events | Same pattern as capi-navigator |
-| Workspace image | Debian-based image with code-server, user `coder` (UID/GID 1000) | `images/devbox-base/`, built by CI, pushed to `ghcr.io/alirionx/iac-workspaces-devbox-base` |
-| Deployment | Helm chart `charts/iac-workspaces` with CRDs; images `ghcr.io/alirionx/iac-workspaces-webui` and `ghcr.io/alirionx/iac-workspaces-operator` | Non-root, multi-stage builds |
+| Workspace image | Debian-based image with code-server, user `coder` (UID/GID 1000) | `images/devbox-base/`, built by CI, pushed to `ghcr.io/alirionx/ide-workspaces-devbox-base` |
+| Deployment | Helm chart `charts/ide-workspaces` with CRDs; images `ghcr.io/alirionx/ide-workspaces-webui` and `ghcr.io/alirionx/ide-workspaces-operator` | Non-root, multi-stage builds |
 | Local development | kind with a NetworkPolicy-capable CNI, Envoy Gateway, cert-manager (self-signed CA), Dex | Full loop on a laptop |
 | Tests | Go unit and golden-file tests, envtest, Vitest, Playwright end-to-end on kind | |
 | CI | GitHub Actions: lint, tests, images and chart | |
@@ -141,7 +141,7 @@ The web UI writes only `WorkspaceUser` and `Workspace` resources (plus password 
 ├── web/                     # Vue 3 + Vuetify SPA (Vite); build output embedded
 ├── images/devbox-base/      # Dockerfile and entrypoint of the base workspace image
 ├── config/                  # kubebuilder-generated CRDs, RBAC, samples
-├── charts/iac-workspaces/   # Helm chart
+├── charts/ide-workspaces/   # Helm chart
 ├── hack/kind/               # local cluster setup (kind, Envoy Gateway, cert-manager, Dex)
 ├── docs/                    # requirements, ADRs, architecture, install guide
 ├── versions.yaml
@@ -344,7 +344,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Goal:** an empty but fully wired repository on which all further packs build.
 
-- **FP0-F-01** MUST set up one Go module `github.com/alirionx/iac-workspaces` with the binaries `cmd/operator` and `cmd/webui`, scaffolded with kubebuilder, sharing `api/v1alpha1`.
+- **FP0-F-01** MUST set up one Go module `github.com/alirionx/ide-workspaces` with the binaries `cmd/operator` and `cmd/webui`, scaffolded with kubebuilder, sharing `api/v1alpha1`.
 - **FP0-F-02** MUST set up the SPA in `web/` (Vue 3, Vite, TypeScript strict, Vuetify, Pinia, Vue Router, pnpm, ESLint, Prettier, Vitest), embedded into the web UI binary via `go:embed`; in development Vite proxies `/api` to the backend.
 - **FP0-F-03** MUST provide `/healthz` and `/readyz` on both binaries and `GET /api/health` on the web UI; the SPA shows the base layout (light and dark theme) and calls it.
 - **FP0-F-04** MUST provide multi-stage Dockerfiles for the operator and the web UI (non-root, minimal runtime image).
@@ -352,7 +352,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP0-F-06** MUST provide a GitHub Actions pipeline for lint, tests and image builds; images go to GHCR on `main` and on tags.
 - **FP0-F-07** MUST provide `hack/kind/` that creates a kind cluster with a NetworkPolicy-capable CNI, Envoy Gateway and cert-manager with a self-signed CA. The local base domain is `ide-workspace.127.0.0.1.nip.io` (resolves to 127.0.0.1 also for second-level names, checked 2026-12-04; `localtest.me` answers with `::1` first); the gateway is reachable on the host's ports 80 and 443, and CoreDNS rewrites the base domain to the gateway inside the cluster, so pods (e.g. the backend calling the Dex issuer) reach the same URLs as the browser.
 - **FP0-F-08** MUST create `versions.yaml` with every pinned version and the date it was verified (kind node image, Envoy Gateway with its Gateway API, cert-manager, Dex, code-server, build tools). Versions with a native home stay there and are not copied: Go and Go modules in `go.mod`, Node, pnpm and npm packages in `web/package.json`, base images in the Dockerfiles.
-- **FP0-F-09** MUST provide a Helm chart skeleton `charts/iac-workspaces` that deploys both binaries, with `imagePullSecrets` support (the GHCR packages of the private repository are private); later packs extend it. In kind, images are loaded with `kind load docker-image`.
+- **FP0-F-09** MUST provide a Helm chart skeleton `charts/ide-workspaces` that deploys both binaries, with `imagePullSecrets` support (the GHCR packages of the private repository are private); later packs extend it. In kind, images are loaded with `kind load docker-image`.
 - **FP0-F-10** SHOULD set up Renovate and a gitleaks secret scan (`make secrets-scan`).
 
 **Acceptance criteria**
@@ -601,7 +601,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | HTTP routing in the backend | `net/http` ServeMux of the standard library, no web framework (2026-12-04) |
 | License | Apache-2.0 (2026-12-04) |
 | TypeScript | TypeScript 6 for the SPA (ADR-0006) |
-| Product name and repository | iac-workspaces, private repository [github.com/alirionx/iac-workspaces](https://github.com/alirionx/iac-workspaces), Go module `github.com/alirionx/iac-workspaces`, images under `ghcr.io/alirionx/iac-workspaces-*`, chart `iac-workspaces` (2026-12-04) |
+| Product name and repository | ide-workspaces (renamed from iac-workspaces on 2026-12-04, before any release), private repository [github.com/alirionx/ide-workspaces](https://github.com/alirionx/ide-workspaces), Go module `github.com/alirionx/ide-workspaces`, images under `ghcr.io/alirionx/ide-workspaces-*`, chart `ide-workspaces` (2026-12-04) |
 | Local base domain | `ide-workspace.127.0.0.1.nip.io` in kind (FP0-F-07) |
 
 ### Open questions

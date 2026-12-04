@@ -1,20 +1,20 @@
-# iac-workspaces – build, test and local development (FP0-F-05).
+# ide-workspaces – build, test and local development (FP0-F-05).
 # Run `make help` for the list of targets.
 
 # Images; the tag defaults to the Git version, e.g. v0.1.0 or v0.1.0-3-gabc1234-dirty.
 REGISTRY ?= ghcr.io/alirionx
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-IMG_OPERATOR ?= $(REGISTRY)/iac-workspaces-operator:$(VERSION)
-IMG_WEBUI ?= $(REGISTRY)/iac-workspaces-webui:$(VERSION)
+IMG_OPERATOR ?= $(REGISTRY)/ide-workspaces-operator:$(VERSION)
+IMG_WEBUI ?= $(REGISTRY)/ide-workspaces-webui:$(VERSION)
 
 YEAR ?= $(shell date +%Y)
 CONTAINER_TOOL ?= docker
-KIND_CLUSTER ?= iac-workspaces
+KIND_CLUSTER ?= ide-workspaces
 
 LDFLAGS := -s -w \
-	-X github.com/alirionx/iac-workspaces/internal/version.Version=$(VERSION) \
-	-X github.com/alirionx/iac-workspaces/internal/version.Commit=$(COMMIT)
+	-X github.com/alirionx/ide-workspaces/internal/version.Version=$(VERSION) \
+	-X github.com/alirionx/ide-workspaces/internal/version.Commit=$(COMMIT)
 
 SHELL = /usr/bin/env bash -o pipefail
 .SHELLFLAGS = -ec
@@ -32,7 +32,7 @@ help: ## Display this help.
 
 .PHONY: manifests
 manifests: controller-gen ## Generate CRDs and the operator's RBAC rules, and copy them into the Helm chart.
-	"$(CONTROLLER_GEN)" rbac:roleName=iac-workspaces-operator crd paths="./..." \
+	"$(CONTROLLER_GEN)" rbac:roleName=ide-workspaces-operator crd paths="./..." \
 		output:crd:artifacts:config=config/crd/bases output:rbac:artifacts:config=config/rbac
 	hack/sync-chart.sh
 
@@ -77,7 +77,7 @@ lint-web: web-install ## Run ESLint, Prettier and vue-tsc on the SPA.
 
 .PHONY: lint-helm
 lint-helm: ## Run helm lint on the chart.
-	helm lint charts/iac-workspaces
+	helm lint charts/ide-workspaces
 
 .PHONY: check-generated
 check-generated: manifests generate ## Fail if generated files are not committed (CI).
@@ -122,7 +122,7 @@ docker-push: ## Push the operator and web UI images.
 	$(CONTAINER_TOOL) push $(IMG_WEBUI)
 
 ##@ Local cluster
-# The kind targets use their own kubeconfig: export KUBECONFIG=.kube/kind-iac-workspaces.kubeconfig
+# The kind targets use their own kubeconfig: export KUBECONFIG=.kube/kind-ide-workspaces.kubeconfig
 
 .PHONY: kind-up
 kind-up: ## Create the local kind cluster with Envoy Gateway and cert-manager.

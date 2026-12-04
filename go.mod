@@ -1,4 +1,4 @@
-module github.com/alirionx/iac-workspaces
+module github.com/alirionx/ide-workspaces
 
 go 1.27.0
 

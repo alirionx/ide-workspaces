@@ -6,6 +6,6 @@ cliVersion: 4.16.0
 domain: appscape.xyz
 layout:
 - go.kubebuilder.io/v4
-projectName: iac-workspaces
-repo: github.com/alirionx/iac-workspaces
+projectName: ide-workspaces
+repo: github.com/alirionx/ide-workspaces
 version: "3"

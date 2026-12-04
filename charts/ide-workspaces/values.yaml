@@ -1,4 +1,4 @@
-# Default values for iac-workspaces. Later feature packs add the base domain, Gateway, OIDC and
+# Default values for ide-workspaces. Later feature packs add the base domain, Gateway, OIDC and
 # initial admin settings (FP-3, FP-4, FP-6).
 
 # Pull secrets for all pods, e.g. for the private GHCR packages (FP0-F-09):
@@ -7,7 +7,7 @@ imagePullSecrets: []
 
 operator:
   image:
-    repository: ghcr.io/alirionx/iac-workspaces-operator
+    repository: ghcr.io/alirionx/ide-workspaces-operator
     # Defaults to the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
@@ -23,7 +23,7 @@ operator:
 
 webui:
   image:
-    repository: ghcr.io/alirionx/iac-workspaces-webui
+    repository: ghcr.io/alirionx/ide-workspaces-webui
     # Defaults to the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
