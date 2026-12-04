@@ -406,11 +406,11 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 **Acceptance criteria**
 
 - [ ] A sample `Workspace` reaches `Running`; `kubectl port-forward` opens code-server with a working terminal.
-- [ ] Stop and start keep files in `/home/coder`; restart replaces the pod.
-- [ ] Deleting without `delete-data` keeps the PVC labelled as retained; a new workspace of the same name fails with `VolumeConflict` until it carries `adopt-volume`, then reuses the data.
-- [ ] Deleting with `delete-data` removes the PVC.
-- [ ] Deleting the template leaves the workspace running with `TemplateFound=False`.
-- [ ] A `WorkspaceUser` with workspaces cannot be deleted; without them its namespace disappears.
+- [x] Stop and start keep files in `/home/coder`; restart replaces the pod.
+- [x] Deleting without `delete-data` keeps the PVC labelled as retained; a new workspace of the same name fails with `VolumeConflict` until it carries `adopt-volume`, then reuses the data.
+- [x] Deleting with `delete-data` removes the PVC.
+- [x] Deleting the template leaves the workspace running with `TemplateFound=False`.
+- [x] A `WorkspaceUser` with workspaces cannot be deleted; without them its namespace disappears.
 
 ### FP-3: Gateway, TLS and network isolation
 
