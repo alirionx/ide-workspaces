@@ -10,3 +10,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0004](0004-user-namespaces-reconciled-by-the-operator.md) | User namespaces reconciled by the operator | accepted |
 | [0005](0005-retained-home-volumes.md) | Retained home volumes, reused only on confirmation | accepted |
 | [0006](0006-typescript-6-for-the-spa.md) | TypeScript 6 for the SPA | accepted |
+| [0007](0007-workspace-access-hardening.md) | Workspace access hardening: revocation, redirects, logs, audit | accepted |

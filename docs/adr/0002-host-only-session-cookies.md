@@ -4,6 +4,7 @@
 - Date: 2026-12-04
 - Pack: FP-4
 - Refines: concept draft, section "Authentication and authorization" (session cookie on the parent domain)
+- Refined by: ADR-0007 (revocation of open connections, redirect validation, logs, audit)
 
 ## Context
 

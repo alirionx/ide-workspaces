@@ -178,7 +178,8 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 - **Gateway:** one `Gateway` in the system namespace (GatewayClass configurable) with an HTTPS listener `app` for `app.<base domain>` and an HTTPS listener `workspaces` for `*.<base domain>`, both with the wildcard certificate; HTTP redirects to HTTPS (ADR-0001).
 - **Routes:** one `HTTPRoute` per workspace in the user namespace, attached to the `workspaces` listener; the listener accepts routes only from namespaces labelled as user namespaces.
 - **extAuth:** one Envoy Gateway `SecurityPolicy` on the `workspaces` listener sends every workspace request to `/authz` first, so a workspace route is never reachable without the check (fail closed).
-- **WebSockets:** no request timeout for upgraded connections and an idle timeout of at least one hour, set through Envoy Gateway policies on the Gateway, so the terminal does not drop.
+- **WebSockets:** no request timeout for upgraded connections and an idle timeout of at least one hour, set through Envoy Gateway policies on the Gateway, so the terminal does not drop. A maximum connection duration on the `workspaces` listener (default 12 hours, configurable) makes every connection pass `/authz` again after reconnecting (ADR-0007).
+- **Access logs:** the `workspaces` listener logs the path without the query string, so callback tokens never reach a log (ADR-0007).
 - **DNS (Cloudflare):** one wildcard record `*.<base domain>` pointing to the gateway's load balancer, DNS only (grey cloud): Cloudflare's free Universal SSL does not cover second-level wildcards when proxied.
 - **TLS:** a cert-manager `ClusterIssuer` for Let's Encrypt with the Cloudflare DNS-01 solver (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
 - **NetworkPolicy per user namespace:** ingress only from the Envoy proxy pods; egress to DNS and the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges.
@@ -192,6 +193,8 @@ The web UI backend is the only OIDC client and also the extAuth endpoint for all
 3. Without a valid workspace cookie for this host, `/authz` answers `302` to `https://app.<base domain>/auth/workspace?rd=<original URL>`. There the user signs in if needed; the backend checks that the user may enter the workspace and redirects to `https://alice-backend.<base domain>/.ide-auth/callback?token=<token>&rd=<path>` with a signed token that is bound to this host and valid for at most 60 seconds.
 4. The callback request also passes `/authz`, which verifies the token, sets a host-only `__Host-` cookie for this workspace host and redirects to the original path.
 5. With a valid workspace cookie, `/authz` returns `200` only if the user is the workspace's owner or an admin, the user is not disabled, and the cookie was issued after the user's `status.sessionsValidAfter`; otherwise `403`.
+
+Redirect targets are validated: `/auth/workspace` accepts `rd` only as an `https` URL of an existing workspace host under the base domain, the callback only an absolute path. extAuth checks a WebSocket only at the upgrade, so revocation also has to reach open connections: while the owner is disabled, the operator scales the owner's workspaces to 0 (open connections end at once); for everything else the maximum connection duration forces a new check. When `/authz` issues a workspace cookie to a non-owner (an admin), it logs an audit event (ADR-0007).
 
 A cookie that leaks from a workspace pod (the user controls everything on port 8080) is valid only for that one workspace host. Workspace hosts and the app share one site (`appscape.xyz`), so `SameSite` does not protect the API: every write needs a CSRF token and a matching `Origin` (NF-03).
 
@@ -290,7 +293,7 @@ status:
   host: alice-backend.ide-workspace.appscape.xyz
   url: https://alice-backend.ide-workspace.appscape.xyz
   updateAvailable: false       # the template now points to another image
-  conditions: []               # TemplateFound, VolumeReady, PodReady, RouteReady
+  conditions: []               # TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady
 ```
 
 ### Validation
@@ -303,7 +306,7 @@ status:
 | Resource | Name | Essentials |
 | --- | --- | --- |
 | PVC | `ws-<name>-home` | StorageClass from operator configuration, `ReadWriteOnce`, size `spec.storage`; no ownerReference (ADR-0005) |
-| Deployment | `ws-<name>` | `replicas: running ? 1 : 0`, strategy `Recreate`; ownerReference to the Workspace |
+| Deployment | `ws-<name>` | `replicas: running and owner not disabled ? 1 : 0` (ADR-0007), strategy `Recreate`; ownerReference to the Workspace |
 | Service | `ws-<name>` | ClusterIP, port 8080; ownerReference |
 | HTTPRoute | `ws-<name>` | host `<username>-<name>.<base domain>`, attached to the `workspaces` listener; ownerReference |
 
@@ -415,11 +418,12 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP3-F-01** MUST ship the Gateway with the listeners `app` and `workspaces` as in section 4 (GatewayClass, base domain and certificate from Helm values) and an HTTP-to-HTTPS redirect.
 - **FP3-F-02** MUST create the HTTPRoute `ws-<name>` per workspace, write `status.host` and `status.url`, and derive `RouteReady` from the route status.
 - **FP3-F-03** MUST let the `workspaces` listener accept routes only from namespaces labelled as user namespaces.
-- **FP3-F-04** MUST configure WebSocket-friendly timeouts (section 4) through Envoy Gateway policies on the Gateway.
+- **FP3-F-04** MUST configure WebSocket-friendly timeouts and the maximum connection duration (section 4, ADR-0007) through Envoy Gateway policies on the Gateway.
 - **FP3-F-05** MUST issue the wildcard certificate with cert-manager: self-signed CA in kind, Let's Encrypt with Cloudflare DNS-01 through Helm values in production.
 - **FP3-F-06** MUST reconcile the NetworkPolicies of each user namespace as in section 4 (Envoy namespace and blocked ranges configurable).
 - **FP3-F-07** MUST NOT expose the `workspaces` listener beyond the local kind cluster until FP-4 adds extAuth (code-server runs with `--auth none`).
 - **FP3-F-08** MUST verify the Gateway API and Envoy Gateway resources and fields against the pinned versions and record them in `versions.yaml`.
+- **FP3-F-09** MUST configure the access log of the `workspaces` listener to record the path without the query string (ADR-0007).
 
 **Acceptance criteria**
 
@@ -427,6 +431,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - [ ] The terminal stays connected for more than ten minutes without input.
 - [ ] A pod in `ws-alice` cannot reach a pod in `ws-bob`, the Kubernetes API or `169.254.169.254`, but reaches the internet.
 - [ ] A route in a namespace without the user-namespace label is not accepted by the listener.
+- [ ] A request to a workspace host with a query string appears in the access log without the query.
 
 ### FP-4: Users and authentication
 
@@ -447,6 +452,10 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP4-F-13** MUST provide `GET /api/me` and the sign-in, sign-out and onboarding pages in the SPA.
 - **FP4-F-14** MUST rate-limit sign-in attempts per client address and username.
 - **FP4-F-15** SHOULD provide `make dex-up` with Dex and test users in kind.
+- **FP4-F-16** MUST validate redirect targets: `rd` of `/auth/workspace` only as an `https` URL of an existing workspace host under the base domain, `rd` of the callback only as an absolute path (ADR-0007).
+- **FP4-F-17** MUST stop the workspaces of a disabled owner: the operator scales their Deployments to 0 without changing `spec.running`, reports phase `Stopped` with condition `OwnerActive=False`, and restores the state of `spec.running` when the owner is enabled again (ADR-0007).
+- **FP4-F-18** MUST log an audit event (user, workspace, owner) when `/authz` issues a workspace cookie to a user who is not the owner, once per cookie (ADR-0007).
+- **FP4-F-19** MUST never log callback tokens or cookies in the backend (NF-01).
 
 **Acceptance criteria**
 
@@ -457,6 +466,9 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - [ ] A workspace cookie copied to another workspace host is refused.
 - [ ] After disabling a user or "sign out everywhere", the next request to a workspace is refused.
 - [ ] Unit tests cover `/authz` for owner, admin, stranger, disabled user, expired cookie, wrong host and replayed token.
+- [ ] Disabling a user closes their open workspace terminal; enabling them again restores the previous running state (envtest for the operator part).
+- [ ] `rd` values pointing to a foreign host, a non-workspace host, `http`, or a protocol-relative path (`//evil.example`) are refused (table-driven test).
+- [ ] An admin opening Alice's workspace produces exactly one audit event per cookie.
 
 ### FP-5: Workspace UI and API
 
@@ -528,7 +540,7 @@ These requirements apply to all feature packs and are checked in every pack.
 
 ### Security
 
-- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token) only in Kubernetes Secrets and never output them in logs or API responses.
+- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token) only in Kubernetes Secrets and never output them, nor session cookies or callback tokens, in logs or API responses.
 - **NF-02** MUST run workspace pods without privileges as in section 5 and never mount a ServiceAccount token into them.
 - **NF-03** MUST protect writes with a CSRF token and an `Origin` check, send a content security policy, and rate-limit sign-in.
 - **NF-04** MUST grant every component only the RBAC permissions listed in section 4.
@@ -589,6 +601,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Tech stack | Go with kubebuilder for operator and backend, Vue 3 with Vuetify for the SPA, one repository |
 | Gateway | Envoy Gateway with the Gateway API; ingress-nginx is retired (ADR-0001) |
 | Session cookies | Host-only: app session on the app host, one cookie per workspace host (ADR-0002) |
+| Workspace access hardening | Disabled owners' workspaces are stopped; 12-hour maximum connection duration; validated redirect targets; no query strings in workspace access logs; audit event for admin access (ADR-0007, 2026-12-04) |
 | Users | Built-in user management with local and OIDC users as `WorkspaceUser`; username is the stable ID; one auth source per user; admin role only in the app (ADR-0003) |
 | User namespaces | Reconciled by the operator from `WorkspaceUser`; the backend has no namespace rights (ADR-0004) |
 | Deleted workspaces' data | Home volumes are retained unless "also delete data" is chosen; shown in the UI and reused only on confirmation (ADR-0005) |
