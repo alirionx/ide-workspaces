@@ -1,0 +1,38 @@
+# GatewayClass for the local cluster (FP0-F-07). The Envoy proxies run as a NodePort Service with a
+# fixed name and fixed node ports, which kind publishes on the host's ports 80 and 443
+# (cluster.yaml). The fixed name is also the target of the CoreDNS rewrite (coredns.sh).
+# Fields verified against Envoy Gateway v1.10.0 (versions.yaml).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: iac-workspaces-kind
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        name: iac-workspaces-gateway
+        type: NodePort
+        externalTrafficPolicy: Cluster
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+                - port: 80
+                  nodePort: 30080
+                - port: 443
+                  nodePort: 30443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: iac-workspaces
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: iac-workspaces-kind
+    namespace: envoy-gateway-system

@@ -1,0 +1,19 @@
+# kind cluster for local development (FP0-F-07). The node image comes from versions.yaml (--image).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  # kindnet enforces NetworkPolicies (kube-network-policies) since kind v0.24.
+  disableDefaultCNI: false
+nodes:
+  - role: control-plane
+    # The Envoy proxy Service is a NodePort service with fixed ports (envoy-proxy.yaml); they are
+    # published on the host's ports 80 and 443, on loopback only.
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 80
+        listenAddress: 127.0.0.1
+        protocol: TCP
+      - containerPort: 30443
+        hostPort: 443
+        listenAddress: 127.0.0.1
+        protocol: TCP

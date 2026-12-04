@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# FP0-F-07: local kind cluster with Envoy Gateway and cert-manager (`make kind-up`).
+#
+# Idempotent: running it again keeps the cluster and only completes missing parts.
+# Afterwards: export KUBECONFIG=.kube/kind-iac-workspaces.kubeconfig
+source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+require kind kubectl helm docker
+
+for port in 80 443; do
+  if ! kind get clusters 2>/dev/null | grep -qx "${KIND_CLUSTER}" &&
+    ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "(^|:)${port}$"; then
+    die "host port ${port} is in use; the local gateway needs ports 80 and 443"
+  fi
+done
+
+mkdir -p "$(dirname "${KIND_KUBECONFIG}")"
+if kind get clusters 2>/dev/null | grep -qx "${KIND_CLUSTER}"; then
+  log "kind cluster '${KIND_CLUSTER}' already exists"
+  kind export kubeconfig --name "${KIND_CLUSTER}" --kubeconfig "${KIND_KUBECONFIG}" >/dev/null
+else
+  log "Creating kind cluster '${KIND_CLUSTER}'"
+  kind create cluster --name "${KIND_CLUSTER}" --image "$(version kind.node-image image)" \
+    --config "${ROOT_DIR}/hack/kind/cluster.yaml" --kubeconfig "${KIND_KUBECONFIG}" --wait 120s
+fi
+
+CERT_MANAGER_VERSION="$(version cluster.cert-manager)"
+log "Installing cert-manager ${CERT_MANAGER_VERSION}"
+h upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+  --version "${CERT_MANAGER_VERSION}" \
+  --namespace cert-manager --create-namespace \
+  --set crds.enabled=true \
+  --wait --timeout 5m >/dev/null
+
+log "Creating the local CA (ClusterIssuer iac-workspaces-local-ca)"
+k apply -f "${ROOT_DIR}/hack/kind/local-ca.yaml" >/dev/null
+k -n cert-manager wait certificate/iac-workspaces-local-ca --for=condition=Ready --timeout 2m >/dev/null
+CA_FILE="$(dirname "${KIND_KUBECONFIG}")/kind-${KIND_CLUSTER}-ca.crt"
+k -n cert-manager get secret iac-workspaces-local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d >"${CA_FILE}"
+
+ENVOY_GATEWAY_VERSION="$(version cluster.envoy-gateway)"
+log "Installing Envoy Gateway ${ENVOY_GATEWAY_VERSION}"
+h upgrade --install envoy-gateway oci://docker.io/envoyproxy/gateway-helm \
+  --version "${ENVOY_GATEWAY_VERSION}" \
+  --namespace envoy-gateway-system --create-namespace \
+  --wait --timeout 5m >/dev/null
+
+log "Creating the GatewayClass iac-workspaces"
+k apply -f "${ROOT_DIR}/hack/kind/envoy-proxy.yaml" >/dev/null
+k wait gatewayclass/iac-workspaces --for=condition=Accepted --timeout 2m >/dev/null
+
+log "Resolving *.${LOCAL_BASE_DOMAIN} to the gateway inside the cluster"
+"${ROOT_DIR}/hack/kind/coredns.sh"
+
+k create namespace "${SYSTEM_NAMESPACE}" --dry-run=client -o yaml | k apply -f - >/dev/null
+
+log "Done."
+cat <<INFO
+    Kubeconfig:   export KUBECONFIG=${KIND_KUBECONFIG}
+    Base domain:  ${LOCAL_BASE_DOMAIN} (https://app.${LOCAL_BASE_DOMAIN} once the chart's Gateway exists, FP-3)
+    Local CA:     ${CA_FILE} (import it into the browser to trust the local certificates)
+INFO
