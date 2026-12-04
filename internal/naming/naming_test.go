@@ -1,0 +1,251 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package naming
+
+import (
+	"errors"
+	"maps"
+	"strings"
+	"testing"
+)
+
+const base = "ide-workspace.example.org"
+
+func TestValidateUsername_FP1_F_03(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		valid bool
+	}{
+		{"simple", "alice", true},
+		{"with digits", "alice42", true},
+		{"minimum length", "ab", true},
+		{"maximum length", strings.Repeat("a", MaxUsernameLength), true},
+		{"too short", "a", false},
+		{"too long", strings.Repeat("a", MaxUsernameLength+1), false},
+		{"empty", "", false},
+		{"leading digit", "1alice", false},
+		{"dash", "alice-b", false},
+		{"dot", "alice.b", false},
+		{"underscore", "alice_b", false},
+		{"upper case", "Alice", false},
+		{"non-ASCII", "jörg", false},
+		{"reserved app", "app", false},
+		{"reserved auth", "auth", false},
+		{"reserved admin", "admin", false},
+		{"reserved api", "api", false},
+		{"reserved system", "system", false},
+		{"reserved www", "www", false},
+		{"reserved prefix is fine", "admins", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateUsername(tt.input)
+			if (err == nil) != tt.valid {
+				t.Fatalf("ValidateUsername(%q) = %v, want valid=%v", tt.input, err, tt.valid)
+			}
+			if err != nil && !errors.Is(err, ErrInvalidName) {
+				t.Fatalf("error %v does not wrap ErrInvalidName", err)
+			}
+		})
+	}
+}
+
+func TestValidateWorkspaceName_FP1_F_03(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		valid bool
+	}{
+		{"simple", "backend", true},
+		{"single letter", "b", true},
+		{"dashes and digits", "my-api-2", true},
+		{"maximum length", strings.Repeat("a", MaxWorkspaceNameLength), true},
+		{"too long", strings.Repeat("a", MaxWorkspaceNameLength+1), false},
+		{"empty", "", false},
+		{"leading digit", "2api", false},
+		{"leading dash", "-api", false},
+		{"trailing dash", "api-", false},
+		{"upper case", "Api", false},
+		{"dot", "my.api", false},
+		{"underscore", "my_api", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateWorkspaceName(tt.input)
+			if (err == nil) != tt.valid {
+				t.Fatalf("ValidateWorkspaceName(%q) = %v, want valid=%v", tt.input, err, tt.valid)
+			}
+		})
+	}
+}
+
+func TestProposeUsername_FP4_F_04(t *testing.T) {
+	tests := []struct {
+		email string
+		want  string
+	}{
+		{"First.Last@x.org", "firstlast"},
+		{"alice@example.org", "alice"},
+		{"alice.smith+ide@example.org", "alicesmithide"},
+		{"Jörg.Müller@example.de", "joergmueller"},
+		{"straße@example.de", "strasse"},
+		{"José.Núñez@example.es", "josenunez"},
+		{"42.alice@example.org", "alice"},
+		{"alice42@example.org", "alice42"},
+		{"a@example.org", "auser"},
+		{"admin@example.org", "adminuser"},
+		{"www@example.org", "wwwuser"},
+		{"123@example.org", "user"},
+		{"@example.org", "user"},
+		{"", "user"},
+		{"no-at-sign", "noatsign"},
+		{"averyveryverylongfirstname.lastname@example.org", "averyveryverylongfir"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.email, func(t *testing.T) {
+			got := ProposeUsername(tt.email)
+			if got != tt.want {
+				t.Fatalf("ProposeUsername(%q) = %q, want %q", tt.email, got, tt.want)
+			}
+			if err := ValidateUsername(got); err != nil {
+				t.Fatalf("proposal %q is invalid: %v", got, err)
+			}
+		})
+	}
+}
+
+func TestNamespace_FP1_F_03(t *testing.T) {
+	if got := Namespace("alice"); got != "ws-alice" {
+		t.Fatalf("Namespace = %q", got)
+	}
+	tests := []struct {
+		ns   string
+		user string
+		ok   bool
+	}{
+		{"ws-alice", "alice", true},
+		{"alice", "", false},
+		{"ws-", "", false},
+		{"ws-admin", "", false},
+		{"ws-al-ice", "", false},
+		{"kube-system", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ns, func(t *testing.T) {
+			user, ok := UsernameFromNamespace(tt.ns)
+			if user != tt.user || ok != tt.ok {
+				t.Fatalf("UsernameFromNamespace(%q) = %q, %v; want %q, %v", tt.ns, user, ok, tt.user, tt.ok)
+			}
+		})
+	}
+}
+
+func TestHosts_FP1_F_03(t *testing.T) {
+	if got := HostID("alice", "backend"); got != "alice-backend" {
+		t.Fatalf("HostID = %q", got)
+	}
+	if got := AppHost(base); got != "app."+base {
+		t.Fatalf("AppHost = %q", got)
+	}
+	if got := WorkspaceHost("alice", "my-api", base); got != "alice-my-api."+base {
+		t.Fatalf("WorkspaceHost = %q", got)
+	}
+	if got := WorkspaceURL("alice", "backend", base); got != "https://alice-backend."+base {
+		t.Fatalf("WorkspaceURL = %q", got)
+	}
+	longest := HostID(strings.Repeat("a", MaxUsernameLength), strings.Repeat("b", MaxWorkspaceNameLength))
+	if len(longest) != MaxHostIDLength || MaxHostIDLength+len("65535-") > 63 {
+		t.Fatalf("longest host ID has %d characters, limit %d", len(longest), MaxHostIDLength)
+	}
+}
+
+func TestParseWorkspaceHost_FP4_F_16(t *testing.T) {
+	tests := []struct {
+		name      string
+		host      string
+		user      string
+		workspace string
+		ok        bool
+	}{
+		{"workspace host", "alice-backend." + base, "alice", "backend", true},
+		{"dashes in workspace name", "alice-my-api-2." + base, "alice", "my-api-2", true},
+		{"upper case", "Alice-Backend." + strings.ToUpper(base), "alice", "backend", true},
+		{"with port", "alice-backend." + base + ":443", "alice", "backend", true},
+		{"app host", "app." + base, "", "", false},
+		{"base domain itself", base, "", "", false},
+		{"two levels", "x.alice-backend." + base, "", "", false},
+		{"foreign domain", "alice-backend.evil.example", "", "", false},
+		{"suffix without dot", "alice-backend" + base, "", "", false},
+		{"base domain as label suffix", "alice-backend.x" + base, "", "", false},
+		{"no dash", "alice." + base, "", "", false},
+		{"reserved user", "admin-backend." + base, "", "", false},
+		{"invalid workspace", "alice-backend-." + base, "", "", false},
+		{"empty", "", "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			user, ws, ok := ParseWorkspaceHost(tt.host, base)
+			if user != tt.user || ws != tt.workspace || ok != tt.ok {
+				t.Fatalf("ParseWorkspaceHost(%q) = %q, %q, %v; want %q, %q, %v",
+					tt.host, user, ws, ok, tt.user, tt.workspace, tt.ok)
+			}
+		})
+	}
+	if _, _, ok := ParseWorkspaceHost("alice-backend.", ""); ok {
+		t.Fatal("empty base domain must not match")
+	}
+}
+
+func TestChildResourceNames_FP1_F_03(t *testing.T) {
+	tests := []struct {
+		got, want string
+	}{
+		{DeploymentName("backend"), "ws-backend"},
+		{ServiceName("backend"), "ws-backend"},
+		{HTTPRouteName("backend"), "ws-backend"},
+		{HomePVCName("backend"), "ws-backend-home"},
+		{PasswordSecretName("alice"), "user-alice-password"},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("got %q, want %q", tt.got, tt.want)
+		}
+	}
+}
+
+func TestLabels_FP1_F_03(t *testing.T) {
+	want := map[string]string{
+		"app.kubernetes.io/managed-by": "ide-operator",
+		"ide.appscape.xyz/user":        "alice",
+		"ide.appscape.xyz/workspace":   "backend",
+	}
+	if got := WorkspaceLabels("alice", "backend"); !maps.Equal(got, want) {
+		t.Fatalf("WorkspaceLabels = %v, want %v", got, want)
+	}
+	if got := UserLabels("alice"); len(got) != 2 || got[LabelWorkspace] != "" {
+		t.Fatalf("UserLabels = %v", got)
+	}
+}
+
+func TestReservedUsernames(t *testing.T) {
+	got := ReservedUsernames()
+	got[0] = "changed"
+	if IsReservedUsername("changed") {
+		t.Fatal("ReservedUsernames must return a copy")
+	}
+}

@@ -300,6 +300,7 @@ status:
 
 - OpenAPI schema plus CEL rules (`x-kubernetes-validations`): name formats of section 4, `spec.owner` and `spec.auth.type` immutable, `spec.storage` grow-only (CEL quantity library), the auth block matching `auth.type`, positive resource quantities.
 - Template limits and image rules are enforced by the web UI's API in release 0.1.0; a validating webhook for `kubectl` users stays in the outlook.
+- CEL rules in a CRD cannot see `metadata.namespace`, so `spec.owner` matching the namespace `ws-<owner>` is checked by the operator (FP2-F-05) and the web UI's API, not at admission.
 
 ### Child resources of a workspace
 
@@ -607,6 +608,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Deleted workspaces' data | Home volumes are retained unless "also delete data" is chosen; shown in the UI and reused only on confirmation (ADR-0005) |
 | Idle timeout setting | Comes with idle shutdown in FP-7, not in release 0.1.0 |
 | Template limits | Enforced by the web UI's API in 0.1.0; webhook in the outlook |
+| Owner matches namespace | Checked by the operator (FP2-F-05) and the web UI's API; no ValidatingAdmissionPolicy (2026-12-04) |
 | Resource requests | Requests equal limits in 0.1.0 |
 | Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |
 | Templates | Maintained with `kubectl` or Helm values in 0.1.0; every user may use every template |
