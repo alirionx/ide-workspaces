@@ -1,0 +1,4 @@
+# gitleaks configuration for `make secrets-scan` (hack/secrets-scan.sh).
+# Default rules of the pinned gitleaks version; allowlist deliberate test fixtures here by value.
+[extend]
+useDefault = true

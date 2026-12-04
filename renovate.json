@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "3 days",
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "TypeScript 6 API for typescript-eslint and vue-tsc (docs/adr/0006).",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1"
+    },
+    {
+      "description": "Vuetify 4; no major upgrade without a decision.",
+      "matchPackageNames": ["vuetify"],
+      "allowedVersions": "<5"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchDepTypes": ["devDependencies"],
+      "groupName": "SPA dev dependencies (non-major)"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["k8s.io/**", "sigs.k8s.io/controller-runtime"],
+      "groupName": "Kubernetes Go libraries"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "versions.yaml: every version pinned outside go.mod, package.json and Dockerfiles (NF-24).",
+      "customType": "jsonata",
+      "fileFormat": "yaml",
+      "managerFilePatterns": ["/^versions\\.yaml$/"],
+      "matchStrings": [
+        "(\n  $doc := $type($) = \"array\" ? $[0] : $;\n  $reduce([$each($doc, function($group, $gk) {\n    $type($group) = \"object\" ? $each($group, function($e, $ek) {\n      ($type($e) = \"object\" and $exists($e.version) and $exists($e.source)) ? {\n        \"depName\": $gk & \".\" & $ek,\n        \"packageName\": $e.source.package,\n        \"currentValue\": $string($e.version),\n        \"datasource\": $e.source.datasource\n      }\n    })\n  })], function($a, $v) { $append($a, $v) }, [])\n)"
+      ]
+    }
+  ]
+}
