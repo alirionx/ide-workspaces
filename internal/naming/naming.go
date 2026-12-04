@@ -56,6 +56,17 @@ const (
 	LabelUser         = "ide.appscape.xyz/user"
 	LabelWorkspace    = "ide.appscape.xyz/workspace"
 	ManagedByOperator = "ide-operator"
+
+	// LabelRetained marks a home volume kept after its workspace was deleted (ADR-0005).
+	LabelRetained = "ide.appscape.xyz/retained"
+	// AnnotationRetainedAt holds the deletion time of the workspace of a retained volume.
+	AnnotationRetainedAt = "ide.appscape.xyz/retained-at"
+)
+
+// Names of resources in a user namespace that do not belong to a single workspace.
+const (
+	// LimitRangeName is the LimitRange of every user namespace.
+	LimitRangeName = "workspace-defaults"
 )
 
 var (

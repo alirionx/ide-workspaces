@@ -1,0 +1,144 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ide-operator
+    ide.appscape.xyz/user: alice
+    ide.appscape.xyz/workspace: backend
+  name: ws-backend
+  namespace: ws-alice
+  ownerReferences:
+  - apiVersion: ide.appscape.xyz/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Workspace
+    name: backend
+    uid: 22222222-2222-2222-2222-222222222222
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      ide.appscape.xyz/workspace: backend
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        ide.appscape.xyz/restart-requested-at: "2026-12-04T10:00:00Z"
+      labels:
+        app.kubernetes.io/managed-by: ide-operator
+        ide.appscape.xyz/user: alice
+        ide.appscape.xyz/workspace: backend
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - code-server
+        - --bind-addr
+        - 0.0.0.0:8080
+        - --auth
+        - none
+        - --disable-telemetry
+        - --disable-update-check
+        - /home/coder/project
+        env:
+        - name: TZ
+          value: Europe/Berlin
+        - name: IDE_WORKSPACE
+          value: backend
+        image: ghcr.io/example/devbox-python:1.0.0
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+        name: ide
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: "2"
+            memory: 4Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /home/coder
+          name: home
+      enableServiceLinks: false
+      hostname: backend
+      initContainers:
+      - command:
+        - /bin/sh
+        - -c
+        - |
+          set -u
+          target=/home/coder/project
+          if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+            echo "$target is not empty, skipping the clone"
+            exit 0
+          fi
+          mkdir -p "$target"
+          if timeout 300 git clone --quiet -- "$GIT_REPO" "$target"; then
+            echo "cloned $GIT_REPO into $target"
+          else
+            echo "cloning $GIT_REPO failed; the workspace starts without it" >&2
+          fi
+          exit 0
+        env:
+        - name: GIT_REPO
+          value: https://github.com/example/backend.git
+        - name: GIT_TERMINAL_PROMPT
+          value: "0"
+        - name: HOME
+          value: /home/coder
+        image: ghcr.io/example/devbox-python:1.0.0
+        imagePullPolicy: IfNotPresent
+        name: git-clone
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: "2"
+            memory: 4Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /home/coder
+          name: home
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: home
+        persistentVolumeClaim:
+          claimName: ws-backend-home
