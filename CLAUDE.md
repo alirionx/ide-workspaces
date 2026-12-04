@@ -32,8 +32,8 @@ This file tells Claude Code how to work in this repository. Read it fully before
 
 | Pack | Content | Status |
 | --- | --- | --- |
-| FP-0 | Project scaffold | done (CI run after the first push to confirm) |
-| FP-1 | Custom resources and validation | open |
+| FP-0 | Project scaffold | done |
+| FP-1 | Custom resources and validation | done |
 | FP-2 | Operator core and base image | open |
 | FP-3 | Gateway, TLS and network isolation | open |
 | FP-4 | Users and authentication | open |

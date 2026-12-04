@@ -380,9 +380,9 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Acceptance criteria**
 
-- [ ] `make install` applies the CRDs to kind; the samples are accepted or rejected as specified.
-- [ ] Changing `spec.owner`, changing `spec.auth.type` and shrinking `spec.storage` are rejected by the API server.
-- [ ] The naming tests cover reserved names, maximum lengths and the username proposal (e.g. `First.Last@x.org` → `firstlast`).
+- [x] `make install` applies the CRDs to kind; the samples are accepted or rejected as specified.
+- [x] Changing `spec.owner`, changing `spec.auth.type` and shrinking `spec.storage` are rejected by the API server.
+- [x] The naming tests cover reserved names, maximum lengths and the username proposal (e.g. `First.Last@x.org` → `firstlast`).
 
 ### FP-2: Operator core and base image
 
