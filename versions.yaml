@@ -81,7 +81,10 @@ workspace:
       datasource: github-releases
       package: coder/code-server
     verified: 2026-12-04
-    note: Installed from the official release into images/devbox-base (FP-2).
+    note: >-
+      Installed from the official release .deb into images/devbox-base (FP-2). Checked in the built
+      image: --auth none, --bind-addr, --disable-telemetry and --disable-update-check exist;
+      GET /healthz answers 200 with status and lastHeartbeat (also used by FP-7 idle shutdown).
 
 # ---- Build and development tools -----------------------------------------------------------------
 tools:

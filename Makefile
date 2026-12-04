@@ -7,6 +7,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 IMG_OPERATOR ?= $(REGISTRY)/ide-workspaces-operator:$(VERSION)
 IMG_WEBUI ?= $(REGISTRY)/ide-workspaces-webui:$(VERSION)
+IMG_DEVBOX ?= $(REGISTRY)/ide-workspaces-devbox-base:$(VERSION)
 
 YEAR ?= $(shell date +%Y)
 CONTAINER_TOOL ?= docker
@@ -121,6 +122,11 @@ docker-push: ## Push the operator and web UI images.
 	$(CONTAINER_TOOL) push $(IMG_OPERATOR)
 	$(CONTAINER_TOOL) push $(IMG_WEBUI)
 
+.PHONY: docker-build-devbox
+docker-build-devbox: ## Build the base workspace image (images/devbox-base).
+	$(CONTAINER_TOOL) build --build-arg CODE_SERVER_VERSION=$$(hack/version.sh workspace.code-server | sed 's/^v//') \
+		-t $(IMG_DEVBOX) images/devbox-base
+
 ##@ Local cluster
 # The kind targets use their own kubeconfig: export KUBECONFIG=.kube/kind-ide-workspaces.kubeconfig
 
@@ -133,8 +139,8 @@ kind-down: ## Delete the local kind cluster.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/down.sh
 
 .PHONY: kind-deploy
-kind-deploy: docker-build ## Build both images, load them into kind and install the chart.
-	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/deploy.sh $(IMG_OPERATOR) $(IMG_WEBUI)
+kind-deploy: docker-build docker-build-devbox ## Build all images, load them into kind and install the chart.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/deploy.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX)
 
 .PHONY: install
 install: manifests ## Apply the CRDs to the current cluster.

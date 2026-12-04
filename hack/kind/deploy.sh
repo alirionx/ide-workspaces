@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Loads the locally built images into kind and installs the chart (`make kind-deploy`).
 #
-# Usage: hack/kind/deploy.sh <operator image> <webui image>
+# Usage: hack/kind/deploy.sh <operator image> <webui image> [<devbox image>]
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 require kind helm
 
 operator_image="${1:?operator image}"
 webui_image="${2:?webui image}"
+images=("${operator_image}" "${webui_image}")
+# The base workspace image, referenced by the sample template (FP-2).
+if [[ -n "${3:-}" ]]; then
+  images+=("$3")
+fi
 
 log "Loading images into kind"
-kind load docker-image --name "${KIND_CLUSTER}" "${operator_image}" "${webui_image}" >/dev/null
+kind load docker-image --name "${KIND_CLUSTER}" "${images[@]}" >/dev/null
 
 log "Installing the chart into ${SYSTEM_NAMESPACE}"
 h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \

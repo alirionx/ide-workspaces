@@ -1,0 +1,7 @@
+{
+  "security.workspace.trust.enabled": false,
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "workbench.startupEditor": "none",
+  "terminal.integrated.defaultProfile.linux": "bash"
+}

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Entrypoint of ide-workspaces workspace images (FP2-F-14, docs/adr/0008).
+#
+# Seeds the home volume from /etc/skel-ide once, without overwriting anything that is already
+# there (for example a project cloned by the init container), then runs its arguments.
+set -eu
+
+home="${HOME:-/home/coder}"
+marker="${home}/.local/share/ide-workspaces/seeded"
+
+if [ ! -e "${marker}" ]; then
+  cp -R --update=none /etc/skel-ide/. "${home}/"
+  mkdir -p "${home}/project" "$(dirname "${marker}")"
+  date -u +%Y-%m-%dT%H:%M:%SZ > "${marker}"
+fi
+
+exec "$@"

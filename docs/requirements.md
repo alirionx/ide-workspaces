@@ -313,19 +313,19 @@ status:
 
 **Pod spec:**
 
-- Container `ide` runs `spec.image`; the operator sets the command `code-server --bind-addr 0.0.0.0:8080 --auth none --disable-telemetry /home/coder/project`.
+- Container `ide` runs `spec.image`; the operator sets the args `code-server --bind-addr 0.0.0.0:8080 --auth none --disable-telemetry --disable-update-check /home/coder/project` and keeps the image's entrypoint, which seeds the home first (ADR-0008).
 - Resources: requests equal limits, from `spec.resources`.
 - `securityContext`: `runAsUser: 1000`, `runAsGroup: 1000`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, all capabilities dropped, `seccompProfile: RuntimeDefault`; pod `fsGroup: 1000`; `automountServiceAccountToken: false`.
 - The home volume is mounted at `/home/coder`.
-- An init container clones `spec.gitRepo` into `/home/coder/project` only while that directory is empty; a failed clone is logged and does not block the start.
-- Readiness probe on code-server's `/healthz`.
-- Environment from the template's `env`.
+- An init container clones `spec.gitRepo` into `/home/coder/project` only while that directory is empty; the URL is passed in an environment variable, never interpolated into a script; a failed clone is logged and does not block the start (ADR-0008).
+- Readiness and liveness probes on code-server's `/healthz`.
+- Environment from the template's `env`, plus `IDE_WORKSPACE=<workspace name>`; while the template is missing, the operator keeps the environment of the running pod, so deleting a template restarts nothing.
 
 ### Workspace image
 
 - One base image with code-server, extended per template; everything a user needs permanently lives in the image, because only `/home/coder` survives a restart.
 - Base: `debian:trixie-slim` (Debian 13; pinned in the image's Dockerfile) with code-server from the official release; user `coder` with UID/GID 1000 and home `/home/coder`.
-- An entrypoint seeds `/home/coder` (shell rc files, VS Code settings) only when it is empty, so user changes are never overwritten.
+- An entrypoint (`tini -- ide-entrypoint`) seeds `/home/coder` (shell rc files, VS Code settings) once, guarded by a marker file and without overwriting existing files, so user changes are never overwritten (ADR-0008).
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
 
 ## 6. Feature packs
@@ -401,7 +401,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP2-F-11** MUST handle deletion with the finalizer `ide.appscape.xyz/cleanup` as in ADR-0005: delete the PVC only with `ide.appscape.xyz/delete-data: "true"`, otherwise label it as retained; a new workspace adopts a retained volume of the same name only with `ide.appscape.xyz/adopt-volume: "true"`, otherwise phase `Failed` with condition `VolumeConflict`.
 - **FP2-F-12** MUST build the pod as in section 5 (security context, command, probes, init container for the Git clone).
 - **FP2-F-13** MUST build all child resources in pure functions in `internal/builder` with golden-file tests, and cover the reconcilers with envtest.
-- **FP2-F-14** MUST provide the base image `images/devbox-base` (code-server, user `coder`, entrypoint that seeds an empty home) and build it in CI.
+- **FP2-F-14** MUST provide the base image `images/devbox-base` (code-server, user `coder`, entrypoint that seeds the home, ADR-0008) and build it in CI.
 
 **Acceptance criteria**
 
