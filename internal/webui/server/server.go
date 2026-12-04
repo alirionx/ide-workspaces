@@ -1,0 +1,145 @@
+/*
+Copyright 2026 The iac-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package server wires the HTTP routes of the web UI: health endpoints, the REST API and the
+// embedded single-page app.
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"strings"
+
+	"github.com/alirionx/iac-workspaces/internal/version"
+)
+
+// Server serves the web UI.
+type Server struct {
+	mux    *http.ServeMux
+	static fs.FS
+	log    *slog.Logger
+}
+
+// New returns the web UI handler. static holds the built SPA (index.html and assets); it may be
+// empty in development, where Vite serves the SPA and proxies /api to this server.
+func New(static fs.FS, log *slog.Logger) *Server {
+	s := &Server{mux: http.NewServeMux(), static: static, log: log}
+	s.routes()
+	return s
+}
+
+func (s *Server) routes() {
+	// Probes for Kubernetes (NF-23); FP0-F-03.
+	s.mux.HandleFunc("GET /healthz", s.handleProbe)
+	s.mux.HandleFunc("GET /readyz", s.handleProbe)
+
+	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	// Unknown API paths answer with JSON, never with the SPA's index.html.
+	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})
+
+	// Registered without a method: "GET /" would conflict with the method-less "/api/" pattern.
+	s.mux.HandleFunc("/", s.handleSPA)
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setSecurityHeaders(w.Header())
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) handleProbe(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte("ok"))
+}
+
+// HealthResponse is the body of GET /api/health.
+type HealthResponse struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok", Version: version.Version})
+}
+
+// handleSPA serves files of the built SPA and falls back to index.html for client-side routes.
+func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if name != "" {
+		if info, err := fs.Stat(s.static, name); err == nil && !info.IsDir() {
+			if strings.HasPrefix(name, "assets/") {
+				// Vite puts a content hash into every asset name.
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			// fs.FS rejects ".." and absolute paths (fs.ValidPath), and name is cleaned above.
+			http.ServeFileFS(w, r, s.static, name) //nolint:gosec // G703: cannot leave the embedded FS
+			return
+		}
+		// A missing file with an extension is a real 404, not a client-side route.
+		if path.Ext(name) != "" {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	index, err := fs.ReadFile(s.static, "index.html")
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			s.log.Error("Failed to read index.html", "error", err)
+		}
+		http.Error(w, "The web UI is not built. Run 'make web' and rebuild the binary.", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(index)
+}
+
+func setSecurityHeaders(h http.Header) {
+	// A first content security policy; FP-4 tightens it together with CSRF protection (NF-03).
+	// Vuetify injects its theme as inline styles, hence 'unsafe-inline' for styles only.
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; "+
+		"style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "+
+		"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// ErrorResponse is the body of every API error.
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, ErrorResponse{Error: msg})
+}
