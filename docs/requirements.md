@@ -390,10 +390,10 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 - **FP2-F-01** MUST reconcile each `WorkspaceUser` into the namespace `ws-<username>` with labels and a LimitRange, and report `NamespaceReady` (ADR-0004).
 - **FP2-F-02** MUST block the deletion of a `WorkspaceUser` with a finalizer while the user namespace still holds workspaces or retained volumes (condition with the reason); once it is empty, the operator deletes the namespace.
-- **FP2-F-03** SHOULD stop all workspaces of a user who is disabled (`spec.running: false`).
+- **FP2-F-03** MUST stop the workspaces of a disabled owner as in ADR-0007: scale their Deployments to 0 without changing `spec.running`, report phase `Stopped` with condition `OwnerActive=False` (reason `OwnerDisabled`), and restore the state of `spec.running` when the owner is enabled again. This is the operator part of FP4-F-17.
 - **FP2-F-04** MUST reconcile each `Workspace` into PVC, Deployment and Service as in section 5, idempotently with server-side apply (field manager `ide-operator`).
 - **FP2-F-05** MUST check that `spec.owner` matches the namespace's user and otherwise set phase `Failed`.
-- **FP2-F-06** MUST fill missing `resources` and `storage` from the template defaults; a missing template sets condition `TemplateFound=False` as a warning, and the workspace keeps running its `spec.image`.
+- **FP2-F-06** MUST treat a `Workspace` as self-contained: image, resources and storage come from its spec only (the web UI copies them from the template at creation, FP5-F-12). A missing template sets condition `TemplateFound=False` as a warning, and the workspace keeps running its `spec.image`.
 - **FP2-F-07** MUST set `status.updateAvailable` when the template's image differs from `spec.image`.
 - **FP2-F-08** MUST start and stop via `spec.running` (replicas 1 or 0); restart via the annotation `ide.appscape.xyz/restart-requested-at`, copied into the pod template.
 - **FP2-F-09** MUST derive `phase`, `observedGeneration` and the conditions `VolumeReady` and `PodReady` from the child resources.
@@ -454,7 +454,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP4-F-14** MUST rate-limit sign-in attempts per client address and username.
 - **FP4-F-15** SHOULD provide `make dex-up` with Dex and test users in kind.
 - **FP4-F-16** MUST validate redirect targets: `rd` of `/auth/workspace` only as an `https` URL of an existing workspace host under the base domain, `rd` of the callback only as an absolute path (ADR-0007).
-- **FP4-F-17** MUST stop the workspaces of a disabled owner: the operator scales their Deployments to 0 without changing `spec.running`, reports phase `Stopped` with condition `OwnerActive=False`, and restores the state of `spec.running` when the owner is enabled again (ADR-0007).
+- **FP4-F-17** MUST stop the workspaces of a disabled owner (ADR-0007); the operator part is implemented in FP-2 (FP2-F-03), FP-4 verifies it end to end together with disabling in the UI.
 - **FP4-F-18** MUST log an audit event (user, workspace, owner) when `/authz` issues a workspace cookie to a user who is not the owner, once per cookie (ADR-0007).
 - **FP4-F-19** MUST never log callback tokens or cookies in the backend (NF-01).
 
@@ -486,7 +486,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP5-F-09** MUST delete with a checkbox "also delete data" (sets `delete-data`), list the user's retained volumes with size and date, delete them, and offer to reuse a retained volume when a workspace of the same name is created (sets `adopt-volume`).
 - **FP5-F-10** MUST update lists and status live through server-sent events from informer watches, reconnecting automatically.
 - **FP5-F-11** MUST show a read-only YAML view (Monaco) of the `Workspace` and its child resources.
-- **FP5-F-12** MUST validate every write against the template limits, the naming rules and the image rule (only the current image of an existing template) before writing; writes use server-side apply with field manager `ide-webui`.
+- **FP5-F-12** MUST copy image, resources and storage from the template (defaults, or the values chosen within the limits) into a new `Workspace`, so the resource is self-contained (FP2-F-06), and MUST validate every write against the template limits, the naming rules and the image rule (only the current image of an existing template) before writing; writes use server-side apply with field manager `ide-webui`.
 - **FP5-F-13** MUST translate Kubernetes API errors into understandable messages; the original error stays expandable.
 
 **REST API**
@@ -608,6 +608,8 @@ These requirements apply to all feature packs and are checked in every pack.
 | Deleted workspaces' data | Home volumes are retained unless "also delete data" is chosen; shown in the UI and reused only on confirmation (ADR-0005) |
 | Idle timeout setting | Comes with idle shutdown in FP-7, not in release 0.1.0 |
 | Template limits | Enforced by the web UI's API in 0.1.0; webhook in the outlook |
+| Template values in a workspace | Copied by the web UI at creation; `spec.resources` and `spec.storage` stay required, the operator never reads template defaults (2026-12-04) |
+| Disabled owners in FP-2 | The operator part of ADR-0007 (stop workspaces of disabled owners) is implemented in FP-2 (FP2-F-03) (2026-12-04) |
 | Owner matches namespace | Checked by the operator (FP2-F-05) and the web UI's API; no ValidatingAdmissionPolicy (2026-12-04) |
 | Resource requests | Requests equal limits in 0.1.0 |
 | Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |

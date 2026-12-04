@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-04
-- Pack: FP-3, FP-4
+- Pack: FP-2, FP-3, FP-4
 - Refines: ADR-0002, requirements section 4 "Authentication and authorization"
 
 ## Context
