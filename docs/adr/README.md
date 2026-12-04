@@ -9,3 +9,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0003](0003-built-in-user-management.md) | Built-in user management with local and OIDC users | accepted |
 | [0004](0004-user-namespaces-reconciled-by-the-operator.md) | User namespaces reconciled by the operator | accepted |
 | [0005](0005-retained-home-volumes.md) | Retained home volumes, reused only on confirmation | accepted |
+| [0006](0006-typescript-6-for-the-spa.md) | TypeScript 6 for the SPA | accepted |
