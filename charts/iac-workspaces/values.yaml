@@ -1,0 +1,39 @@
+# Default values for iac-workspaces. Later feature packs add the base domain, Gateway, OIDC and
+# initial admin settings (FP-3, FP-4, FP-6).
+
+# Pull secrets for all pods, e.g. for the private GHCR packages (FP0-F-09):
+#   imagePullSecrets: [{ name: ghcr-pull }]
+imagePullSecrets: []
+
+operator:
+  image:
+    repository: ghcr.io/alirionx/iac-workspaces-operator
+    # Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # One active replica at a time through leader election; a second one only takes over faster.
+  replicas: 1
+  leaderElection: true
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+webui:
+  image:
+    repository: ghcr.io/alirionx/iac-workspaces-webui
+    # Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # The web UI is stateless and runs with several replicas (NF-25).
+  replicas: 2
+  service:
+    port: 80
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

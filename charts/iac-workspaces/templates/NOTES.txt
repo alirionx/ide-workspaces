@@ -1,0 +1,7 @@
+iac-workspaces {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+
+Until the Gateway follows in FP-3, open the web UI with a port forward:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-webui 8080:{{ .Values.webui.service.port }}
+
+and browse to http://localhost:8080.

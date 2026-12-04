@@ -1,0 +1,81 @@
+{{- $ctx := dict "root" . "component" "webui" }}
+{{- $name := include "iac-workspaces.name" $ctx }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.webui.replicas }}
+  selector:
+    matchLabels:
+      {{- include "iac-workspaces.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "iac-workspaces.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "iac-workspaces.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: webui
+          image: {{ include "iac-workspaces.image" (dict "root" . "image" .Values.webui.image) }}
+          imagePullPolicy: {{ .Values.webui.image.pullPolicy }}
+          args:
+            - --listen-address=:8080
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+          securityContext:
+            {{- include "iac-workspaces.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.webui.resources | nindent 12 }}
+      {{- with .Values.webui.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.webui.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.webui.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iac-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "iac-workspaces.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.webui.service.port }}
+      targetPort: http

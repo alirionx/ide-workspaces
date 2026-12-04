@@ -122,6 +122,7 @@ docker-push: ## Push the operator and web UI images.
 	$(CONTAINER_TOOL) push $(IMG_WEBUI)
 
 ##@ Local cluster
+# The kind targets use their own kubeconfig: export KUBECONFIG=.kube/kind-iac-workspaces.kubeconfig
 
 .PHONY: kind-up
 kind-up: ## Create the local kind cluster with Envoy Gateway and cert-manager.
@@ -131,16 +132,9 @@ kind-up: ## Create the local kind cluster with Envoy Gateway and cert-manager.
 kind-down: ## Delete the local kind cluster.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/down.sh
 
-.PHONY: kind-load
-kind-load: docker-build ## Build both images and load them into the kind cluster.
-	kind load docker-image --name $(KIND_CLUSTER) $(IMG_OPERATOR) $(IMG_WEBUI)
-
 .PHONY: kind-deploy
-kind-deploy: kind-load ## Build, load and install the chart into the kind cluster.
-	helm upgrade --install iac-workspaces charts/iac-workspaces \
-		--namespace iac-workspaces-system --create-namespace \
-		--set operator.image.tag=$(VERSION) --set webui.image.tag=$(VERSION) \
-		--wait --timeout 3m
+kind-deploy: docker-build ## Build both images, load them into kind and install the chart.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/deploy.sh $(IMG_OPERATOR) $(IMG_WEBUI)
 
 .PHONY: install
 install: manifests ## Apply the CRDs to the current cluster.

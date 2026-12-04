@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Loads the locally built images into kind and installs the chart (`make kind-deploy`).
+#
+# Usage: hack/kind/deploy.sh <operator image> <webui image>
+source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+require kind helm
+
+operator_image="${1:?operator image}"
+webui_image="${2:?webui image}"
+
+log "Loading images into kind"
+kind load docker-image --name "${KIND_CLUSTER}" "${operator_image}" "${webui_image}" >/dev/null
+
+log "Installing the chart into ${SYSTEM_NAMESPACE}"
+h upgrade --install iac-workspaces "${ROOT_DIR}/charts/iac-workspaces" \
+  --namespace "${SYSTEM_NAMESPACE}" --create-namespace \
+  --set operator.image.repository="${operator_image%:*}" --set operator.image.tag="${operator_image##*:}" \
+  --set webui.image.repository="${webui_image%:*}" --set webui.image.tag="${webui_image##*:}" \
+  --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
+  --wait --timeout 3m
