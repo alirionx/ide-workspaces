@@ -1,0 +1,11 @@
+# Architecture decision records
+
+One short ADR per decision that deviates from or refines `docs/requirements.md` or the concept draft `docs/rough-concept.md`.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-envoy-gateway-with-gateway-api.md) | Envoy Gateway with the Gateway API instead of ingress-nginx | accepted |
+| [0002](0002-host-only-session-cookies.md) | Host-only session cookies per workspace | accepted |
+| [0003](0003-built-in-user-management.md) | Built-in user management with local and OIDC users | accepted |
+| [0004](0004-user-namespaces-reconciled-by-the-operator.md) | User namespaces reconciled by the operator | accepted |
+| [0005](0005-retained-home-volumes.md) | Retained home volumes, reused only on confirmation | accepted |

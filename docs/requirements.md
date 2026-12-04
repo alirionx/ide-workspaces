@@ -1,0 +1,618 @@
+# Workspace Platform – Requirements Specification
+
+Dec 4, 2026 · @Daniel Quilitzsch
+
+## 1. About this document
+
+This document specifies a lightweight, self-hosted platform for browser-based development environments on Kubernetes. It is derived from the concept draft [`rough-concept.md`](rough-concept.md) and the decisions of 2026-12-04 (ADR-0001 to ADR-0005). Where the two disagree, this document wins; the concept draft stays as background, in particular for the image management outlook (FP-11).
+
+**Audience:** software developers, DevOps engineers and site reliability engineers, as well as AI coding agents such as Claude Code. Every feature pack is therefore self-contained, has a unique ID and testable acceptance criteria.
+
+**How to read this document:**
+
+- Requirements carry IDs in the format `FP<n>-<type>-<no>`, e.g. `FP2-F-03` (F = functional), and `NF-<no>` for non-functional requirements.
+- **MUST** = mandatory for the feature pack, **SHOULD** = strongly recommended, **MAY** = optional.
+- Feature packs are implemented strictly in order, starting with FP-0. A pack is done only when all MUST acceptance criteria are met.
+- This document is maintained continuously: decisions go into section 8 (and an ADR where they refine or change a requirement), ticked acceptance criteria stay in place.
+
+### Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Workspace | One browser-based development environment: a code-server pod with an integrated terminal and its own persistent home volume; one `Workspace` custom resource |
+| Workspace template | Admin-maintained blueprint for workspaces (image, default and maximum resources); one `WorkspaceTemplate` custom resource, the equivalent of a Coder template |
+| Workspace user | A user of the platform, local (password) or OIDC; one `WorkspaceUser` custom resource |
+| Username | The immutable short name of a workspace user; it is part of the user's namespace and of every workspace host |
+| User namespace | The namespace `ws-<username>` that holds a user's workspaces and home volumes |
+| Home volume | The `PersistentVolumeClaim` mounted at `/home/coder`; the only data that survives a restart |
+| Retained volume | A home volume kept after its workspace was deleted without "also delete data" (ADR-0005) |
+| Base domain | The configurable DNS zone below which the app and all workspaces live, e.g. `ide-workspace.appscape.xyz` |
+| Host ID | The first DNS label of a workspace host: `<username>-<workspace name>` |
+| Operator | The controller that reconciles the custom resources into Kubernetes resources |
+| Web UI | The backend (REST API, SSE, authentication, `/authz`) together with the embedded single-page app |
+| extAuth | Envoy Gateway's external authorization: every request on the workspace listener is checked by the web UI's `/authz` endpoint first |
+| code-server | VS Code in the browser (coder/code-server), the editor inside each workspace |
+
+## 2. Background and goals
+
+Teams want reproducible development environments that run in the browser, close to their Kubernetes clusters, without operating a heavyweight platform such as Coder. This platform keeps the moving parts to a minimum: Kubernetes custom resources are the only state, an operator turns them into pods, and a thin web UI lets users manage their workspaces.
+
+### Positioning
+
+- **POS-01** A lightweight, self-hosted alternative to Coder for small to medium teams (target: up to about 100 users and 200 workspaces per cluster, NF-15).
+- **POS-02** Kubernetes resources only: no provisioner of its own (no Terraform), no database of its own. The custom resources in the cluster are the single source of truth.
+- **POS-03** Everything the platform creates is plain Kubernetes (Namespace, PVC, Deployment, Service, HTTPRoute, NetworkPolicy) and can be inspected with `kubectl`.
+
+### Goals
+
+1. One `Workspace` resource equals exactly one browser-based development environment (code-server with terminal) with its own persistent home.
+2. Start and stop workspaces; data in the home volume survives a stop.
+3. Each workspace is reachable at its own subdomain `https://<username>-<name>.<base domain>` with a valid TLS certificate.
+4. Built-in user management with local users and OpenID Connect sign-in; only the owner and admins can enter a workspace.
+5. A web UI to list, create (from templates), start, stop, restart, resize, update, inspect and delete workspaces, with live status.
+6. Admin-maintained templates define images and resource bounds.
+
+### Non-goals
+
+- No multi-cluster support
+- No database of its own
+- No image builds inside the cluster (image management in FP-11 delegates builds to the CI of linked Git repositories)
+- No desktop IDE clients (JetBrains Gateway, VS Code Remote SSH); everything runs in the browser
+- No multi-tenant billing or cost management
+
+## 3. Roles and user stories
+
+| Role | Can |
+| --- | --- |
+| User | Manage and enter their own workspaces; change their own password (local users) |
+| Admin | Additionally manage users (create local users, set roles, disable, reset passwords, delete) and enter any workspace. From FP-8: see and manage all workspaces and templates in the UI |
+
+Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
+
+### User stories
+
+- **US-01** As a user, I want to sign in with my company identity provider or a local account.
+- **US-02** As a new OIDC user, I want to pick my username once on first sign-in, so my workspace URLs are readable.
+- **US-03** As a user, I want to create a workspace from a template with a name, CPU, memory, storage and an optional Git repository, and see what will be created before I confirm.
+- **US-04** As a user, I want to open my workspace in the browser and work in VS Code with a terminal.
+- **US-05** As a user, I want to stop a workspace when I do not need it and start it again later with all files in my home directory intact.
+- **US-06** As a user, I want to see the status of my workspaces live, and see events and startup logs when a workspace does not start.
+- **US-07** As a user, I want to switch my workspace to a newer template image or another template, and resize it, keeping my home directory.
+- **US-08** As a user, I want to delete a workspace and decide whether its data is deleted as well; kept data stays visible to me and can be reused or deleted later.
+- **US-09** As an admin, I want to create local users, grant the admin role, disable users and reset passwords.
+- **US-10** As an admin, I want to enter a user's workspace to help with a problem.
+
+## 4. Architecture and tech stack
+
+```text
+Browser ──HTTPS──▶ Envoy Gateway ─── app.<base domain> ─────────▶ Web UI (backend + SPA)
+                      │                                              │  ▲
+                      │ *.<base domain>                writes CRs    │  │ /authz (extAuth)
+                      │   └─ extAuth ─────────────────────────────── │ ─┘
+                      ▼                                              ▼
+              Workspace pod (code-server)  ◀── Deployment ◀──  Operator ◀── WorkspaceUser,
+              home on PVC, ws-<username>       Service, PVC,                 WorkspaceTemplate,
+                                               HTTPRoute                     Workspace
+```
+
+The web UI writes only `WorkspaceUser` and `Workspace` resources (plus password Secrets); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
+
+| Component | Responsibility |
+| --- | --- |
+| Web UI backend | Local and OIDC sign-in, sessions, user management, REST API, SSE, extAuth endpoint `/authz` |
+| Single-page app | Dashboard, wizards, user administration; embedded into the backend binary |
+| Operator | Reconciles `WorkspaceUser` into the user namespace with its policies, and `Workspace` into PVC, Deployment, Service and HTTPRoute; status and conditions |
+| Workspace pod | code-server with integrated terminal, home on the PVC |
+| Envoy Gateway | Gateway API implementation: TLS termination, WebSockets, extAuth (ADR-0001) |
+| cert-manager | Wildcard certificate for the base domain (Let's Encrypt with Cloudflare DNS-01 in production, self-signed CA locally) |
+| OIDC provider | Optional external identity (any OIDC provider, e.g. Keycloak, Authentik, Entra ID; Dex locally) |
+
+### Tech stack
+
+| Area | Choice | Notes |
+| --- | --- | --- |
+| Operator | Go, kubebuilder (controller-runtime) | envtest for reconciler tests; server-side apply with field manager `ide-operator` |
+| Backend | Go, standard `net/http` router or Gin, `coreos/go-oidc`, controller-runtime client and informers | Shares the CRD types with the operator; field manager `ide-webui` |
+| Frontend | Vue 3 (Composition API, `<script setup>`), Vite, TypeScript (strict), Vuetify, Pinia, Vue Router, Monaco Editor | Built with pnpm, embedded into the backend via `go:embed` |
+| State | Custom resources and Secrets via the Kubernetes API | No database; reads from the informer cache |
+| Live updates | Kubernetes watches forwarded as server-sent events | Same pattern as capi-navigator |
+| Workspace image | Debian-based image with code-server, user `coder` (UID/GID 1000) | `images/devbox-base/`, built by CI, pushed to GHCR |
+| Deployment | Helm chart `charts/ide-platform` with CRDs; one image for the web UI, one for the operator | Non-root, multi-stage builds |
+| Local development | kind with a NetworkPolicy-capable CNI, Envoy Gateway, cert-manager (self-signed CA), Dex | Full loop on a laptop |
+| Tests | Go unit and golden-file tests, envtest, Vitest, Playwright end-to-end on kind | |
+| CI | GitHub Actions: lint, tests, images and chart | |
+| Versions | `versions.yaml` holds every pinned version with its verification date | Never a second copy in code |
+
+### Repository layout
+
+```text
+.
+├── api/v1alpha1/            # WorkspaceUser, WorkspaceTemplate, Workspace types (kubebuilder markers)
+├── cmd/
+│   ├── operator/main.go
+│   └── webui/main.go
+├── internal/
+│   ├── controller/          # reconcilers for WorkspaceUser and Workspace
+│   ├── builder/             # pure builders: CR in, Kubernetes objects out
+│   ├── naming/              # usernames, namespaces, hosts, resource names (shared)
+│   ├── webui/api/           # REST handlers, SSE, validation
+│   ├── webui/auth/          # local and OIDC sign-in, sessions, /authz
+│   └── webui/k8s/           # informer cache, Kubernetes access
+├── web/                     # Vue 3 + Vuetify SPA (Vite); build output embedded
+├── images/devbox-base/      # Dockerfile and entrypoint of the base workspace image
+├── config/                  # kubebuilder-generated CRDs, RBAC, samples
+├── charts/ide-platform/     # Helm chart
+├── hack/kind/               # local cluster setup (kind, Envoy Gateway, cert-manager, Dex)
+├── docs/                    # requirements, ADRs, architecture, install guide
+├── versions.yaml
+├── CLAUDE.md
+└── Makefile
+```
+
+### State storage
+
+| Data | Stored as |
+| --- | --- |
+| Users, roles, auth source, OIDC link | `WorkspaceUser` (cluster-scoped) |
+| Password hashes (argon2id) | Secret `user-<username>-password` in the system namespace |
+| Session and token keys | Secret in the system namespace, generated on install |
+| Templates | `WorkspaceTemplate` (cluster-scoped) |
+| Workspaces | `Workspace` in the user namespace |
+| Home directories | PVC `ws-<name>-home` in the user namespace |
+
+The backend keeps no state of its own and runs with at least two replicas (NF-25).
+
+### Naming rules
+
+- **Username:** `^[a-z][a-z0-9]{1,19}$`, 2–20 characters, **no dashes**, so the first dash of a host ID always separates username and workspace name (ADR-0003). Reserved: `app`, `auth`, `admin`, `api`, `system`, `www`.
+- **Workspace name:** `^[a-z]([a-z0-9-]{0,34}[a-z0-9])?$`, at most 36 characters, unique per user.
+- **Host ID:** `<username>-<workspace name>`, at most 57 characters, so a later port prefix (`<port>-`, up to 6 characters, FP-10) still fits into the 63-character DNS label.
+- **Hosts:** `app.<base domain>` for the web UI, `<host ID>.<base domain>` for workspaces, `<port>-<host ID>.<base domain>` for port forwards (FP-10). One DNS level only, because a wildcard certificate covers one level.
+- **Namespace:** `ws-<username>`.
+- **Child resources of a workspace:** `ws-<name>` (Deployment, Service, HTTPRoute), `ws-<name>-home` (PVC).
+- **Labels:** `app.kubernetes.io/managed-by: ide-operator`, `ide.appscape.xyz/user: <username>`, `ide.appscape.xyz/workspace: <name>`.
+- All names are computed in `internal/naming` only.
+
+### Networking, DNS and TLS
+
+- **Gateway:** one `Gateway` in the system namespace (GatewayClass configurable) with an HTTPS listener `app` for `app.<base domain>` and an HTTPS listener `workspaces` for `*.<base domain>`, both with the wildcard certificate; HTTP redirects to HTTPS (ADR-0001).
+- **Routes:** one `HTTPRoute` per workspace in the user namespace, attached to the `workspaces` listener; the listener accepts routes only from namespaces labelled as user namespaces.
+- **extAuth:** one Envoy Gateway `SecurityPolicy` on the `workspaces` listener sends every workspace request to `/authz` first, so a workspace route is never reachable without the check (fail closed).
+- **WebSockets:** no request timeout for upgraded connections and an idle timeout of at least one hour, set through Envoy Gateway policies on the Gateway, so the terminal does not drop.
+- **DNS (Cloudflare):** one wildcard record `*.<base domain>` pointing to the gateway's load balancer, DNS only (grey cloud): Cloudflare's free Universal SSL does not cover second-level wildcards when proxied.
+- **TLS:** a cert-manager `ClusterIssuer` for Let's Encrypt with the Cloudflare DNS-01 solver (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
+- **NetworkPolicy per user namespace:** ingress only from the Envoy proxy pods; egress to DNS and the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges.
+
+### Authentication and authorization
+
+The web UI backend is the only OIDC client and also the extAuth endpoint for all workspaces, so the identity provider needs a single redirect URI. Sessions are cut per host (ADR-0002):
+
+1. The app session is an encrypted, signed `__Host-` cookie on `app.<base domain>` only.
+2. A user opens `https://alice-backend.<base domain>`. Envoy calls `/authz` with the request's host, path and cookies.
+3. Without a valid workspace cookie for this host, `/authz` answers `302` to `https://app.<base domain>/auth/workspace?rd=<original URL>`. There the user signs in if needed; the backend checks that the user may enter the workspace and redirects to `https://alice-backend.<base domain>/.ide-auth/callback?token=<token>&rd=<path>` with a signed token that is bound to this host and valid for at most 60 seconds.
+4. The callback request also passes `/authz`, which verifies the token, sets a host-only `__Host-` cookie for this workspace host and redirects to the original path.
+5. With a valid workspace cookie, `/authz` returns `200` only if the user is the workspace's owner or an admin, the user is not disabled, and the cookie was issued after the user's `status.sessionsValidAfter`; otherwise `403`.
+
+A cookie that leaks from a workspace pod (the user controls everything on port 8080) is valid only for that one workspace host. Workspace hosts and the app share one site (`appscape.xyz`), so `SameSite` does not protect the API: every write needs a CSRF token and a matching `Origin` (NF-03).
+
+### RBAC (least privilege)
+
+| ServiceAccount | Permissions |
+| --- | --- |
+| Web UI | `workspaceusers`: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read; Secrets: read and write in the system namespace only; Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage; custom resources: read, update status and finalizers; Events: create |
+| Workspace pods | No ServiceAccount token mounted |
+
+Users never get cluster credentials.
+
+## 5. Resource model
+
+API group `ide.appscape.xyz`, version `v1alpha1`. The API may change incompatibly until version 1.0; release notes name every change.
+
+### WorkspaceUser (cluster-scoped)
+
+```yaml
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: alice                  # username: immutable, part of namespace and hosts
+spec:
+  displayName: Alice Example
+  email: alice@appscape.xyz
+  role: user                   # user | admin
+  disabled: false
+  auth:
+    type: oidc                 # local | oidc, immutable (ADR-0003)
+    oidc:                      # only for type oidc
+      issuer: https://login.appscape.xyz/realms/dev
+      subject: 2f1c6a0e-…
+    # local:                   # only for type local
+    #   passwordSecretRef: { name: user-alice-password }
+status:
+  namespace: ws-alice
+  mustChangePassword: false    # local users only
+  sessionsValidAfter: "2026-12-04T09:00:00Z"
+  lastLogin: "2026-12-04T09:12:00Z"
+  conditions: []               # NamespaceReady
+```
+
+### WorkspaceTemplate (cluster-scoped, maintained by admins)
+
+```yaml
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: python-dev
+spec:
+  displayName: Python Development
+  description: Python 3.12, uv, Node, kubectl
+  image: ghcr.io/appscape/devbox-python:1.0.0@sha256:…   # SHOULD carry a digest
+  defaults:
+    cpu: "1"
+    memory: 2Gi
+    storage: 10Gi
+  limits:                      # upper bounds a user may choose
+    cpu: "4"
+    memory: 8Gi
+    storage: 50Gi
+  env:
+    - name: TZ
+      value: Europe/Berlin
+```
+
+In release 0.1.0 admins maintain templates with `kubectl` or through Helm values; the template UI follows in FP-8. Every user may use every template.
+
+### Workspace (namespaced)
+
+```yaml
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: backend
+  namespace: ws-alice
+  annotations:                 # set by the web UI when needed
+    # ide.appscape.xyz/delete-data: "true"          (ADR-0005)
+    # ide.appscape.xyz/adopt-volume: "true"         (ADR-0005)
+    # ide.appscape.xyz/restart-requested-at: "…"    (restart)
+spec:
+  owner: alice                 # WorkspaceUser name, immutable, must match the namespace
+  template: python-dev
+  image: ghcr.io/appscape/devbox-python:1.0.0@sha256:…   # copied from the template at creation
+  running: true
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  storage: 20Gi                # grow only, never shrink
+  gitRepo: https://github.com/appscape/backend.git        # optional, public HTTPS only in 0.1.0
+status:
+  phase: Running               # Pending | Starting | Running | Stopping | Stopped | Failed
+  observedGeneration: 3
+  host: alice-backend.ide-workspace.appscape.xyz
+  url: https://alice-backend.ide-workspace.appscape.xyz
+  updateAvailable: false       # the template now points to another image
+  conditions: []               # TemplateFound, VolumeReady, PodReady, RouteReady
+```
+
+### Validation
+
+- OpenAPI schema plus CEL rules (`x-kubernetes-validations`): name formats of section 4, `spec.owner` and `spec.auth.type` immutable, `spec.storage` grow-only (CEL quantity library), the auth block matching `auth.type`, positive resource quantities.
+- Template limits and image rules are enforced by the web UI's API in release 0.1.0; a validating webhook for `kubectl` users stays in the outlook.
+
+### Child resources of a workspace
+
+| Resource | Name | Essentials |
+| --- | --- | --- |
+| PVC | `ws-<name>-home` | StorageClass from operator configuration, `ReadWriteOnce`, size `spec.storage`; no ownerReference (ADR-0005) |
+| Deployment | `ws-<name>` | `replicas: running ? 1 : 0`, strategy `Recreate`; ownerReference to the Workspace |
+| Service | `ws-<name>` | ClusterIP, port 8080; ownerReference |
+| HTTPRoute | `ws-<name>` | host `<username>-<name>.<base domain>`, attached to the `workspaces` listener; ownerReference |
+
+**Pod spec:**
+
+- Container `ide` runs `spec.image`; the operator sets the command `code-server --bind-addr 0.0.0.0:8080 --auth none --disable-telemetry /home/coder/project`.
+- Resources: requests equal limits, from `spec.resources`.
+- `securityContext`: `runAsUser: 1000`, `runAsGroup: 1000`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, all capabilities dropped, `seccompProfile: RuntimeDefault`; pod `fsGroup: 1000`; `automountServiceAccountToken: false`.
+- The home volume is mounted at `/home/coder`.
+- An init container clones `spec.gitRepo` into `/home/coder/project` only while that directory is empty; a failed clone is logged and does not block the start.
+- Readiness probe on code-server's `/healthz`.
+- Environment from the template's `env`.
+
+### Workspace image
+
+- One base image with code-server, extended per template; everything a user needs permanently lives in the image, because only `/home/coder` survives a restart.
+- Base: `debian:bookworm-slim` (or its successor, pinned in `versions.yaml`) with code-server from the official release; user `coder` with UID/GID 1000 and home `/home/coder`.
+- An entrypoint seeds `/home/coder` (shell rc files, VS Code settings) only when it is empty, so user changes are never overwritten.
+- Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
+
+## 6. Feature packs
+
+Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of the concept draft in full. Each pack ends in a working, tested state with a demo on a local kind cluster.
+
+| Pack | Content | Depends on |
+| --- | --- | --- |
+| FP-0 | Project scaffold | – |
+| FP-1 | Custom resources and validation | FP-0 |
+| FP-2 | Operator core and base image | FP-1 |
+| FP-3 | Gateway, TLS and network isolation | FP-2 |
+| FP-4 | Users and authentication | FP-3 |
+| FP-5 | Workspace UI and API | FP-4 |
+| FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | FP-5 |
+
+Further packs (FP-7 onwards) are in the outlook, section 8.
+
+### FP-0: Project scaffold
+
+**Goal:** an empty but fully wired repository on which all further packs build.
+
+- **FP0-F-01** MUST set up one Go module with the binaries `cmd/operator` and `cmd/webui`, scaffolded with kubebuilder, sharing `api/v1alpha1`.
+- **FP0-F-02** MUST set up the SPA in `web/` (Vue 3, Vite, TypeScript strict, Vuetify, Pinia, Vue Router, pnpm, ESLint, Prettier, Vitest), embedded into the web UI binary via `go:embed`; in development Vite proxies `/api` to the backend.
+- **FP0-F-03** MUST provide `/healthz` and `/readyz` on both binaries and `GET /api/health` on the web UI; the SPA shows the base layout (light and dark theme) and calls it.
+- **FP0-F-04** MUST provide multi-stage Dockerfiles for the operator and the web UI (non-root, minimal runtime image).
+- **FP0-F-05** MUST provide Makefile targets `generate`, `manifests`, `build`, `lint` (golangci-lint, ESLint, Prettier), `test` (Go unit and envtest, Vitest), `web`, `docker-build`, `kind-up`, `kind-down`.
+- **FP0-F-06** MUST provide a GitHub Actions pipeline for lint, tests and image builds; images go to GHCR on `main` and on tags.
+- **FP0-F-07** MUST provide `hack/kind/` that creates a kind cluster with a NetworkPolicy-capable CNI, Envoy Gateway and cert-manager with a self-signed CA, and a base domain that resolves to the cluster from the host (wildcard loopback DNS or hosts entries; verify which works with a second-level wildcard).
+- **FP0-F-08** MUST create `versions.yaml` with every pinned version (Go, Node, pnpm, kubebuilder, controller-runtime, Kubernetes, Gateway API, Envoy Gateway, cert-manager, code-server, Debian, Dex) and the date it was verified.
+- **FP0-F-09** MUST provide a Helm chart skeleton `charts/ide-platform` that deploys both binaries; later packs extend it.
+- **FP0-F-10** SHOULD set up Renovate and a gitleaks secret scan (`make secrets-scan`).
+
+**Acceptance criteria**
+
+- [ ] `make lint test` passes locally and in CI.
+- [ ] `make kind-up` creates the local cluster with Envoy Gateway and cert-manager ready.
+- [ ] `helm install` of the chart into kind starts both binaries; the SPA shows "Backend: OK".
+- [ ] `make docker-build` produces both images.
+
+### FP-1: Custom resources and validation
+
+**Goal:** the three custom resources exist with their validation, and the naming rules are implemented once.
+
+- **FP1-F-01** MUST define `WorkspaceUser`, `WorkspaceTemplate` and `Workspace` as in section 5 with kubebuilder markers, status subresource and printer columns (phase, host, owner, template, age).
+- **FP1-F-02** MUST enforce the validation rules of section 5 with OpenAPI and CEL, with readable messages.
+- **FP1-F-03** MUST implement `internal/naming` as pure functions: username check and reserved names, username proposal from an email address, namespace, host ID, hosts, child resource names; with table-driven tests.
+- **FP1-F-04** MUST ship valid and invalid sample resources in `config/samples`.
+- **FP1-F-05** MUST test the validation with envtest: every valid sample is accepted, every invalid one is rejected with the expected message.
+- **FP1-F-06** MUST ship the CRDs in the Helm chart.
+- **FP1-F-07** MUST record the minimum Kubernetes version (CEL features used) in `versions.yaml`.
+
+**Acceptance criteria**
+
+- [ ] `make install` applies the CRDs to kind; the samples are accepted or rejected as specified.
+- [ ] Changing `spec.owner`, changing `spec.auth.type` and shrinking `spec.storage` are rejected by the API server.
+- [ ] The naming tests cover reserved names, maximum lengths and the username proposal (e.g. `First.Last@x.org` → `firstlast`).
+
+### FP-2: Operator core and base image
+
+**Goal:** a `Workspace` created with `kubectl` becomes a running code-server with a persistent home.
+
+- **FP2-F-01** MUST reconcile each `WorkspaceUser` into the namespace `ws-<username>` with labels and a LimitRange, and report `NamespaceReady` (ADR-0004).
+- **FP2-F-02** MUST block the deletion of a `WorkspaceUser` with a finalizer while the user namespace still holds workspaces or retained volumes (condition with the reason); once it is empty, the operator deletes the namespace.
+- **FP2-F-03** SHOULD stop all workspaces of a user who is disabled (`spec.running: false`).
+- **FP2-F-04** MUST reconcile each `Workspace` into PVC, Deployment and Service as in section 5, idempotently with server-side apply (field manager `ide-operator`).
+- **FP2-F-05** MUST check that `spec.owner` matches the namespace's user and otherwise set phase `Failed`.
+- **FP2-F-06** MUST fill missing `resources` and `storage` from the template defaults; a missing template sets condition `TemplateFound=False` as a warning, and the workspace keeps running its `spec.image`.
+- **FP2-F-07** MUST set `status.updateAvailable` when the template's image differs from `spec.image`.
+- **FP2-F-08** MUST start and stop via `spec.running` (replicas 1 or 0); restart via the annotation `ide.appscape.xyz/restart-requested-at`, copied into the pod template.
+- **FP2-F-09** MUST derive `phase`, `observedGeneration` and the conditions `VolumeReady` and `PodReady` from the child resources.
+- **FP2-F-10** MUST grow the PVC when `spec.storage` grows; if the StorageClass does not allow expansion, set `VolumeReady=False` with a clear reason.
+- **FP2-F-11** MUST handle deletion with the finalizer `ide.appscape.xyz/cleanup` as in ADR-0005: delete the PVC only with `ide.appscape.xyz/delete-data: "true"`, otherwise label it as retained; a new workspace adopts a retained volume of the same name only with `ide.appscape.xyz/adopt-volume: "true"`, otherwise phase `Failed` with condition `VolumeConflict`.
+- **FP2-F-12** MUST build the pod as in section 5 (security context, command, probes, init container for the Git clone).
+- **FP2-F-13** MUST build all child resources in pure functions in `internal/builder` with golden-file tests, and cover the reconcilers with envtest.
+- **FP2-F-14** MUST provide the base image `images/devbox-base` (code-server, user `coder`, entrypoint that seeds an empty home) and build it in CI.
+
+**Acceptance criteria**
+
+- [ ] A sample `Workspace` reaches `Running`; `kubectl port-forward` opens code-server with a working terminal.
+- [ ] Stop and start keep files in `/home/coder`; restart replaces the pod.
+- [ ] Deleting without `delete-data` keeps the PVC labelled as retained; a new workspace of the same name fails with `VolumeConflict` until it carries `adopt-volume`, then reuses the data.
+- [ ] Deleting with `delete-data` removes the PVC.
+- [ ] Deleting the template leaves the workspace running with `TemplateFound=False`.
+- [ ] A `WorkspaceUser` with workspaces cannot be deleted; without them its namespace disappears.
+
+### FP-3: Gateway, TLS and network isolation
+
+**Goal:** every workspace is reachable at its own HTTPS host, and workspaces are isolated from each other.
+
+- **FP3-F-01** MUST ship the Gateway with the listeners `app` and `workspaces` as in section 4 (GatewayClass, base domain and certificate from Helm values) and an HTTP-to-HTTPS redirect.
+- **FP3-F-02** MUST create the HTTPRoute `ws-<name>` per workspace, write `status.host` and `status.url`, and derive `RouteReady` from the route status.
+- **FP3-F-03** MUST let the `workspaces` listener accept routes only from namespaces labelled as user namespaces.
+- **FP3-F-04** MUST configure WebSocket-friendly timeouts (section 4) through Envoy Gateway policies on the Gateway.
+- **FP3-F-05** MUST issue the wildcard certificate with cert-manager: self-signed CA in kind, Let's Encrypt with Cloudflare DNS-01 through Helm values in production.
+- **FP3-F-06** MUST reconcile the NetworkPolicies of each user namespace as in section 4 (Envoy namespace and blocked ranges configurable).
+- **FP3-F-07** MUST NOT expose the `workspaces` listener beyond the local kind cluster until FP-4 adds extAuth (code-server runs with `--auth none`).
+- **FP3-F-08** MUST verify the Gateway API and Envoy Gateway resources and fields against the pinned versions and record them in `versions.yaml`.
+
+**Acceptance criteria**
+
+- [ ] `https://alice-backend.<base domain>` serves code-server over TLS in kind.
+- [ ] The terminal stays connected for more than ten minutes without input.
+- [ ] A pod in `ws-alice` cannot reach a pod in `ws-bob`, the Kubernetes API or `169.254.169.254`, but reaches the internet.
+- [ ] A route in a namespace without the user-namespace label is not accepted by the listener.
+
+### FP-4: Users and authentication
+
+**Goal:** only signed-in users reach the app, and only owners and admins reach a workspace.
+
+- **FP4-F-01** MUST provide local users: `WorkspaceUser` with `auth.type: local`, argon2id password hash in a Secret in the system namespace, minimum length 12, change of the own password.
+- **FP4-F-02** MUST create the initial admin from a Secret (Helm value) on first start when no admin exists, and force a password change on first sign-in.
+- **FP4-F-03** MUST provide OIDC sign-in (authorization code with PKCE; state and nonce in a short-lived cookie); issuer, client ID and client secret come from Helm values and a Secret. OIDC is optional; without it only local sign-in is shown.
+- **FP4-F-04** MUST create a `WorkspaceUser` with role `user` on the first OIDC sign-in: the backend proposes a username from the email address, the user confirms or changes it once; it is unique, checked against the naming rules and immutable. The OIDC identity is linked by issuer and subject.
+- **FP4-F-05** SHOULD let admins restrict OIDC self sign-up to configured email domains and/or groups; others get a clear refusal.
+- **FP4-F-06** MUST keep exactly one auth source per user and never link accounts by email address (ADR-0003).
+- **FP4-F-07** MUST manage the admin role only in the app; OIDC groups never grant it.
+- **FP4-F-08** MUST keep the app session in an encrypted, signed `__Host-` cookie (HttpOnly, Secure, SameSite=Lax, 12 hours) without a server-side session store, so it works across replicas.
+- **FP4-F-09** MUST implement workspace access as in section 4 and ADR-0002: extAuth `SecurityPolicy` on the `workspaces` listener, `/authz`, host-bound one-time tokens of at most 60 seconds, host-only workspace cookies, owner-or-admin check.
+- **FP4-F-10** MUST verify early in the pack how Envoy Gateway passes `302` and `Set-Cookie` of a denied extAuth response to the client; if it does not, route `/.ide-auth/` of each workspace host to the backend instead, and record the result in an ADR.
+- **FP4-F-11** MUST refuse access for disabled users and for cookies issued before `status.sessionsValidAfter`; sign out everywhere, password changes and disabling set this timestamp.
+- **FP4-F-12** MUST provide the user administration for admins: list, create local users, set role, disable and enable, reset password (forces a change), delete (refused while workspaces or retained volumes exist).
+- **FP4-F-13** MUST provide `GET /api/me` and the sign-in, sign-out and onboarding pages in the SPA.
+- **FP4-F-14** MUST rate-limit sign-in attempts per client address and username.
+- **FP4-F-15** SHOULD provide `make dex-up` with Dex and test users in kind.
+
+**Acceptance criteria**
+
+- [ ] Unauthenticated calls to `/api/*` (except health and sign-in) return 401.
+- [ ] The initial admin signs in, must change the password, and creates a local user.
+- [ ] An OIDC user (Dex) signs in for the first time, picks a username and gets the namespace `ws-<username>`.
+- [ ] A second user gets 403 on Alice's workspace URL; an admin gets in.
+- [ ] A workspace cookie copied to another workspace host is refused.
+- [ ] After disabling a user or "sign out everywhere", the next request to a workspace is refused.
+- [ ] Unit tests cover `/authz` for owner, admin, stranger, disabled user, expired cookie, wrong host and replayed token.
+
+### FP-5: Workspace UI and API
+
+**Goal:** users manage their workspaces completely in the browser.
+
+- **FP5-F-01** MUST provide the REST API below (JSON, session cookie, CSRF token on writes), deriving the user and the namespace from the session only.
+- **FP5-F-02** MUST show a dashboard with the user's workspaces as cards: status, template, image, resources, *Open* button, "Update available" badge.
+- **FP5-F-03** MUST provide a create wizard: template, name (live check, host preview), CPU, memory and storage within the template's limits, optional Git repository; before creating, a preview of the resulting `Workspace` (server-side dry run).
+- **FP5-F-04** MUST provide start, stop and restart; actions that restart a running workspace ask for confirmation.
+- **FP5-F-05** MUST let users change the image: to the template's current image (one click from the badge) or to another template, which sets `spec.template` and `spec.image` and checks the resources against the new limits; with a diff preview.
+- **FP5-F-06** MUST let users resize CPU and memory within the template limits, and grow storage; storage growth is disabled with a hint when the StorageClass does not allow expansion; with a diff preview.
+- **FP5-F-07** MUST provide settings with the Git repository for the first clone (hint: only used while the project directory is empty).
+- **FP5-F-08** MUST show diagnostics: events of the workspace's pod and PVC, and the last lines of the init container and code-server logs.
+- **FP5-F-09** MUST delete with a checkbox "also delete data" (sets `delete-data`), list the user's retained volumes with size and date, delete them, and offer to reuse a retained volume when a workspace of the same name is created (sets `adopt-volume`).
+- **FP5-F-10** MUST update lists and status live through server-sent events from informer watches, reconnecting automatically.
+- **FP5-F-11** MUST show a read-only YAML view (Monaco) of the `Workspace` and its child resources.
+- **FP5-F-12** MUST validate every write against the template limits, the naming rules and the image rule (only the current image of an existing template) before writing; writes use server-side apply with field manager `ide-webui`.
+- **FP5-F-13** MUST translate Kubernetes API errors into understandable messages; the original error stays expandable.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/me` | Current user and role |
+| GET | `/api/templates` | List templates |
+| GET | `/api/workspaces` | My workspaces |
+| POST | `/api/workspaces?dryRun=true` | Create workspace, or preview it |
+| GET | `/api/workspaces/{name}` | Details and status |
+| PATCH | `/api/workspaces/{name}?dryRun=true` | Change `running`, resources, storage, template and image, settings; or preview the change |
+| POST | `/api/workspaces/{name}/restart` | Restart |
+| DELETE | `/api/workspaces/{name}?deleteData=true` | Delete |
+| GET | `/api/workspaces/{name}/diagnostics` | Events and startup logs |
+| GET | `/api/workspaces/{name}/yaml` | YAML of the workspace and its child resources |
+| GET | `/api/volumes` | My retained volumes |
+| DELETE | `/api/volumes/{name}` | Delete a retained volume |
+| GET | `/api/events` | SSE stream of my workspaces' changes |
+| GET, POST, PATCH, DELETE | `/api/users[/{name}]` | User administration (admins, FP-4) |
+| GET | `/authz` | extAuth endpoint (internal) |
+
+**Acceptance criteria**
+
+- [ ] In the browser a user creates a workspace (with preview), opens it, stops, starts and restarts it.
+- [ ] Resize, image update and template switch work with diff preview and keep `/home/coder`.
+- [ ] Deleting with and without data behaves as in FP-2; retained volumes are listed, deleted or reused.
+- [ ] Status changes appear without reload.
+- [ ] A failing image (e.g. a wrong tag) shows the events in the diagnostics.
+- [ ] Through the API, a user can neither read nor change another user's workspaces (404), and cannot exceed template limits or set a foreign image (422).
+
+### FP-6: Release 0.1.0
+
+**Goal:** the platform installs on a real cluster from the chart and the documentation.
+
+- **FP6-F-01** MUST complete the Helm chart: CRDs, both deployments (web UI with at least two replicas and a PodDisruptionBudget), least-privilege RBAC as in section 4, Gateway, Envoy Gateway policies, Certificate, optional ClusterIssuer, initial admin, OIDC settings, sample templates, and a `values.schema.json`.
+- **FP6-F-02** MUST provide `docs/install.md`: prerequisites (Kubernetes version, Envoy Gateway, cert-manager, StorageClass, NetworkPolicy-capable CNI), Cloudflare DNS and API token, OIDC client setup, initial admin, upgrade notes.
+- **FP6-F-03** MUST provide a Playwright end-to-end test of the main flow on kind (sign-in, create, open, stop, start, delete; 403 for a second user), run in CI.
+- **FP6-F-04** MUST provide `docs/architecture.md` explaining the flows (reconcile, sign-in, workspace access).
+- **FP6-F-05** MUST pass a security review against NF-01 to NF-07 and a gitleaks scan.
+- **FP6-F-06** MUST publish version 0.1.0: images on GHCR, chart version 0.1.0, release notes.
+
+**Acceptance criteria**
+
+- [ ] A fresh install on kind following only `docs/install.md` works end to end.
+- [ ] The Playwright test passes in CI.
+- [ ] The chart passes `helm lint` and installs with the default values plus base domain and initial admin.
+
+## 7. Non-functional requirements
+
+These requirements apply to all feature packs and are checked in every pack.
+
+### Security
+
+- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token) only in Kubernetes Secrets and never output them in logs or API responses.
+- **NF-02** MUST run workspace pods without privileges as in section 5 and never mount a ServiceAccount token into them.
+- **NF-03** MUST protect writes with a CSRF token and an `Origin` check, send a content security policy, and rate-limit sign-in.
+- **NF-04** MUST grant every component only the RBAC permissions listed in section 4.
+- **NF-05** MUST enforce authorization in the backend; hiding controls in the frontend is only cosmetic.
+- **NF-06** MUST keep dependencies current with Renovate and scan the repository for secrets with gitleaks.
+- **NF-07** MUST NOT expose code-server (`--auth none`) other than through the Gateway with extAuth; the NetworkPolicy admits only the Envoy proxies.
+
+### Usability
+
+- **NF-08** MUST explain every form field with short help text, including its default value.
+- **NF-09** MUST show a preview or diff before every change of a workspace.
+- **NF-10** MUST translate API errors into understandable messages with a hint.
+- **NF-11** MUST support light and dark mode.
+- **NF-12** The UI is English only, without an i18n layer.
+
+### Performance and robustness
+
+- **NF-13** MUST update lists and status through watches, not polling, and re-establish dropped watches automatically.
+- **NF-14** `/authz` MUST answer from the informer cache, without calls to the API server, within 10 ms at the 99th percentile.
+- **NF-15** SHOULD stay responsive with 100 users and 200 workspaces (page load under 2 seconds).
+- **NF-16** MUST reconcile idempotently: reconciling an unchanged resource changes nothing.
+
+### Quality and testing
+
+- **NF-17** MUST cover builders with golden-file tests and reconcilers with envtest.
+- **NF-18** MUST cover API handlers with table-driven unit tests; Go line coverage of `internal/` at least 70 %.
+- **NF-19** MUST cover frontend stores and components with Vitest where they hold logic.
+- **NF-20** SHOULD test the main flows with Playwright on kind.
+
+### Operations and observability
+
+- **NF-21** MUST write structured JSON logs; every mutating action logs who did what on which resource.
+- **NF-22** SHOULD expose Prometheus metrics at `/metrics` on both binaries.
+- **NF-23** MUST provide liveness and readiness endpoints.
+- **NF-24** MUST keep every pinned version in `versions.yaml` with its verification date.
+- **NF-25** MUST keep the web UI stateless so it runs with several replicas.
+
+## 8. Outlook, decisions and open questions
+
+### Outlook after release 0.1.0
+
+- **FP-7: Idle shutdown.** The setting `idleTimeoutMinutes` (template maximum, per-workspace value in the settings), a heartbeat from code-server's activity file, `status.lastActivity`, and the operator stopping idle workspaces; requeue of running workspaces every five minutes. The idle setting appears in the UI only with this pack.
+- **FP-8: Administration in the UI.** All workspaces of all users with filters, stop and delete any workspace; template management (create, edit, deprecate).
+- **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
+- **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
+- **FP-11: Image management.** `ImageRepository` resource, Dockerfiles composed from Dev Container Features in linked GitHub or Gitea repositories, built by their CI, digests pinned in templates; as described in the concept draft, including its decisions of 2026-12-04 (GitHub App or PAT, Gitea token; commits directly to `main`; Gitea's package registry).
+- **FP-12: Developer extras.** Dotfiles, Docker inside workspaces (Sysbox or a rootless DinD sidecar), devcontainer support.
+- **FP-13: Private Git repositories** for the first clone (credentials per user).
+- **FP-14: Backups** of home volumes (VolumeSnapshots or Velero).
+- **Validating webhook** for template limits and images, for resources created with `kubectl`.
+
+### Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Scope of release 0.1.0 | FP-0 to FP-6, covering phases 1 to 4 of the concept draft in full (2026-12-04) |
+| IDE | code-server; the editor is only a component of the image and can be swapped later without changing operator or UI |
+| Tech stack | Go with kubebuilder for operator and backend, Vue 3 with Vuetify for the SPA, one repository |
+| Gateway | Envoy Gateway with the Gateway API; ingress-nginx is retired (ADR-0001) |
+| Session cookies | Host-only: app session on the app host, one cookie per workspace host (ADR-0002) |
+| Users | Built-in user management with local and OIDC users as `WorkspaceUser`; username is the stable ID; one auth source per user; admin role only in the app (ADR-0003) |
+| User namespaces | Reconciled by the operator from `WorkspaceUser`; the backend has no namespace rights (ADR-0004) |
+| Deleted workspaces' data | Home volumes are retained unless "also delete data" is chosen; shown in the UI and reused only on confirmation (ADR-0005) |
+| Idle timeout setting | Comes with idle shutdown in FP-7, not in release 0.1.0 |
+| Template limits | Enforced by the web UI's API in 0.1.0; webhook in the outlook |
+| Resource requests | Requests equal limits in 0.1.0 |
+| Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |
+| Templates | Maintained with `kubectl` or Helm values in 0.1.0; every user may use every template |
+| API group | `ide.appscape.xyz` |
+
+### Open questions
+
+- [ ] Which OIDC provider in production (Keycloak, Authentik, Google, Entra ID)? Not blocking: any OIDC provider works.
+- [ ] Which cluster and StorageClass (does it allow volume expansion)? Needed for FP-6.
+- [ ] Product name, GitHub repository and Go module path. Needed for FP-0.
+- [ ] Docker inside workspaces (FP-12)?
+- [ ] Backups of home volumes (FP-14) before the first productive use?
+- [ ] Per-user limits (FP-9)?
+
+### Notes for Claude Code and other coding agents
+
+1. Work on exactly one feature pack at a time, starting with FP-0; begin the next only when all MUST acceptance criteria are met.
+2. Read sections 4 and 5 before every pack; they apply to all packs.
+3. Keep builders pure and write the golden-file test first.
+4. Verify Gateway API, Envoy Gateway, cert-manager, kubebuilder and code-server fields and flags against the pinned versions instead of relying on memory; record them in `versions.yaml`.
+5. At the end of each pack run `make lint test`, tick the acceptance criteria here and update the status table in `CLAUDE.md`.
+6. Record decisions that refine or deviate from this document as a short ADR under `docs/adr/`.

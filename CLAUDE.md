@@ -1,0 +1,124 @@
+# CLAUDE.md – Workspace Platform
+
+This file tells Claude Code how to work in this repository. Read it fully before every session.
+
+## What this project is
+
+A lightweight, self-hosted alternative to Coder on Kubernetes: one `Workspace` custom resource equals exactly one browser-based development environment (code-server with terminal) with its own persistent home. A web UI manages users and workspaces. Kubernetes resources only, no database, no provisioner of its own.
+
+## Source of truth
+
+- **Requirements:** `docs/requirements.md` – the full specification (feature packs FP-0 to FP-6 for release 0.1.0, outlook FP-7 onwards, non-functional requirements, decisions, open questions). Always follow it, and keep it current.
+- **Architecture decisions:** `docs/adr/` – one short ADR per decision that refines or deviates from the requirements.
+- **Concept draft:** `docs/rough-concept.md` – background only; `docs/requirements.md` wins where they differ.
+- If this file and `docs/requirements.md` disagree, `docs/requirements.md` wins. Point out the conflict instead of guessing.
+
+## Working agreements with the user
+
+- Talk to the user in **German**. Everything in the repository (code, comments, docs, ADRs, commit messages, UI texts) is in **English**.
+- **Claude commits, the user pushes** (four-eyes principle). Never run `git push`.
+- Open questions that need the user's decision are asked as **selection forms** (AskUserQuestion), always with one option marked **(Recommended)** first. Record the answer in `docs/requirements.md` (section 8) and, where it refines a requirement, as an ADR.
+
+## How to work: one feature pack at a time
+
+1. Find the current feature pack in the status table below. Never start the next pack before the current one is done.
+2. Before starting a pack, read sections 4 and 5 of `docs/requirements.md` and the pack's own section.
+3. Make a short plan for the pack and confirm it with the user before writing larger amounts of code.
+4. Implement in small, reviewable commits. Write tests alongside the code; for builders, write the golden-file test first.
+5. A pack is done only when all MUST acceptance criteria are met and `make lint test` passes.
+6. Tick the acceptance criteria in `docs/requirements.md`, update the status table below, and summarize what was done and what was deferred.
+
+### Feature pack status
+
+| Pack | Content | Status |
+| --- | --- | --- |
+| FP-0 | Project scaffold | open (needs product name, GitHub repository and Go module path) |
+| FP-1 | Custom resources and validation | open |
+| FP-2 | Operator core and base image | open |
+| FP-3 | Gateway, TLS and network isolation | open |
+| FP-4 | Users and authentication | open |
+| FP-5 | Workspace UI and API | open |
+| FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | open |
+
+Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-8 administration, FP-9 quotas, FP-10 port forwarding, FP-11 image management, …) in section 8 of the requirements.
+
+## Architecture in short
+
+```
+Browser ──HTTPS──▶ Envoy Gateway ── app.<base domain> ──▶ Web UI (Go backend + embedded Vue SPA)
+                        │                                     │ writes WorkspaceUser / Workspace CRs
+                        │ *.<base domain>, extAuth → /authz   ▼
+                        ▼                                   Operator (Go, controller-runtime)
+               Workspace pod (code-server)  ◀── Namespace ws-<user>, NetworkPolicy,
+               home on PVC                       PVC, Deployment, Service, HTTPRoute
+```
+
+- The backend writes only custom resources (and password Secrets in the system namespace); the operator owns all other Kubernetes resources.
+- One Go module with two binaries (`cmd/operator`, `cmd/webui`) sharing `api/v1alpha1`; the SPA lives in `web/` and is embedded via `go:embed`; one Helm chart in `charts/ide-platform`.
+
+## Tech stack
+
+- Go, kubebuilder / controller-runtime, envtest.
+- Backend: Go HTTP server, `coreos/go-oidc`, controller-runtime client and informers.
+- Frontend: Vue 3 (Composition API, `<script setup>`), Vite, TypeScript strict, Vuetify, Pinia, Vue Router, Monaco Editor (read-only YAML), pnpm, Vitest, Playwright.
+- Envoy Gateway (Gateway API), cert-manager, code-server.
+
+Do not add new frameworks or large dependencies without asking. The goal is a lean stack.
+
+## Hard rules
+
+1. **No database.** All state lives in custom resources (`ide.appscape.xyz/v1alpha1`) and Secrets. The web UI is stateless and runs with several replicas.
+2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace` and password Secrets; the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
+3. **Pure builders.** Child resources are built by pure functions in `internal/builder` (CR in, objects out), covered by golden-file tests. Reconcilers apply them with server-side apply (field manager `ide-operator`).
+4. **Names come from `internal/naming` only.** Never format a namespace, host or resource name anywhere else.
+5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. Frontend hiding is only cosmetic.
+6. **Host-only cookies.** Never set a cookie with a `Domain` attribute; app and workspace sessions follow ADR-0002.
+7. **Workspaces stay locked down.** Workspace pods run as UID 1000 without privileges, capabilities or ServiceAccount token; code-server (`--auth none`) is reachable only through the Gateway with extAuth.
+8. **Data safety.** Never delete a home volume without the explicit `delete-data` choice; never shrink storage.
+9. **Configuration, not hard-coding.** Base domain, GatewayClass, StorageClass, OIDC settings and registries are Helm values or flags.
+10. **Secrets stay secret.** Password hashes, client secrets, session keys and tokens never appear in logs, API responses or the frontend.
+
+## Verify, don't guess
+
+Gateway API, Envoy Gateway, cert-manager, kubebuilder and code-server change between releases. Before generating their resources or flags, check the official documentation or CRDs of the pinned version, and record the verified versions in `versions.yaml` (with date and notes), never as a second copy in code. If a requirement turns out to be technically wrong for the current versions, stop, explain the issue and propose an ADR.
+
+## Commands
+
+Set these up in FP-0 and keep them working:
+
+```bash
+make generate manifests   # deepcopy code, CRDs and RBAC from kubebuilder markers
+make build                # both binaries, with the SPA embedded
+make web                  # build the SPA (pnpm)
+make lint                 # golangci-lint, ESLint, Prettier
+make test                 # Go unit, golden-file and envtest tests, Vitest
+make test-e2e             # Playwright against kind
+make docker-build         # operator and web UI images
+make kind-up / kind-down  # local cluster with Envoy Gateway and cert-manager
+make dex-up               # Dex with test users as OIDC provider in kind
+make install              # apply the CRDs to the current cluster
+make secrets-scan         # gitleaks over history and working tree
+```
+
+## Conventions
+
+- Requirement IDs (e.g. `FP2-F-11`, `NF-14`) go into commit messages, test names and code comments where code implements a specific requirement.
+- Conventional Commits with the pack as scope: `feat(fp2): retain home volumes on deletion (FP2-F-11)`.
+- Every reconciler change gets an envtest; every API handler a table-driven unit test.
+- UI texts are English only, without an i18n layer; every form field has short help text including its default value.
+- Kubernetes API errors are translated into understandable messages; the original error stays expandable.
+
+## Safety while working
+
+- Use the local kind cluster by default. Do not create, change or delete resources in a real cluster, DNS zone or identity provider without asking the user first.
+- Tests on kind must never remove what they did not create themselves.
+- Never commit secrets, kubeconfigs, Cloudflare tokens or OIDC client secrets.
+
+## Definition of done for every pack
+
+- [ ] All MUST acceptance criteria of the pack are met and ticked in `docs/requirements.md`.
+- [ ] `make lint test` passes.
+- [ ] New builders have golden-file tests, reconciler changes have envtests.
+- [ ] No hard rule above is violated.
+- [ ] Deviations are documented as ADRs in `docs/adr/`.
+- [ ] The status table in this file is updated.

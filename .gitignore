@@ -1,0 +1,29 @@
+# Build output
+/bin/
+/dist/
+web/dist/
+node_modules/
+coverage/
+cover.out
+*.test
+
+# Playwright
+test-results/
+playwright-report/
+
+# Local environment and credentials – never commit these
+.env
+.env.*
+!.env.example
+*.local.md
+*.local.yaml
+.kube/
+*.kubeconfig
+kubeconfig*
+*.pem
+*.key
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
