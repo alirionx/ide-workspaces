@@ -1,0 +1,12 @@
+# expect: Unsupported value: "owner"
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: dave
+spec:
+  role: owner
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-dave-password

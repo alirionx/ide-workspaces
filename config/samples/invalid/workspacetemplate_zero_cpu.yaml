@@ -1,0 +1,16 @@
+# expect: cpu must be greater than 0
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: zero-cpu
+spec:
+  displayName: Zero CPU
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  defaults:
+    cpu: "0"
+    memory: 2Gi
+    storage: 10Gi
+  limits:
+    cpu: "4"
+    memory: 8Gi
+    storage: 50Gi

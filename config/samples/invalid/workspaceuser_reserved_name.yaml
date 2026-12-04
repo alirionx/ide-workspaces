@@ -1,0 +1,11 @@
+# expect: the username (metadata.name) is reserved
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: admin
+spec:
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-admin-password

@@ -1,0 +1,11 @@
+# expect: the username (metadata.name) must be 2-20 lowercase letters or digits, starting with a letter
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: alice-b
+spec:
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-alice-b-password

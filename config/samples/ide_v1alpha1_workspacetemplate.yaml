@@ -1,0 +1,20 @@
+# A template maintained by admins with kubectl or Helm values.
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: base
+spec:
+  displayName: Base
+  description: Debian with code-server, git and curl
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  defaults:
+    cpu: "1"
+    memory: 2Gi
+    storage: 10Gi
+  limits:
+    cpu: "4"
+    memory: 8Gi
+    storage: 50Gi
+  env:
+    - name: TZ
+      value: Europe/Berlin

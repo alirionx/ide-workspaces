@@ -1,0 +1,15 @@
+# expect: gitRepo must be an https URL
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: insecure
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  storage: 20Gi
+  gitRepo: http://github.com/alirionx/ide-workspaces.git

@@ -1,0 +1,12 @@
+# expect: spec.email in body must be of type email
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: erin
+spec:
+  email: not-an-email
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-erin-password

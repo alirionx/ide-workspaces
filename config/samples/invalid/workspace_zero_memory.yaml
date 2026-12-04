@@ -1,0 +1,14 @@
+# expect: memory must be greater than 0
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: tiny
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "2"
+    memory: "0"
+  storage: 20Gi

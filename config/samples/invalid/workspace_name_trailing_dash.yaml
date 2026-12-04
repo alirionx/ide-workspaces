@@ -1,0 +1,14 @@
+# expect: the workspace name (metadata.name) must be 1-36 lowercase letters, digits or dashes, starting with a letter and ending with a letter or digit
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: backend-
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  storage: 20Gi

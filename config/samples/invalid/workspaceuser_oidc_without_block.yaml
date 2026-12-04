@@ -1,0 +1,11 @@
+# expect: auth.type oidc needs auth.oidc and no auth.local
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: bob
+spec:
+  auth:
+    type: oidc
+    local:
+      passwordSecretRef:
+        name: user-bob-password

@@ -1,0 +1,13 @@
+# A local admin; the password hash lives in a Secret in the system namespace.
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: root
+spec:
+  displayName: Platform Admin
+  role: admin
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-root-password

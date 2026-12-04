@@ -1,0 +1,14 @@
+# A user signing in through OpenID Connect.
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: alice
+spec:
+  displayName: Alice Example
+  email: alice@example.org
+  role: user
+  auth:
+    type: oidc
+    oidc:
+      issuer: https://dex.ide-workspace.127.0.0.1.nip.io
+      subject: CgVhbGljZRIFbG9jYWw

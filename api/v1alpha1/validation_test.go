@@ -1,0 +1,309 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/yaml"
+
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+)
+
+const (
+	samplesDir = "../../config/samples"
+	crdDir     = "../../config/crd/bases"
+	expectTag  = "# expect:"
+)
+
+// k8s is the client of the envtest API server; nil when KUBEBUILDER_ASSETS is not set.
+var k8s client.Client
+
+func TestMain(m *testing.M) {
+	os.Exit(run(m))
+}
+
+func run(m *testing.M) int {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		fmt.Println("KUBEBUILDER_ASSETS is not set: skipping envtest tests (run them with `make test`)")
+		return m.Run()
+	}
+	env := &envtest.Environment{CRDDirectoryPaths: []string{crdDir}, ErrorIfCRDPathMissing: true}
+	cfg, err := env.Start()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "starting envtest:", err)
+		return 1
+	}
+	defer func() { _ = env.Stop() }()
+
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	if err := idev1alpha1.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	k8s, err = client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "creating client:", err)
+		return 1
+	}
+	return m.Run()
+}
+
+func requireEnvtest(t *testing.T) {
+	t.Helper()
+	if k8s == nil {
+		t.Skip("envtest is not available (KUBEBUILDER_ASSETS is not set)")
+	}
+}
+
+// ensureNamespace creates a namespace once; envtest runs no namespace controller, so namespaces
+// are never deleted between tests.
+func ensureNamespace(t *testing.T, name string) {
+	t.Helper()
+	if name == "" {
+		return
+	}
+	ns := &corev1.Namespace{Name: name}
+	if err := k8s.Create(context.Background(), ns); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("creating namespace %s: %v", name, err)
+	}
+}
+
+type sample struct {
+	file   string
+	expect string
+	obj    *unstructured.Unstructured
+}
+
+func readSamples(t *testing.T, dir string) []sample {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no samples in %s: %v", dir, err)
+	}
+	samples := make([]sample, 0, len(files))
+	for _, f := range files {
+		data, err := os.ReadFile(f) //nolint:gosec // sample files from a fixed directory of the repository
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := sample{file: filepath.Base(f), obj: &unstructured.Unstructured{}}
+		for line := range strings.Lines(string(data)) {
+			if after, ok := strings.CutPrefix(line, expectTag); ok {
+				s.expect = strings.TrimSpace(after)
+			}
+		}
+		if err := yaml.Unmarshal(data, &s.obj.Object); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		samples = append(samples, s)
+	}
+	return samples
+}
+
+// TestSamples_FP1_F_05 creates every sample: valid ones must be accepted, invalid ones rejected with
+// the message named in their "# expect:" line.
+func TestSamples_FP1_F_05(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+
+	for _, s := range readSamples(t, samplesDir) {
+		t.Run("valid/"+s.file, func(t *testing.T) {
+			ensureNamespace(t, s.obj.GetNamespace())
+			if err := k8s.Create(ctx, s.obj); err != nil {
+				t.Fatalf("valid sample rejected: %v", err)
+			}
+			t.Cleanup(func() { _ = k8s.Delete(ctx, s.obj) })
+		})
+	}
+
+	for _, s := range readSamples(t, filepath.Join(samplesDir, "invalid")) {
+		t.Run("invalid/"+s.file, func(t *testing.T) {
+			if s.expect == "" {
+				t.Fatalf("invalid sample has no %q line", expectTag)
+			}
+			ensureNamespace(t, s.obj.GetNamespace())
+			err := k8s.Create(ctx, s.obj)
+			if err == nil {
+				_ = k8s.Delete(ctx, s.obj)
+				t.Fatalf("invalid sample accepted, want %q", s.expect)
+			}
+			if !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), s.expect) {
+				t.Fatalf("got error %v, want an Invalid error containing %q", err, s.expect)
+			}
+		})
+	}
+}
+
+func newWorkspace(name string) *idev1alpha1.Workspace {
+	return &idev1alpha1.Workspace{
+		Name: name, Namespace: "ws-alice",
+		Spec: idev1alpha1.WorkspaceSpec{
+			Owner:    "alice",
+			Template: "base",
+			Image:    "ghcr.io/alirionx/ide-workspaces-devbox-base:latest",
+			Running:  true,
+			Resources: idev1alpha1.WorkspaceResources{
+				CPU:    resource.MustParse("1"),
+				Memory: resource.MustParse("2Gi"),
+			},
+			Storage: resource.MustParse("20Gi"),
+		},
+	}
+}
+
+func createWorkspace(t *testing.T, name string) *idev1alpha1.Workspace {
+	t.Helper()
+	ctx := context.Background()
+	ensureNamespace(t, "ws-alice")
+	ws := newWorkspace(name)
+	if err := k8s.Create(ctx, ws); err != nil {
+		t.Fatalf("creating workspace: %v", err)
+	}
+	t.Cleanup(func() { _ = k8s.Delete(ctx, ws) })
+	return ws
+}
+
+// TestWorkspaceUpdates_FP1_F_02 covers the transition rules of a Workspace.
+func TestWorkspaceUpdates_FP1_F_02(t *testing.T) {
+	requireEnvtest(t)
+
+	tests := []struct {
+		name   string
+		mutate func(*idev1alpha1.Workspace)
+		expect string // empty: the update must succeed
+	}{
+		{"owner change", func(ws *idev1alpha1.Workspace) { ws.Spec.Owner = "bob" }, "owner is immutable"},
+		{"storage shrinks", func(ws *idev1alpha1.Workspace) { ws.Spec.Storage = resource.MustParse("10Gi") },
+			"storage can only grow, never shrink"},
+		{"storage shrinks by a byte", func(ws *idev1alpha1.Workspace) {
+			ws.Spec.Storage = resource.MustParse("21474836479")
+		}, "storage can only grow, never shrink"},
+		{"storage grows", func(ws *idev1alpha1.Workspace) { ws.Spec.Storage = resource.MustParse("30Gi") }, ""},
+		{"storage in other units", func(ws *idev1alpha1.Workspace) {
+			ws.Spec.Storage = resource.MustParse("20480Mi")
+		}, ""},
+		{"stop", func(ws *idev1alpha1.Workspace) { ws.Spec.Running = false }, ""},
+		{"resize", func(ws *idev1alpha1.Workspace) { ws.Spec.Resources.CPU = resource.MustParse("500m") }, ""},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ws := createWorkspace(t, fmt.Sprintf("update-%d", i))
+			tt.mutate(ws)
+			err := k8s.Update(context.Background(), ws)
+			switch {
+			case tt.expect == "" && err != nil:
+				t.Fatalf("update rejected: %v", err)
+			case tt.expect != "" && err == nil:
+				t.Fatalf("update accepted, want %q", tt.expect)
+			case tt.expect != "" && !strings.Contains(err.Error(), tt.expect):
+				t.Fatalf("got error %v, want %q", err, tt.expect)
+			}
+		})
+	}
+}
+
+// TestWorkspaceDefaults_FP1_F_01 checks that an omitted spec.running defaults to true.
+func TestWorkspaceDefaults_FP1_F_01(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+	ensureNamespace(t, "ws-alice")
+
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": idev1alpha1.GroupVersion.String(),
+		"kind":       "Workspace",
+		"metadata":   map[string]any{"name": "defaults", "namespace": "ws-alice"},
+		"spec": map[string]any{
+			"owner": "alice", "template": "base", "image": "img",
+			"resources": map[string]any{"cpu": 1, "memory": "1Gi"},
+			"storage":   "1Gi",
+		},
+	}}
+	if err := k8s.Create(ctx, obj); err != nil {
+		t.Fatalf("creating workspace: %v", err)
+	}
+	t.Cleanup(func() { _ = k8s.Delete(ctx, obj) })
+
+	ws := &idev1alpha1.Workspace{}
+	if err := k8s.Get(ctx, client.ObjectKeyFromObject(obj), ws); err != nil {
+		t.Fatal(err)
+	}
+	if !ws.Spec.Running {
+		t.Fatal("spec.running did not default to true")
+	}
+}
+
+func newLocalUser(name string) *idev1alpha1.WorkspaceUser {
+	return &idev1alpha1.WorkspaceUser{
+		Name: name,
+		Spec: idev1alpha1.WorkspaceUserSpec{
+			Auth: idev1alpha1.UserAuth{
+				Type: idev1alpha1.AuthLocal,
+				Local: &idev1alpha1.LocalAuth{
+					PasswordSecretRef: idev1alpha1.SecretReference{Name: "user-" + name + "-password"},
+				},
+			},
+		},
+	}
+}
+
+// TestWorkspaceUserUpdates_FP1_F_02 covers defaults and transition rules of a WorkspaceUser.
+func TestWorkspaceUserUpdates_FP1_F_02(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+
+	user := newLocalUser("frank")
+	if err := k8s.Create(ctx, user); err != nil {
+		t.Fatalf("creating user: %v", err)
+	}
+	t.Cleanup(func() { _ = k8s.Delete(ctx, user) })
+	if user.Spec.Role != idev1alpha1.RoleUser {
+		t.Fatalf("spec.role defaulted to %q, want user", user.Spec.Role)
+	}
+
+	changed := user.DeepCopy()
+	changed.Spec.Auth = idev1alpha1.UserAuth{
+		Type: idev1alpha1.AuthOIDC,
+		OIDC: &idev1alpha1.OIDCAuth{Issuer: "https://login.example.org", Subject: "frank"},
+	}
+	err := k8s.Update(ctx, changed)
+	if err == nil || !strings.Contains(err.Error(), "auth.type is immutable") {
+		t.Fatalf("changing auth.type: got %v, want %q", err, "auth.type is immutable")
+	}
+
+	changed = user.DeepCopy()
+	changed.Spec.Role = idev1alpha1.RoleAdmin
+	changed.Spec.Disabled = true
+	if err := k8s.Update(ctx, changed); err != nil {
+		t.Fatalf("changing role and disabled: %v", err)
+	}
+}

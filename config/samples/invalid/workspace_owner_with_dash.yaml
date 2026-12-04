@@ -1,0 +1,14 @@
+# expect: owner must be a username: 2-20 lowercase letters or digits, starting with a letter
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: frontend
+  namespace: ws-alice
+spec:
+  owner: alice-b
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  storage: 20Gi

@@ -1,0 +1,13 @@
+# expect: spec.owner: Required value
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: orphan
+  namespace: ws-alice
+spec:
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  storage: 20Gi

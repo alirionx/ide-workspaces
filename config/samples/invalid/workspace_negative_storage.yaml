@@ -1,0 +1,14 @@
+# expect: storage must be greater than 0
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: negative
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  storage: -1Gi

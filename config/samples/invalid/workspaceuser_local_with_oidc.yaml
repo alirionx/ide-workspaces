@@ -1,0 +1,14 @@
+# expect: auth.type local needs auth.local and no auth.oidc
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: carol
+spec:
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-carol-password
+    oidc:
+      issuer: https://login.example.org
+      subject: carol

@@ -1,0 +1,16 @@
+# expect: defaults.memory must not exceed limits.memory
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: too-big
+spec:
+  displayName: Too big
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  defaults:
+    cpu: "1"
+    memory: 16Gi
+    storage: 10Gi
+  limits:
+    cpu: "4"
+    memory: 8Gi
+    storage: 50Gi
