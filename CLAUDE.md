@@ -32,7 +32,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 
 | Pack | Content | Status |
 | --- | --- | --- |
-| FP-0 | Project scaffold | open |
+| FP-0 | Project scaffold | done (CI run after the first push to confirm) |
 | FP-1 | Custom resources and validation | open |
 | FP-2 | Operator core and base image | open |
 | FP-3 | Gateway, TLS and network isolation | open |
@@ -59,8 +59,9 @@ Browser ──HTTPS──▶ Envoy Gateway ── app.<base domain> ──▶ We
 ## Tech stack
 
 - Go, kubebuilder / controller-runtime, envtest.
-- Backend: Go HTTP server, `coreos/go-oidc`, controller-runtime client and informers.
-- Frontend: Vue 3 (Composition API, `<script setup>`), Vite, TypeScript strict, Vuetify, Pinia, Vue Router, Monaco Editor (read-only YAML), pnpm, Vitest, Playwright.
+- Backend: Go `net/http` ServeMux (no web framework), `coreos/go-oidc`, controller-runtime client and informers.
+- Logging: `log/slog` JSON in the web UI, controller-runtime zap (JSON) in the operator.
+- Frontend: Vue 3 (Composition API, `<script setup>`), Vite, TypeScript 6 strict (ADR-0006), Vuetify 4 with `@mdi/js` SVG icons, Pinia, Vue Router, Monaco Editor (read-only YAML), pnpm, Vitest, Playwright.
 - Envoy Gateway (Gateway API), cert-manager, code-server.
 
 Do not add new frameworks or large dependencies without asking. The goal is a lean stack.
@@ -84,21 +85,26 @@ Gateway API, Envoy Gateway, cert-manager, kubebuilder and code-server change bet
 
 ## Commands
 
-Set these up in FP-0 and keep them working:
-
 ```bash
-make generate manifests   # deepcopy code, CRDs and RBAC from kubebuilder markers
-make build                # both binaries, with the SPA embedded
-make web                  # build the SPA (pnpm)
-make lint                 # golangci-lint, ESLint, Prettier
-make test                 # Go unit, golden-file and envtest tests, Vitest
-make test-e2e             # Playwright against kind
+make help                 # all targets
+make manifests generate   # CRDs and RBAC (synced into the chart), DeepCopy code; never edit generated files
+make lint                 # golangci-lint, ESLint, Prettier, vue-tsc, helm lint
+make test                 # Go unit and envtest tests, Vitest
+make check-generated      # fails if generated files are not committed (CI)
+make build                # SPA and both binaries into bin/
+make run-webui            # web UI on :8080; `cd web && pnpm dev` for the SPA with hot reload on :5173
+make run-operator         # operator against the current kubeconfig
 make docker-build         # operator and web UI images
-make kind-up / kind-down  # local cluster with Envoy Gateway and cert-manager
-make dex-up               # Dex with test users as OIDC provider in kind
+make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA, CoreDNS rewrite
+make kind-deploy          # build images, load them into kind, install the chart
 make install              # apply the CRDs to the current cluster
-make secrets-scan         # gitleaks over history and working tree
+make secrets-scan         # gitleaks over history and working tree; run before handing commits over
+export KUBECONFIG=$PWD/.kube/kind-iac-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
 ```
+
+Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (once the Gateway exists, FP-3); trust `.kube/kind-iac-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
+
+Planned: `make test-e2e` (Playwright, FP-6), `make dex-up` (Dex, FP-4).
 
 ## Conventions
 

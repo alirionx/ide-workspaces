@@ -112,7 +112,7 @@ The web UI writes only `WorkspaceUser` and `Workspace` resources (plus password 
 | Area | Choice | Notes |
 | --- | --- | --- |
 | Operator | Go, kubebuilder (controller-runtime) | envtest for reconciler tests; server-side apply with field manager `ide-operator` |
-| Backend | Go, standard `net/http` router or Gin, `coreos/go-oidc`, controller-runtime client and informers | Shares the CRD types with the operator; field manager `ide-webui` |
+| Backend | Go, `net/http` ServeMux (no web framework), `coreos/go-oidc`, controller-runtime client and informers | Shares the CRD types with the operator; field manager `ide-webui` |
 | Frontend | Vue 3 (Composition API, `<script setup>`), Vite, TypeScript (strict), Vuetify, Pinia, Vue Router, Monaco Editor | Built with pnpm, embedded into the backend via `go:embed` |
 | State | Custom resources and Secrets via the Kubernetes API | No database; reads from the informer cache |
 | Live updates | Kubernetes watches forwarded as server-sent events | Same pattern as capi-navigator |
@@ -320,7 +320,7 @@ status:
 ### Workspace image
 
 - One base image with code-server, extended per template; everything a user needs permanently lives in the image, because only `/home/coder` survives a restart.
-- Base: `debian:bookworm-slim` (or its successor, pinned in `versions.yaml`) with code-server from the official release; user `coder` with UID/GID 1000 and home `/home/coder`.
+- Base: `debian:trixie-slim` (Debian 13; pinned in the image's Dockerfile) with code-server from the official release; user `coder` with UID/GID 1000 and home `/home/coder`.
 - An entrypoint seeds `/home/coder` (shell rc files, VS Code settings) only when it is empty, so user changes are never overwritten.
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
 
@@ -348,19 +348,19 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP0-F-02** MUST set up the SPA in `web/` (Vue 3, Vite, TypeScript strict, Vuetify, Pinia, Vue Router, pnpm, ESLint, Prettier, Vitest), embedded into the web UI binary via `go:embed`; in development Vite proxies `/api` to the backend.
 - **FP0-F-03** MUST provide `/healthz` and `/readyz` on both binaries and `GET /api/health` on the web UI; the SPA shows the base layout (light and dark theme) and calls it.
 - **FP0-F-04** MUST provide multi-stage Dockerfiles for the operator and the web UI (non-root, minimal runtime image).
-- **FP0-F-05** MUST provide Makefile targets `generate`, `manifests`, `build`, `lint` (golangci-lint, ESLint, Prettier), `test` (Go unit and envtest, Vitest), `web`, `docker-build`, `kind-up`, `kind-down`.
+- **FP0-F-05** MUST provide Makefile targets `generate`, `manifests`, `build`, `lint` (golangci-lint, ESLint, Prettier, vue-tsc, helm lint), `test` (Go unit and envtest, Vitest), `web`, `docker-build`, `kind-up`, `kind-down`, `kind-deploy`, `check-generated`.
 - **FP0-F-06** MUST provide a GitHub Actions pipeline for lint, tests and image builds; images go to GHCR on `main` and on tags.
 - **FP0-F-07** MUST provide `hack/kind/` that creates a kind cluster with a NetworkPolicy-capable CNI, Envoy Gateway and cert-manager with a self-signed CA. The local base domain is `ide-workspace.127.0.0.1.nip.io` (resolves to 127.0.0.1 also for second-level names, checked 2026-12-04; `localtest.me` answers with `::1` first); the gateway is reachable on the host's ports 80 and 443, and CoreDNS rewrites the base domain to the gateway inside the cluster, so pods (e.g. the backend calling the Dex issuer) reach the same URLs as the browser.
-- **FP0-F-08** MUST create `versions.yaml` with every pinned version (Go, Node, pnpm, kubebuilder, controller-runtime, Kubernetes, Gateway API, Envoy Gateway, cert-manager, code-server, Debian, Dex) and the date it was verified.
+- **FP0-F-08** MUST create `versions.yaml` with every pinned version and the date it was verified (kind node image, Envoy Gateway with its Gateway API, cert-manager, Dex, code-server, build tools). Versions with a native home stay there and are not copied: Go and Go modules in `go.mod`, Node, pnpm and npm packages in `web/package.json`, base images in the Dockerfiles.
 - **FP0-F-09** MUST provide a Helm chart skeleton `charts/iac-workspaces` that deploys both binaries, with `imagePullSecrets` support (the GHCR packages of the private repository are private); later packs extend it. In kind, images are loaded with `kind load docker-image`.
 - **FP0-F-10** SHOULD set up Renovate and a gitleaks secret scan (`make secrets-scan`).
 
 **Acceptance criteria**
 
-- [ ] `make lint test` passes locally and in CI.
-- [ ] `make kind-up` creates the local cluster with Envoy Gateway and cert-manager ready.
-- [ ] `helm install` of the chart into kind starts both binaries; the SPA shows "Backend: OK".
-- [ ] `make docker-build` produces both images.
+- [x] `make lint test` passes locally (2026-12-04) and in CI (to be confirmed with the first CI run after the push).
+- [x] `make kind-up` creates the local cluster with Envoy Gateway and cert-manager ready (also checked: host ports 80/443 and the CoreDNS rewrite with a temporary Gateway and the local CA).
+- [x] `helm install` of the chart into kind starts both binaries; the SPA shows "Backend: OK" (`make kind-deploy`).
+- [x] `make docker-build` produces both images.
 
 ### FP-1: Custom resources and validation
 
@@ -598,6 +598,9 @@ These requirements apply to all feature packs and are checked in every pack.
 | Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |
 | Templates | Maintained with `kubectl` or Helm values in 0.1.0; every user may use every template |
 | API group | `ide.appscape.xyz` |
+| HTTP routing in the backend | `net/http` ServeMux of the standard library, no web framework (2026-12-04) |
+| License | Apache-2.0 (2026-12-04) |
+| TypeScript | TypeScript 6 for the SPA (ADR-0006) |
 | Product name and repository | iac-workspaces, private repository [github.com/alirionx/iac-workspaces](https://github.com/alirionx/iac-workspaces), Go module `github.com/alirionx/iac-workspaces`, images under `ghcr.io/alirionx/iac-workspaces-*`, chart `iac-workspaces` (2026-12-04) |
 | Local base domain | `ide-workspace.127.0.0.1.nip.io` in kind (FP0-F-07) |
 
