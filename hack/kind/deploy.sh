@@ -8,9 +8,10 @@ require kind helm
 operator_image="${1:?operator image}"
 webui_image="${2:?webui image}"
 images=("${operator_image}" "${webui_image}")
-# The base workspace image, referenced by the sample template (FP-2).
+# The base workspace image; the sample template (config/samples) references its :latest tag.
 if [[ -n "${3:-}" ]]; then
-  images+=("$3")
+  docker tag "$3" "${3%:*}:latest"
+  images+=("$3" "${3%:*}:latest")
 fi
 
 log "Loading images into kind"
