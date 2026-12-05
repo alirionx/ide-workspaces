@@ -17,6 +17,8 @@ limitations under the License.
 package auth
 
 import (
+	"bytes"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -310,5 +312,47 @@ func TestWorkspaceAuth_FP4_F_10(t *testing.T) {
 				t.Errorf("check after the flow = %d", rec.Code)
 			}
 		})
+	}
+}
+
+func TestAuditOncePerCookie_FP4_F_18(t *testing.T) {
+	e := newEnv(t, nil, standardObjects()...)
+	var logs bytes.Buffer
+	e.svc.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	audits := func() int { return strings.Count(logs.String(), `"audit":true`) }
+
+	callback := func(user string) (*http.Cookie, string) {
+		token, err := e.svc.codec.Seal(PurposeCallback, callbackToken{User: user, Host: backendHost}, e.now.Add(CallbackTTL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		e.svc.AuthzHandler().ServeHTTP(rec, callbackRequest(backendHost, token, "/"))
+		return responseCookie(rec, CookieWorkspace), token
+	}
+
+	cookie, token := callback("root")
+	if audits() != 1 || !strings.Contains(logs.String(), `"user":"root"`) || !strings.Contains(logs.String(), `"owner":"alice"`) {
+		t.Fatalf("after the admin's callback: %s", logs.String())
+	}
+	for range 3 {
+		if rec := authz(e, backendHost, "/", cookie); rec.Code != http.StatusOK {
+			t.Fatalf("check = %d", rec.Code)
+		}
+	}
+	if audits() != 1 {
+		t.Errorf("checks with the same cookie logged again: %d events", audits())
+	}
+	callback("alice")
+	if audits() != 1 {
+		t.Errorf("the owner's access was audited: %d events", audits())
+	}
+	callback("root")
+	if audits() != 2 {
+		t.Errorf("a new cookie of the admin: %d events, want 2", audits())
+	}
+	// FP4-F-19: neither tokens nor cookies reach the log.
+	if strings.Contains(logs.String(), token) || strings.Contains(logs.String(), cookie.Value) {
+		t.Error("the log contains a token or cookie")
 	}
 }

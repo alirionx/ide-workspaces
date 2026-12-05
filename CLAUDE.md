@@ -36,7 +36,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-1 | Custom resources and validation | done |
 | FP-2 | Operator core and base image | done |
 | FP-3 | Gateway, TLS and network isolation | done |
-| FP-4 | Users and authentication | open |
+| FP-4 | Users and authentication | in progress (browser checks open) |
 | FP-5 | Workspace UI and API | open |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | open |
 
@@ -97,6 +97,7 @@ make run-operator         # operator against the current kubeconfig
 make docker-build         # operator and web UI images
 make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA, CoreDNS rewrite
 make kind-deploy          # build images, load them into kind, install the chart
+make dex-up               # Dex with test users at https://app.<base>/dex; switches the web UI to OIDC
 make install              # apply the CRDs to the current cluster
 make secrets-scan         # gitleaks over history and working tree; run before handing commits over
 export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
@@ -104,7 +105,7 @@ export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster
 
 Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (after `make kind-deploy`); trust `.kube/kind-ide-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
 
-Planned: `make test-e2e` (Playwright, FP-6), `make dex-up` (Dex, FP-4).
+Planned: `make test-e2e` (Playwright, FP-6).
 
 ## Conventions
 

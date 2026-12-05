@@ -69,6 +69,10 @@ cluster:
       certificate get OverlappingTLSConfig and ALPN http/1.1; proxy pods carry the labels
       gateway.envoyproxy.io/owning-gateway-name and -namespace. The Go module
       sigs.k8s.io/gateway-api (go.mod) is pinned to the bundled Gateway API version.
+      FP-4, checked against the installed CRDs and on kind (ADR-0010): SecurityPolicy
+      targetRefs[].sectionName selects a listener; extAuth.http.path and backendRefs,
+      extAuth.failOpen, extAuth.headersToExtAuth (cookie and upgrade reach /authz only when
+      listed); a denied check's 302, Location and Set-Cookie reach the client.
   cert-manager:
     version: v1.20.5
     source:
@@ -85,8 +89,14 @@ cluster:
     source:
       datasource: github-releases
       package: dexidp/dex
-    verified: 2026-12-04
-    note: Local OIDC provider for development and end-to-end tests (FP-4); image ghcr.io/dexidp/dex.
+    verified: 2026-12-05
+    note: >-
+      Local OIDC provider for development and end-to-end tests (FP-4); image ghcr.io/dexidp/dex,
+      runs as UID 1001. Checked against config.yaml.dist of v2.46.1 and on kind (hack/kind/dex.sh):
+      issuer with a path (/dex) serves under that path; staticClients[].secretEnv;
+      staticPasswords[] with emailVerified and groups; oauth2.pkce.enforce and
+      codeChallengeMethodsSupported; the sub claim of a static user encodes userID and the
+      connector "local".
 
 # ---- Workspace image (FP-2) ----------------------------------------------------------------------
 workspace:
