@@ -52,19 +52,34 @@ cluster:
     source:
       datasource: github-releases
       package: envoyproxy/gateway
-    verified: 2026-12-04
+    verified: 2026-12-05
     note: >-
       Helm chart oci://docker.io/envoyproxy/gateway-helm. Bundles Gateway API v1.6.1 and Envoy
       Proxy v1.40; supports Kubernetes v1.34 to v1.37 (compatibility matrix). v1.9.4 is a newer
       patch of the older line and does not list Kubernetes v1.37. EnvoyProxy
       spec.provider.kubernetes.envoyService has type, name and patch (checked in api/v1alpha1).
+      FP-3, checked against the installed CRDs and on kind (ADR-0009): Gateway
+      spec.infrastructure.parametersRef to an EnvoyProxy with mergeType StrategicMerge keeps the
+      GatewayClass settings; EnvoyProxy spec.telemetry.accessLog.settings[].format.json with
+      %PATH(NQ)% logs the path without the query; ClientTrafficPolicy targetRefs[].sectionName
+      selects a listener, timeout.http.idleTimeout and streamIdleTimeout (Envoy default 5m),
+      connection.connectionLimit.maxStreamDuration ends active WebSockets while
+      maxConnectionDuration does not over HTTP/1.1; BackendTrafficPolicy
+      timeout.http.requestTimeout 0s lifts Envoy's 15s route timeout; listeners sharing a
+      certificate get OverlappingTLSConfig and ALPN http/1.1; proxy pods carry the labels
+      gateway.envoyproxy.io/owning-gateway-name and -namespace. The Go module
+      sigs.k8s.io/gateway-api (go.mod) is pinned to the bundled Gateway API version.
   cert-manager:
     version: v1.20.5
     source:
       datasource: github-releases
       package: cert-manager/cert-manager
-    verified: 2026-12-04
-    note: Helm chart oci://quay.io/jetstack/charts/cert-manager, installed with crds.enabled=true.
+    verified: 2026-12-05
+    note: >-
+      Helm chart oci://quay.io/jetstack/charts/cert-manager, installed with crds.enabled=true.
+      FP-3, checked against the installed CRDs: Certificate spec.dnsNames, secretName, issuerRef,
+      privateKey; Issuer spec.acme server, email, privateKeySecretRef and
+      solvers[].dns01.cloudflare.apiTokenSecretRef.
   dex:
     version: v2.46.1
     source:

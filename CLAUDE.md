@@ -35,7 +35,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-0 | Project scaffold | done |
 | FP-1 | Custom resources and validation | done |
 | FP-2 | Operator core and base image | done |
-| FP-3 | Gateway, TLS and network isolation | open |
+| FP-3 | Gateway, TLS and network isolation | done |
 | FP-4 | Users and authentication | open |
 | FP-5 | Workspace UI and API | open |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | open |
@@ -102,7 +102,7 @@ make secrets-scan         # gitleaks over history and working tree; run before h
 export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
 ```
 
-Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (once the Gateway exists, FP-3); trust `.kube/kind-ide-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
+Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (after `make kind-deploy`); trust `.kube/kind-ide-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
 
 Planned: `make test-e2e` (Playwright, FP-6), `make dex-up` (Dex, FP-4).
 

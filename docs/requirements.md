@@ -178,11 +178,12 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 - **Gateway:** one `Gateway` in the system namespace (GatewayClass configurable) with an HTTPS listener `app` for `app.<base domain>` and an HTTPS listener `workspaces` for `*.<base domain>`, both with the wildcard certificate; HTTP redirects to HTTPS (ADR-0001).
 - **Routes:** one `HTTPRoute` per workspace in the user namespace, attached to the `workspaces` listener; the listener accepts routes only from namespaces labelled as user namespaces.
 - **extAuth:** one Envoy Gateway `SecurityPolicy` on the `workspaces` listener sends every workspace request to `/authz` first, so a workspace route is never reachable without the check (fail closed).
-- **WebSockets:** no request timeout for upgraded connections and an idle timeout of at least one hour, set through Envoy Gateway policies on the Gateway, so the terminal does not drop. A maximum connection duration on the `workspaces` listener (default 12 hours, configurable) makes every connection pass `/authz` again after reconnecting (ADR-0007).
-- **Access logs:** the `workspaces` listener logs the path without the query string, so callback tokens never reach a log (ADR-0007).
+- **WebSockets and timeouts:** on the `workspaces` listener, no request timeout (Envoy's default of 15 seconds would cut long downloads) and a stream and connection idle timeout of one hour (Envoy's default of 5 minutes would drop a quiet terminal), set through Envoy Gateway policies on the Gateway. A maximum stream duration (default 12 hours, configurable) ends every request and WebSocket, so it passes `/authz` again after reconnecting (ADR-0007); a maximum connection duration would not end an HTTP/1.1 WebSocket (ADR-0009).
+- **HTTP/1.1:** both HTTPS listeners share the wildcard certificate; Envoy Gateway then restricts ALPN to HTTP/1.1, which prevents HTTP/2 connection coalescing across hosts. HTTP/2 stays off on them (ADR-0009).
+- **Access logs:** a Gateway-level `EnvoyProxy` writes a JSON access log with the path without the query string (`%PATH(NQ)%`) for both listeners, so callback tokens and OIDC codes never reach a log (ADR-0007, ADR-0009).
 - **DNS (Cloudflare):** one wildcard record `*.<base domain>` pointing to the gateway's load balancer, DNS only (grey cloud): Cloudflare's free Universal SSL does not cover second-level wildcards when proxied.
 - **TLS:** a cert-manager `ClusterIssuer` for Let's Encrypt with the Cloudflare DNS-01 solver (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
-- **NetworkPolicy per user namespace:** ingress only from the Envoy proxy pods; egress to DNS and the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges.
+- **NetworkPolicy per user namespace** (`workspace-isolation`): ingress only from the Envoy proxy pods of the Gateway to port 8080; egress to CoreDNS on port 53 and to the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges. The operator blocks the API server's addresses from the EndpointSlices of `default/kubernetes` as well, also public ones (ADR-0009).
 
 ### Authentication and authorization
 
@@ -203,7 +204,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 | ServiceAccount | Permissions |
 | --- | --- |
 | Web UI | `workspaceusers`: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read; Secrets: read and write in the system namespace only; Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage; StorageClasses: read (volume expansion, FP2-F-10); custom resources: read, patch (finalizers only), update status; Events (`events.k8s.io`): create |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage; StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); custom resources: read, patch (finalizers only), update status; Events (`events.k8s.io`): create |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -419,20 +420,20 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP3-F-01** MUST ship the Gateway with the listeners `app` and `workspaces` as in section 4 (GatewayClass, base domain and certificate from Helm values) and an HTTP-to-HTTPS redirect.
 - **FP3-F-02** MUST create the HTTPRoute `ws-<name>` per workspace, write `status.host` and `status.url`, and derive `RouteReady` from the route status.
 - **FP3-F-03** MUST let the `workspaces` listener accept routes only from namespaces labelled as user namespaces.
-- **FP3-F-04** MUST configure WebSocket-friendly timeouts and the maximum connection duration (section 4, ADR-0007) through Envoy Gateway policies on the Gateway.
+- **FP3-F-04** MUST configure WebSocket-friendly timeouts, no request timeout and the maximum stream duration (section 4, ADR-0007, ADR-0009) through Envoy Gateway policies on the Gateway.
 - **FP3-F-05** MUST issue the wildcard certificate with cert-manager: self-signed CA in kind, Let's Encrypt with Cloudflare DNS-01 through Helm values in production.
-- **FP3-F-06** MUST reconcile the NetworkPolicies of each user namespace as in section 4 (Envoy namespace and blocked ranges configurable).
+- **FP3-F-06** MUST reconcile the NetworkPolicies of each user namespace as in section 4 (Envoy namespace and blocked ranges configurable; API server addresses detected).
 - **FP3-F-07** MUST NOT expose the `workspaces` listener beyond the local kind cluster until FP-4 adds extAuth (code-server runs with `--auth none`).
 - **FP3-F-08** MUST verify the Gateway API and Envoy Gateway resources and fields against the pinned versions and record them in `versions.yaml`.
 - **FP3-F-09** MUST configure the access log of the `workspaces` listener to record the path without the query string (ADR-0007).
 
 **Acceptance criteria**
 
-- [ ] `https://alice-backend.<base domain>` serves code-server over TLS in kind.
-- [ ] The terminal stays connected for more than ten minutes without input.
-- [ ] A pod in `ws-alice` cannot reach a pod in `ws-bob`, the Kubernetes API or `169.254.169.254`, but reaches the internet.
-- [ ] A route in a namespace without the user-namespace label is not accepted by the listener.
-- [ ] A request to a workspace host with a query string appears in the access log without the query.
+- [x] `https://alice-backend.<base domain>` serves code-server over TLS in kind.
+- [x] The terminal stays connected for more than ten minutes without input.
+- [x] A pod in `ws-alice` cannot reach a pod in `ws-bob`, the Kubernetes API or `169.254.169.254`, but reaches the internet.
+- [x] A route in a namespace without the user-namespace label is not accepted by the listener.
+- [x] A request to a workspace host with a query string appears in the access log without the query.
 
 ### FP-4: Users and authentication
 
@@ -484,7 +485,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP5-F-07** MUST provide settings with the Git repository for the first clone (hint: only used while the project directory is empty).
 - **FP5-F-08** MUST show diagnostics: events of the workspace's pod and PVC, and the last lines of the init container and code-server logs.
 - **FP5-F-09** MUST delete with a checkbox "also delete data" (sets `delete-data`), list the user's retained volumes with size and date, delete them, and offer to reuse a retained volume when a workspace of the same name is created (sets `adopt-volume`).
-- **FP5-F-10** MUST update lists and status live through server-sent events from informer watches, reconnecting automatically.
+- **FP5-F-10** MUST update lists and status live through server-sent events from informer watches, reconnecting automatically; the `app` listener keeps Envoy's 15-second request timeout, so the event stream needs a policy without request timeout and heartbeats within Envoy's 5-minute stream idle timeout (ADR-0009).
 - **FP5-F-11** MUST show a read-only YAML view (Monaco) of the `Workspace` and its child resources.
 - **FP5-F-12** MUST copy image, resources and storage from the template (defaults, or the values chosen within the limits) into a new `Workspace`, so the resource is self-contained (FP2-F-06), and MUST validate every write against the template limits, the naming rules and the image rule (only the current image of an existing template) before writing; writes use server-side apply with field manager `ide-webui`.
 - **FP5-F-13** MUST translate Kubernetes API errors into understandable messages; the original error stays expandable.
@@ -611,6 +612,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Template values in a workspace | Copied by the web UI at creation; `spec.resources` and `spec.storage` stay required, the operator never reads template defaults (2026-12-04) |
 | Disabled owners in FP-2 | The operator part of ADR-0007 (stop workspaces of disabled owners) is implemented in FP-2 (FP2-F-03) (2026-12-04) |
 | Owner matches namespace | Checked by the operator (FP2-F-05) and the web UI's API; no ValidatingAdmissionPolicy (2026-12-04) |
+| API server egress | The operator detects the API server's addresses (EndpointSlices of `default/kubernetes`) and blocks them in every user NetworkPolicy, in addition to the configurable ranges (ADR-0009, 2026-12-05) |
 | Resource requests | Requests equal limits in 0.1.0 |
 | Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |
 | Templates | Maintained with `kubectl` or Helm values in 0.1.0; every user may use every template |

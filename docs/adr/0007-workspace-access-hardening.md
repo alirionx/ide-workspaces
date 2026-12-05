@@ -4,6 +4,7 @@
 - Date: 2026-12-04
 - Pack: FP-2, FP-3, FP-4
 - Refines: ADR-0002, requirements section 4 "Authentication and authorization"
+- Refined by: ADR-0009 (the maximum duration is a stream duration)
 
 ## Context
 
@@ -51,4 +52,6 @@ In addition, an admin may open any workspace; such access should be traceable.
 - Long sessions see a short reconnect every 12 hours.
 - The operator watches `WorkspaceUser` for workspace reconciliation, not only for namespaces.
 - The exact Envoy Gateway fields for the maximum connection duration and the access log format are
-  verified against the pinned version in FP-3 (FP3-F-08).
+  verified against the pinned version in FP-3 (FP3-F-08). FP-3 found that a maximum connection
+  duration does not end HTTP/1.1 WebSockets; it is implemented as a maximum stream duration
+  (ADR-0009).

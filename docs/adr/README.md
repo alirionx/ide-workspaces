@@ -12,3 +12,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0006](0006-typescript-6-for-the-spa.md) | TypeScript 6 for the SPA | accepted |
 | [0007](0007-workspace-access-hardening.md) | Workspace access hardening: revocation, redirects, logs, audit | accepted |
 | [0008](0008-workspace-pod-startup.md) | Workspace pod startup: entrypoint seeds, the operator passes arguments | accepted |
+| [0009](0009-gateway-timeouts-logs-and-network-isolation.md) | Gateway timeouts, access log and network isolation | accepted |
