@@ -7,5 +7,16 @@ DNS needs a wildcard record *.{{ .Values.baseDomain }} pointing to the Gateway {
 
   kubectl -n {{ .Release.Namespace }} get gateway {{ .Release.Name }}
 
-Workspaces are reachable without sign-in until FP-4 adds the access check: do not expose this
-release beyond a local cluster yet.
+Sign in as {{ .Values.webui.initialAdmin.username }} and change the password at the first sign-in.
+{{- if .Values.webui.initialAdmin.existingSecret }}
+The initial password is in the Secret {{ .Values.webui.initialAdmin.existingSecret }}.
+{{- else }}
+The web UI generates the initial password on its first start; read it with:
+
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Release.Name }}-initial-admin -o jsonpath='{.data.password}' | base64 -d; echo
+{{- end }}
+{{- if .Values.webui.oidc.issuer }}
+
+OIDC sign-in uses {{ .Values.webui.oidc.issuer }}; the redirect URL is
+https://app.{{ .Values.baseDomain }}/auth/oidc/callback.
+{{- end }}

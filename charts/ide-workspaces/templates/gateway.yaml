@@ -84,9 +84,8 @@ spec:
       allowedRoutes:
         namespaces:
           from: Same
-    # One route per workspace, only from user namespaces (FP3-F-03). Until FP-4 adds extAuth on
-    # this listener, workspaces are reachable without sign-in: never expose it beyond a local
-    # cluster before FP-4 (FP3-F-07).
+    # One route per workspace, only from user namespaces (FP3-F-03); every request passes the
+    # access check of the SecurityPolicy in webui.yaml (FP4-F-09).
     - name: workspaces
       protocol: HTTPS
       port: 443

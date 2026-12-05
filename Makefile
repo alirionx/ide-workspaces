@@ -143,6 +143,10 @@ kind-down: ## Delete the local kind cluster.
 kind-deploy: docker-build docker-build-devbox ## Build all images, load them into kind and install the chart.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/deploy.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX)
 
+.PHONY: dex-up
+dex-up: ## Install Dex with test users in kind and switch the web UI to OIDC sign-in.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/dex.sh
+
 .PHONY: install
 install: manifests ## Apply the CRDs to the current cluster.
 	@if compgen -G "config/crd/bases/*.yaml" >/dev/null; then kubectl apply --server-side -f config/crd/bases; \

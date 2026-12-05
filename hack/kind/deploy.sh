@@ -3,7 +3,7 @@
 #
 # Usage: hack/kind/deploy.sh <operator image> <webui image> [<devbox image>]
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-require kind helm
+require kind helm kubectl
 
 operator_image="${1:?operator image}"
 webui_image="${2:?webui image}"
@@ -17,6 +17,12 @@ fi
 log "Loading images into kind"
 kind load docker-image --name "${KIND_CLUSTER}" "${images[@]}" >/dev/null
 
+# OIDC sign-in through the local Dex once `make dex-up` has run (hack/kind/dex.sh).
+oidc_args=()
+if k -n "${SYSTEM_NAMESPACE}" get secret ide-workspaces-oidc >/dev/null 2>&1; then
+  oidc_args=(-f "${ROOT_DIR}/hack/kind/dex-values.yaml" --set webui.oidc.issuer="https://app.${LOCAL_BASE_DOMAIN}/dex")
+fi
+
 log "Installing the chart into ${SYSTEM_NAMESPACE}"
 h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --namespace "${SYSTEM_NAMESPACE}" --create-namespace \
@@ -24,4 +30,4 @@ h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --set operator.image.repository="${operator_image%:*}" --set operator.image.tag="${operator_image##*:}" \
   --set webui.image.repository="${webui_image%:*}" --set webui.image.tag="${webui_image##*:}" \
   --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
-  --wait --timeout 3m
+  "${oidc_args[@]}" --wait --timeout 3m

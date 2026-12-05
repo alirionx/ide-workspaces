@@ -1,4 +1,5 @@
-# A user signing in through OpenID Connect.
+# A user signing in through OpenID Connect: alice of the local Dex (make dex-up). The subject is
+# Dex's encoding of her user ID "alice" and the connector "local".
 apiVersion: ide.appscape.xyz/v1alpha1
 kind: WorkspaceUser
 metadata:
@@ -10,5 +11,5 @@ spec:
   auth:
     type: oidc
     oidc:
-      issuer: https://dex.ide-workspace.127.0.0.1.nip.io
+      issuer: https://app.ide-workspace.127.0.0.1.nip.io/dex
       subject: CgVhbGljZRIFbG9jYWw

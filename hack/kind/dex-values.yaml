@@ -1,0 +1,15 @@
+# Helm values for OIDC sign-in through the local Dex of `make dex-up` (hack/kind/dex.sh). The issuer
+# depends on the base domain, so the scripts set webui.oidc.issuer themselves.
+webui:
+  oidc:
+    clientId: ide-workspaces
+    clientSecret:
+      name: ide-workspaces-oidc
+      key: client-secret
+    displayName: Dex
+    # alice and bob have verified addresses in example.org; carol's is unverified (FP4-F-05).
+    allowedDomains: [example.org]
+    # The Gateway's certificate comes from the local CA.
+    caSecret:
+      name: local-ca
+      key: ca.crt

@@ -1,5 +1,7 @@
 {{- $ctx := dict "root" . "component" "webui" }}
 {{- $name := include "ide-workspaces.name" $ctx }}
+{{- $oidc := .Values.webui.oidc }}
+{{- $admin := .Values.webui.initialAdmin }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -7,6 +9,73 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+---
+# The web UI reads users and workspaces cluster-wide and writes only WorkspaceUsers (hard rule 2).
+# Home volumes are listed to refuse deleting a user who still has data (FP4-F-12).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+rules:
+  - apiGroups: ["ide.appscape.xyz"]
+    resources: ["workspaceusers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["ide.appscape.xyz"]
+    resources: ["workspaceusers/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["ide.appscape.xyz"]
+    resources: ["workspaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+# Password Secrets, the keys and the initial admin password in the release namespace. Secrets are
+# read by name only: no list or watch, so the web UI cannot enumerate other Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-secrets
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -38,9 +107,42 @@ spec:
           imagePullPolicy: {{ .Values.webui.image.pullPolicy }}
           args:
             - --listen-address=:8080
+            - --authz-listen-address=:8081
+            - --base-domain={{ required "baseDomain is required" .Values.baseDomain }}
+            - --keys-secret={{ .Release.Name }}-keys
+            - --initial-admin-username={{ $admin.username }}
+            - {{ printf "--initial-admin-email=%s" $admin.email | quote }}
+            - --initial-admin-secret={{ $admin.existingSecret | default (printf "%s-initial-admin" .Release.Name) }}
+            {{- with .Values.webui.extraOrigins }}
+            - --extra-origins={{ join "," . }}
+            {{- end }}
+            {{- if $oidc.issuer }}
+            - --oidc-issuer={{ $oidc.issuer }}
+            - --oidc-client-id={{ required "webui.oidc.clientId is required with an issuer" $oidc.clientId }}
+            - {{ printf "--oidc-display-name=%s" $oidc.displayName | quote }}
+            - --oidc-groups-claim={{ $oidc.groupsClaim }}
+            - --oidc-allowed-domains={{ join "," $oidc.allowedDomains }}
+            - --oidc-allowed-groups={{ join "," $oidc.allowedGroups }}
+            {{- if $oidc.caSecret.name }}
+            - --oidc-ca-file=/etc/ide-workspaces/oidc-ca/{{ $oidc.caSecret.key }}
+            {{- end }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.namespace }
+            {{- if $oidc.issuer }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "webui.oidc.clientSecret.name is required with an issuer" $oidc.clientSecret.name }}
+                  key: {{ $oidc.clientSecret.key }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
+            - name: authz
+              containerPort: 8081
           livenessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 20
@@ -51,6 +153,21 @@ spec:
             {{- include "ide-workspaces.containerSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.webui.resources | nindent 12 }}
+          {{- if and $oidc.issuer $oidc.caSecret.name }}
+          volumeMounts:
+            - name: oidc-ca
+              mountPath: /etc/ide-workspaces/oidc-ca
+              readOnly: true
+          {{- end }}
+      {{- if and $oidc.issuer $oidc.caSecret.name }}
+      volumes:
+        - name: oidc-ca
+          secret:
+            secretName: {{ $oidc.caSecret.name }}
+            items:
+              - key: {{ $oidc.caSecret.key }}
+                path: {{ $oidc.caSecret.key }}
+      {{- end }}
       {{- with .Values.webui.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -79,3 +196,33 @@ spec:
     - name: http
       port: {{ .Values.webui.service.port }}
       targetPort: http
+    - name: authz
+      port: {{ .Values.webui.service.authzPort }}
+      targetPort: authz
+---
+# The access check of every workspace request (FP4-F-09, ADR-0010): Envoy asks /authz of the web UI
+# with the request's cookies and passes its answer on. failOpen is off, so workspaces stay closed
+# while the web UI is down. Fields verified against Envoy Gateway v1.10.0 (versions.yaml).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: {{ .Release.Name }}-workspaces
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+      sectionName: workspaces
+  extAuth:
+    failOpen: false
+    # Cookie carries the workspace cookie; Upgrade lets /authz answer WebSockets without a cookie
+    # with 401 instead of a redirect.
+    headersToExtAuth: ["cookie", "upgrade"]
+    http:
+      path: /authz
+      backendRefs:
+        - name: {{ $name }}
+          port: {{ .Values.webui.service.authzPort }}

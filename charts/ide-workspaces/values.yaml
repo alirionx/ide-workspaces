@@ -1,5 +1,4 @@
-# Default values for ide-workspaces. Later feature packs add OIDC and the initial admin settings
-# (FP-4, FP-6).
+# Default values for ide-workspaces.
 
 # Base domain of all hosts (required): app.<baseDomain> serves the web UI,
 # <username>-<workspace>.<baseDomain> each workspace. DNS needs a wildcard record *.<baseDomain>
@@ -57,7 +56,50 @@ webui:
   # The web UI is stateless and runs with several replicas (NF-25).
   replicas: 2
   service:
+    # Port of the app; the Gateway's app route points to it.
     port: 80
+    # Port of the workspace access check (/authz), reached only by the Gateway's extAuth on the
+    # workspaces listener (ADR-0010).
+    authzPort: 8081
+  # The first admin, created on the first start when no admin exists (FP4-F-02). The admin must
+  # change the password at the first sign-in.
+  initialAdmin:
+    # Username of the initial admin; default root.
+    username: root
+    # Email address of the initial admin; default empty.
+    email: ""
+    # Existing Secret in the release namespace with the initial password under the key
+    # "password" (at least 12 characters). Default empty: the web UI generates a password into the
+    # Secret <release>-initial-admin; the chart notes show how to read it.
+    existingSecret: ""
+  # Sign-in through an OpenID Connect provider (FP4-F-03); off while issuer is empty. Register the
+  # redirect URL https://app.<baseDomain>/auth/oidc/callback at the provider.
+  oidc:
+    # Issuer URL; default empty (OIDC off).
+    issuer: ""
+    # Client ID at the provider.
+    clientId: ""
+    # Secret in the release namespace with the client secret (required with an issuer).
+    clientSecret:
+      name: ""
+      key: client-secret
+    # Name of the provider on the sign-in button; default "Single sign-on".
+    displayName: Single sign-on
+    # ID token claim with the user's groups, used for allowedGroups; default "groups".
+    groupsClaim: groups
+    # Self sign-up (FP4-F-05): a new user needs a verified email address in one of these domains
+    # or membership in one of these groups. Both empty (default) lets every user of the provider
+    # sign up.
+    allowedDomains: []
+    allowedGroups: []
+    # Secret in the release namespace with extra CA certificates (PEM) for the provider, such as a
+    # private CA; default empty uses the system CAs only.
+    caSecret:
+      name: ""
+      key: ca.crt
+  # Origins besides https://app.<baseDomain> that may send writes, such as a development server;
+  # default empty.
+  extraOrigins: []
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
