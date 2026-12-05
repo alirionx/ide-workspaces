@@ -15,9 +15,9 @@ This file tells Claude Code how to work in this repository. Read it fully before
 
 ## Working agreements with the user
 
-- Talk to the user in **German**. Everything in the repository (code, comments, docs, ADRs, commit messages, UI texts) is in **English**.
+- Talk to the user in **German**, including selection forms (question, options and descriptions). Everything in the repository (code, comments, docs, ADRs, commit messages, UI texts) is in **English**.
 - **Claude commits, the user pushes** (four-eyes principle). Never run `git push`.
-- Open questions that need the user's decision are asked as **selection forms** (AskUserQuestion), always with one option marked **(Recommended)** first. Record the answer in `docs/requirements.md` (section 8) and, where it refines a requirement, as an ADR.
+- Open questions that need the user's decision are asked as **selection forms** (AskUserQuestion), always with one option marked **(Empfohlen)** first. Record the answer in `docs/requirements.md` (section 8) and, where it refines a requirement, as an ADR.
 
 ## How to work: one feature pack at a time
 
