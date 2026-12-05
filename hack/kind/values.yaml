@@ -1,0 +1,10 @@
+# Helm values of the local kind cluster (hack/kind/deploy.sh): base domain, the GatewayClass of
+# hack/kind/envoy-proxy.yaml and the local CA of hack/kind/local-ca.yaml. `make lint` lints the
+# chart with these values.
+baseDomain: ide-workspace.127.0.0.1.nip.io
+gateway:
+  className: ide-workspaces
+tls:
+  issuerRef:
+    kind: ClusterIssuer
+    name: ide-workspaces-local-ca

@@ -39,6 +39,36 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
+---
+# The API server's addresses (EndpointSlices of default/kubernetes), blocked in every user
+# namespace's NetworkPolicy (FP3-F-06); read access in the namespace default only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-apiserver-endpoints
+  namespace: default
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+rules:
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-apiserver-endpoints
+  namespace: default
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-apiserver-endpoints
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
 {{- /* Cluster-wide rules generated from the kubebuilder RBAC markers (make manifests). */}}
 {{- with .Files.Get "files/operator-role.yaml" }}
 {{- $role := fromYaml . }}
@@ -102,6 +132,11 @@ spec:
             - --storage-class={{ .Values.operator.storageClass }}
             - --limitrange-default-cpu={{ .Values.operator.limitRange.defaultCPU }}
             - --limitrange-default-memory={{ .Values.operator.limitRange.defaultMemory }}
+            - --base-domain={{ required "baseDomain is required" .Values.baseDomain }}
+            - --gateway-name={{ .Release.Name }}
+            - --gateway-namespace={{ .Release.Namespace }}
+            - --envoy-namespace={{ .Values.gateway.envoyNamespace }}
+            - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
           ports:
             - name: probes
               containerPort: 8081

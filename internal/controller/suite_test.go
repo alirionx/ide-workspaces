@@ -20,8 +20,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/builder"
@@ -40,6 +44,16 @@ import (
 
 // testStorageClass is the StorageClass the test operator puts on new home volumes.
 const testStorageClass = "test-expandable"
+
+// testGateway is the Gateway of the test operator.
+var testGateway = builder.GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-system"}
+
+// testNetwork are the NetworkPolicy settings of the test operator.
+var testNetwork = builder.NetworkPolicyInput{
+	Gateway:        testGateway,
+	ProxyNamespace: "envoy-gateway-system",
+	BlockedCIDRs:   []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")},
+}
 
 var (
 	// k8s talks to the envtest API server directly, without the manager's cache.
@@ -64,8 +78,13 @@ func run(m *testing.M) int {
 	}
 	ctrl.SetLogger(zap.New(zap.UseDevMode(true), zap.WriteTo(logOut)))
 
+	gatewayCRD, err := gatewayAPICRD("httproutes")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "locating the Gateway API CRDs:", err)
+		return 1
+	}
 	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases"), gatewayCRD},
 		ErrorIfCRDPathMissing: true,
 	}
 	cfg, err := env.Start()
@@ -80,6 +99,9 @@ func run(m *testing.M) int {
 		panic(err)
 	}
 	if err := idev1alpha1.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	if err := gatewayv1.Install(scheme); err != nil {
 		panic(err)
 	}
 	if k8s, err = client.New(cfg, client.Options{Scheme: scheme}); err != nil {
@@ -97,6 +119,7 @@ func run(m *testing.M) int {
 		LimitRange: builder.LimitRangeOptions{
 			DefaultCPU: resource.MustParse("500m"), DefaultMemory: resource.MustParse("512Mi"),
 		},
+		Network: testNetwork,
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up WorkspaceUser reconciler:", err)
 		return 1
@@ -105,6 +128,7 @@ func run(m *testing.M) int {
 		Client:           mgr.GetClient(),
 		Recorder:         mgr.GetEventRecorder("ide-operator"),
 		StorageClassName: testStorageClass,
+		Gateway:          testGateway,
 		Now:              func() time.Time { return fixedNow },
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up Workspace reconciler:", err)
@@ -119,6 +143,17 @@ func run(m *testing.M) int {
 		}
 	}()
 	return m.Run()
+}
+
+// gatewayAPICRD returns the CRD file of a Gateway API kind (standard channel) from the module the
+// operator is built with, so envtest and the operator use the same API version.
+func gatewayAPICRD(kind string) (string, error) {
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "sigs.k8s.io/gateway-api").Output()
+	if err != nil {
+		return "", fmt.Errorf("go list: %w", err)
+	}
+	return filepath.Join(strings.TrimSpace(string(out)), "config", "crd", "standard",
+		"gateway.networking.k8s.io_"+kind+".yaml"), nil
 }
 
 func requireEnvtest(t *testing.T) {

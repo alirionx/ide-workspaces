@@ -27,10 +27,18 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/builder"
+	"github.com/alirionx/ide-workspaces/internal/naming"
 )
+
+// managed passes only objects the operator manages; the operator's cache already holds only those,
+// the predicate keeps the reconcilers correct with any cache.
+var managed = predicate.NewPredicateFuncs(func(obj client.Object) bool {
+	return obj.GetLabels()[naming.LabelManagedBy] == naming.ManagedByOperator
+})
 
 // apply applies an apply configuration with the operator's field manager, taking over fields that
 // another manager changed by hand (drift is repaired, ADR-0004).

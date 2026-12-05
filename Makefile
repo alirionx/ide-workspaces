@@ -77,8 +77,9 @@ lint-web: web-install ## Run ESLint, Prettier and vue-tsc on the SPA.
 	cd web && pnpm lint && pnpm typecheck
 
 .PHONY: lint-helm
-lint-helm: ## Run helm lint on the chart.
-	helm lint charts/ide-workspaces
+lint-helm: ## Run helm lint on the chart (kind values and a Let's Encrypt setup).
+	helm lint --strict charts/ide-workspaces -f hack/kind/values.yaml
+	helm lint --strict charts/ide-workspaces -f charts/ide-workspaces/ci/letsencrypt-values.yaml
 
 .PHONY: check-generated
 check-generated: manifests generate ## Fail if generated files are not committed (CI).

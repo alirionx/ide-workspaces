@@ -56,6 +56,6 @@ k create namespace "${SYSTEM_NAMESPACE}" --dry-run=client -o yaml | k apply -f -
 log "Done."
 cat <<INFO
     Kubeconfig:   export KUBECONFIG=${KIND_KUBECONFIG}
-    Base domain:  ${LOCAL_BASE_DOMAIN} (https://app.${LOCAL_BASE_DOMAIN} once the chart's Gateway exists, FP-3)
+    Base domain:  ${LOCAL_BASE_DOMAIN} (https://app.${LOCAL_BASE_DOMAIN} after make kind-deploy)
     Local CA:     ${CA_FILE} (import it into the browser to trust the local certificates)
 INFO

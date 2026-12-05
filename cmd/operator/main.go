@@ -19,18 +19,25 @@ package main
 
 import (
 	"crypto/tls"
+	"errors"
 	"flag"
+	"fmt"
+	"net/netip"
 	"os"
+	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. OIDC) for local runs against a kubeconfig.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -39,6 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/builder"
@@ -56,6 +64,7 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(idev1alpha1.AddToScheme(scheme))
+	utilruntime.Must(gatewayv1.Install(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -63,6 +72,19 @@ func main() {
 	var metricsAddr, probeAddr string
 	var enableLeaderElection, secureMetrics, enableHTTP2 bool
 	var storageClass, defaultCPU, defaultMemory string
+	var gateway builder.GatewayOptions
+	var proxyNamespace, blockedCIDRs string
+	flag.StringVar(&gateway.BaseDomain, "base-domain", "",
+		"Base domain of the app and workspace hosts, e.g. ide-workspace.example.org (required).")
+	flag.StringVar(&gateway.Name, "gateway-name", "ide-workspaces", "Name of the Gateway the workspace routes attach to.")
+	flag.StringVar(&gateway.Namespace, "gateway-namespace", "",
+		"Namespace of the Gateway (required; the chart's system namespace).")
+	flag.StringVar(&proxyNamespace, "envoy-namespace", "envoy-gateway-system",
+		"Namespace of the Gateway's Envoy proxy pods, the only pods that may reach workspaces "+
+			"(Envoy Gateway's namespace, or the Gateway's namespace in its GatewayNamespace mode).")
+	flag.StringVar(&blockedCIDRs, "egress-blocked-cidrs", defaultBlockedCIDRs,
+		"Comma-separated IPv4 and IPv6 ranges workspaces must not reach (private ranges, pod and service "+
+			"networks, metadata addresses); the API server's addresses are always blocked.")
 	flag.StringVar(&storageClass, "storage-class", "",
 		"StorageClass of new home volumes; empty uses the cluster's default StorageClass.")
 	flag.StringVar(&defaultCPU, "limitrange-default-cpu", "500m",
@@ -88,6 +110,15 @@ func main() {
 	limitRange, err := parseLimitRange(defaultCPU, defaultMemory)
 	if err != nil {
 		setupLog.Error(err, "Invalid LimitRange flags")
+		os.Exit(1)
+	}
+	if err := validateGateway(gateway); err != nil {
+		setupLog.Error(err, "Invalid Gateway flags")
+		os.Exit(1)
+	}
+	blocked, err := parseCIDRs(blockedCIDRs)
+	if err != nil {
+		setupLog.Error(err, "Invalid --egress-blocked-cidrs")
 		os.Exit(1)
 	}
 
@@ -122,6 +153,11 @@ func main() {
 	if err := (&controller.WorkspaceUserReconciler{
 		Client:     mgr.GetClient(),
 		LimitRange: limitRange,
+		Network: builder.NetworkPolicyInput{
+			Gateway:        gateway,
+			ProxyNamespace: proxyNamespace,
+			BlockedCIDRs:   blocked,
+		},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up the WorkspaceUser controller")
 		os.Exit(1)
@@ -130,6 +166,7 @@ func main() {
 		Client:           mgr.GetClient(),
 		Recorder:         mgr.GetEventRecorder("ide-operator"),
 		StorageClassName: storageClass,
+		Gateway:          gateway,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up the Workspace controller")
 		os.Exit(1)
@@ -152,8 +189,15 @@ func main() {
 	}
 }
 
+// defaultBlockedCIDRs are the ranges workspaces must not reach by default (FP3-F-06): private
+// ranges (RFC 1918, which usually hold pod, service and node networks), carrier-grade NAT,
+// loopback, link-local (cloud metadata at 169.254.169.254) and their IPv6 counterparts.
+const defaultBlockedCIDRs = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16," +
+	"fc00::/7,fe80::/10,::1/128"
+
 // managedOnly limits the cache of the child resource kinds to objects the operator manages, so it
-// does not hold every Deployment, Service, volume and namespace of the cluster.
+// does not hold every Deployment, Service, volume and namespace of the cluster. EndpointSlices are
+// only read for the API server (namespace default, where the chart grants the right).
 func managedOnly() map[client.Object]cache.ByObject {
 	managed := cache.ByObject{Label: labels.SelectorFromSet(labels.Set{naming.LabelManagedBy: naming.ManagedByOperator})}
 	return map[client.Object]cache.ByObject{
@@ -162,7 +206,44 @@ func managedOnly() map[client.Object]cache.ByObject {
 		&corev1.PersistentVolumeClaim{}: managed,
 		&corev1.Service{}:               managed,
 		&appsv1.Deployment{}:            managed,
+		&networkingv1.NetworkPolicy{}:   managed,
+		&gatewayv1.HTTPRoute{}:          managed,
+		&discoveryv1.EndpointSlice{}: {
+			Namespaces: map[string]cache.Config{"default": {}},
+			Label:      labels.SelectorFromSet(labels.Set{discoveryv1.LabelServiceName: "kubernetes"}),
+		},
 	}
+}
+
+// validateGateway checks the Gateway flags.
+func validateGateway(gw builder.GatewayOptions) error {
+	if gw.BaseDomain == "" {
+		return errors.New("--base-domain is required")
+	}
+	if errs := validation.IsDNS1123Subdomain(gw.BaseDomain); len(errs) > 0 {
+		return fmt.Errorf("--base-domain %q: %s", gw.BaseDomain, strings.Join(errs, "; "))
+	}
+	if gw.Name == "" || gw.Namespace == "" {
+		return errors.New("--gateway-name and --gateway-namespace are required")
+	}
+	return nil
+}
+
+// parseCIDRs parses a comma-separated list of IPv4 and IPv6 ranges.
+func parseCIDRs(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for field := range strings.SplitSeq(list, ",") {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(field)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func parseLimitRange(cpu, memory string) (builder.LimitRangeOptions, error) {

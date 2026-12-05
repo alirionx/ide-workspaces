@@ -1,7 +1,11 @@
 ide-workspaces {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
 
-Until the Gateway follows in FP-3, open the web UI with a port forward:
+Web UI:      https://app.{{ .Values.baseDomain }}
+Workspaces:  https://<username>-<workspace>.{{ .Values.baseDomain }}
 
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-webui 8080:{{ .Values.webui.service.port }}
+DNS needs a wildcard record *.{{ .Values.baseDomain }} pointing to the Gateway {{ .Release.Name }}:
 
-and browse to http://localhost:8080.
+  kubectl -n {{ .Release.Namespace }} get gateway {{ .Release.Name }}
+
+Workspaces are reachable without sign-in until FP-4 adds the access check: do not expose this
+release beyond a local cluster yet.

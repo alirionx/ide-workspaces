@@ -84,6 +84,12 @@ const (
 	ReasonPodStopped       = "Stopped"
 	ReasonProgressDeadline = "ProgressDeadlineExceeded"
 
+	// Reasons of RouteReady (FP3-F-02): accepted by the Gateway with resolved backends, not yet
+	// processed by the Gateway, or rejected (the message carries the Gateway's reason).
+	ReasonRouteAccepted    = "Accepted"
+	ReasonRoutePending     = "Pending"
+	ReasonRouteNotAccepted = "NotAccepted"
+
 	// Reasons of NamespaceReady.
 	ReasonNamespaceReady       = "NamespaceReady"
 	ReasonNamespaceTerminating = "NamespaceTerminating"

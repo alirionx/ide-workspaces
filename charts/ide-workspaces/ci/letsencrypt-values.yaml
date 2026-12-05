@@ -1,0 +1,8 @@
+# Lint values for a production-like setup with Let's Encrypt and Cloudflare (`make lint-helm`).
+baseDomain: ide-workspace.example.org
+gateway:
+  className: envoy-gateway
+tls:
+  letsEncrypt:
+    enabled: true
+    email: admin@example.org

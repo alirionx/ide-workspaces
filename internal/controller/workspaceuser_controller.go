@@ -19,18 +19,23 @@ package controller
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	ctrlbuilder "sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
@@ -42,11 +47,21 @@ import (
 // deletion also triggers a reconcile through the watch.
 const namespaceGoneRequeue = 10 * time.Second
 
-// WorkspaceUserReconciler reconciles a WorkspaceUser into its namespace ws-<username> with labels
-// and a LimitRange (FP2-F-01, ADR-0004), and guards its deletion (FP2-F-02).
+// The API server's own Service; its EndpointSlices hold the API server addresses (FP3-F-06).
+const (
+	apiServerNamespace = "default"
+	apiServerService   = "kubernetes"
+)
+
+// WorkspaceUserReconciler reconciles a WorkspaceUser into its namespace ws-<username> with labels,
+// a LimitRange and a NetworkPolicy (FP2-F-01, FP3-F-06, ADR-0004), and guards its deletion
+// (FP2-F-02).
 type WorkspaceUserReconciler struct {
 	client.Client
 	LimitRange builder.LimitRangeOptions
+	// Network holds the settings of the NetworkPolicy; the reconciler adds the API server
+	// addresses, which it looks up on every reconcile.
+	Network builder.NetworkPolicyInput
 }
 
 // +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaceusers,verbs=get;list;watch;patch
@@ -54,6 +69,9 @@ type WorkspaceUserReconciler struct {
 // +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaceusers/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=limitranges,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+//
+// Reading EndpointSlices is granted by the chart in the namespace default only (a Role), not here.
 
 // Reconcile brings a user's namespace to the desired state.
 func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -90,11 +108,41 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if err := apply(ctx, r.Client, builder.LimitRange(user, r.LimitRange)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("applying LimitRange in %s: %w", nsName, err)
 	}
+	network := r.Network
+	addrs, err := r.apiServerAddrs(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	network.APIServerAddrs = addrs
+	if err := apply(ctx, r.Client, builder.NetworkPolicy(user, network)); err != nil {
+		return ctrl.Result{}, fmt.Errorf("applying NetworkPolicy in %s: %w", nsName, err)
+	}
 
 	user.Status.Namespace = nsName
 	setCondition(&user.Status.Conditions, user.Generation, idev1alpha1.ConditionNamespaceReady,
 		metav1.ConditionTrue, idev1alpha1.ReasonNamespaceReady, "")
 	return ctrl.Result{}, r.patchStatus(ctx, orig, user)
+}
+
+// apiServerAddrs returns the addresses of the Kubernetes API server from the EndpointSlices of the
+// Service default/kubernetes, so workspaces cannot reach it even at a public address.
+func (r *WorkspaceUserReconciler) apiServerAddrs(ctx context.Context) ([]netip.Addr, error) {
+	list := &discoveryv1.EndpointSliceList{}
+	if err := r.List(ctx, list, client.InNamespace(apiServerNamespace),
+		client.MatchingLabels{discoveryv1.LabelServiceName: apiServerService}); err != nil {
+		return nil, fmt.Errorf("listing the API server's EndpointSlices: %w", err)
+	}
+	var addrs []netip.Addr
+	for _, slice := range list.Items {
+		for _, ep := range slice.Endpoints {
+			for _, a := range ep.Addresses {
+				if addr, err := netip.ParseAddr(a); err == nil {
+					addrs = append(addrs, addr)
+				}
+			}
+		}
+	}
+	return addrs, nil
 }
 
 // reconcileDelete keeps the user while workspaces or retained volumes exist; afterwards it deletes
@@ -173,14 +221,41 @@ func userFromNamespace(_ context.Context, obj client.Object) []reconcile.Request
 	return nil
 }
 
+// allUsers maps a change that concerns every user namespace, such as a new API server address, to
+// all users.
+func (r *WorkspaceUserReconciler) allUsers(ctx context.Context, _ client.Object) []reconcile.Request {
+	users := &idev1alpha1.WorkspaceUserList{}
+	if err := r.List(ctx, users); err != nil {
+		log.FromContext(ctx).Error(err, "Listing users")
+		return nil
+	}
+	out := make([]reconcile.Request, 0, len(users.Items))
+	for i := range users.Items {
+		out = append(out, reconcile.Request{Name: users.Items[i].Name})
+	}
+	return out
+}
+
 // SetupWithManager registers the reconciler. Workspaces, volumes and namespaces wake the user up,
-// so a blocked deletion continues as soon as the namespace is empty.
+// so a blocked deletion continues as soon as the namespace is empty; changed LimitRanges and
+// NetworkPolicies are repaired at once; a change of the API server's addresses updates every
+// NetworkPolicy.
 func (r *WorkspaceUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	apiServer := predicate.NewPredicateFuncs(func(obj client.Object) bool {
+		return obj.GetNamespace() == apiServerNamespace &&
+			obj.GetLabels()[discoveryv1.LabelServiceName] == apiServerService
+	})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&idev1alpha1.WorkspaceUser{}).
 		Watches(&idev1alpha1.Workspace{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject)).
 		Watches(&corev1.PersistentVolumeClaim{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject)).
 		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(userFromNamespace)).
+		Watches(&corev1.LimitRange{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject),
+			ctrlbuilder.WithPredicates(managed)).
+		Watches(&networkingv1.NetworkPolicy{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject),
+			ctrlbuilder.WithPredicates(managed)).
+		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.allUsers),
+			ctrlbuilder.WithPredicates(apiServer)).
 		Named("workspaceuser").
 		Complete(r)
 }

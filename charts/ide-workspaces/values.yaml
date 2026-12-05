@@ -1,5 +1,10 @@
-# Default values for ide-workspaces. Later feature packs add the base domain, Gateway, OIDC and
-# initial admin settings (FP-3, FP-4, FP-6).
+# Default values for ide-workspaces. Later feature packs add OIDC and the initial admin settings
+# (FP-4, FP-6).
+
+# Base domain of all hosts (required): app.<baseDomain> serves the web UI,
+# <username>-<workspace>.<baseDomain> each workspace. DNS needs a wildcard record *.<baseDomain>
+# pointing to the Gateway's load balancer (DNS only, not proxied by Cloudflare).
+baseDomain: ""
 
 # Pull secrets for all pods, e.g. for the private GHCR packages (FP0-F-09):
 #   imagePullSecrets: [{ name: ghcr-pull }]
@@ -22,6 +27,20 @@ operator:
   limitRange:
     defaultCPU: 500m
     defaultMemory: 512Mi
+  # NetworkPolicy of every user namespace (FP3-F-06): workspaces reach DNS and the internet, but
+  # not these ranges. The defaults cover private ranges (which usually hold pod, service and node
+  # networks), carrier-grade NAT, loopback and link-local (cloud metadata); add pod or service
+  # networks outside them. The API server's addresses are always blocked, also public ones.
+  egressBlockedCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 127.0.0.0/8
+    - 169.254.0.0/16
+    - fc00::/7
+    - fe80::/10
+    - ::1/128
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
@@ -45,3 +64,46 @@ webui:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+# The Gateway for the web UI and all workspaces (FP3-F-01, ADR-0001): HTTPS listeners "app" and
+# "workspaces" with the wildcard certificate, and HTTP redirecting to HTTPS. Needs Envoy Gateway.
+gateway:
+  # GatewayClass of an Envoy Gateway installation (required).
+  className: ""
+  # Namespace of the Envoy proxy pods, the only pods that may reach workspaces: Envoy Gateway's
+  # own namespace by default; the release namespace in Envoy Gateway's GatewayNamespace mode.
+  envoyNamespace: envoy-gateway-system
+  # Connection settings of the "workspaces" listener (FP3-F-04, ADR-0007).
+  workspaces:
+    # Closes a connection without open requests after this time.
+    idleTimeout: 1h
+    # Closes a stream without traffic in either direction after this time, such as a quiet
+    # terminal WebSocket; Envoy's own default of 5 minutes would drop idle terminals.
+    streamIdleTimeout: 1h
+    # Time for a complete response, such as a file download; 0s disables the limit, so only the
+    # stream idle timeout ends a stalled request. Envoy's own default of 15 seconds would cut long
+    # downloads and uploads.
+    requestTimeout: 0s
+    # Ends every request and WebSocket after this time at the latest, so the terminal and editor
+    # reconnect and pass the access check again (ADR-0007, ADR-0009).
+    maxStreamDuration: 12h
+
+# The wildcard certificate *.<baseDomain> of the Gateway (FP3-F-05), issued by cert-manager.
+tls:
+  # An existing cert-manager issuer, used unless letsEncrypt.enabled is true.
+  issuerRef:
+    kind: ClusterIssuer
+    name: ""
+  # Let's Encrypt with the Cloudflare DNS-01 solver: the chart creates an Issuer in the release
+  # namespace.
+  letsEncrypt:
+    enabled: false
+    # Contact address for the ACME account (required when enabled).
+    email: ""
+    # ACME directory; https://acme-staging-v02.api.letsencrypt.org/directory for tests.
+    server: https://acme-v02.api.letsencrypt.org/directory
+    # Secret in the release namespace with a Cloudflare API token scoped to the zone, with the
+    # permissions Zone:DNS:Edit and Zone:Zone:Read. Create it before installing the chart.
+    cloudflareApiTokenSecret:
+      name: cloudflare-api-token
+      key: api-token

@@ -26,6 +26,7 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
@@ -35,8 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	wsbuilder "github.com/alirionx/ide-workspaces/internal/builder"
@@ -49,11 +50,13 @@ const valueTrue = "true"
 // templateIndex indexes workspaces by spec.template, so template changes reach their workspaces.
 const templateIndex = "spec.template"
 
-// WorkspaceReconciler reconciles a Workspace into its home volume, Deployment and Service
-// (FP2-F-03 to FP2-F-12).
+// WorkspaceReconciler reconciles a Workspace into its home volume, Deployment, Service and
+// HTTPRoute (FP2-F-03 to FP2-F-12, FP3-F-02).
 type WorkspaceReconciler struct {
 	client.Client
 	Recorder events.EventRecorder
+	// Gateway the workspace routes attach to, and the base domain of their hosts.
+	Gateway wsbuilder.GatewayOptions
 	// StorageClassName of new home volumes; empty uses the cluster default.
 	StorageClassName string
 	// Now returns the current time; tests may replace it.
@@ -67,6 +70,7 @@ type WorkspaceReconciler struct {
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=httproutes,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
@@ -101,6 +105,9 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 		return nil
 	}
 
+	ws.Status.Host = naming.WorkspaceHost(ws.Spec.Owner, ws.Name, r.Gateway.BaseDomain)
+	ws.Status.URL = naming.WorkspaceURL(ws.Spec.Owner, ws.Name, r.Gateway.BaseDomain)
+
 	ownerActive, err := r.checkOwner(ctx, ws)
 	if err != nil {
 		return err
@@ -122,6 +129,9 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	if err := apply(ctx, r.Client, wsbuilder.Service(ws)); err != nil {
 		return fmt.Errorf("applying Service: %w", err)
 	}
+	if err := r.reconcileRoute(ctx, ws); err != nil {
+		return err
+	}
 
 	deploy := &appsv1.Deployment{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.DeploymentName(ws.Name)}, deploy); err != nil {
@@ -129,6 +139,46 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	}
 	r.deriveStatus(ws, wsbuilder.Replicas(ws, ownerActive), deploy)
 	return nil
+}
+
+// reconcileRoute applies the HTTPRoute and sets RouteReady from the route's status (FP3-F-02).
+func (r *WorkspaceReconciler) reconcileRoute(ctx context.Context, ws *idev1alpha1.Workspace) error {
+	if err := apply(ctx, r.Client, wsbuilder.HTTPRoute(ws, r.Gateway)); err != nil {
+		return fmt.Errorf("applying HTTPRoute: %w", err)
+	}
+	route := &gatewayv1.HTTPRoute{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.HTTPRouteName(ws.Name)}, route); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	ready, reason, message := routeReady(route, r.Gateway)
+	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionRouteReady, boolStatus(ready), reason, message)
+	return nil
+}
+
+// routeReady evaluates the status the Gateway wrote for a route: ready when the current generation
+// is accepted and its backend resolved.
+func routeReady(route *gatewayv1.HTTPRoute, gw wsbuilder.GatewayOptions) (ready bool, reason, message string) {
+	for _, parent := range route.Status.Parents {
+		ref := parent.ParentRef
+		if string(ref.Name) != gw.Name || ref.Namespace == nil || string(*ref.Namespace) != gw.Namespace {
+			continue
+		}
+		accepted := meta.FindStatusCondition(parent.Conditions, string(gatewayv1.RouteConditionAccepted))
+		resolved := meta.FindStatusCondition(parent.Conditions, string(gatewayv1.RouteConditionResolvedRefs))
+		switch {
+		case accepted == nil || accepted.ObservedGeneration < route.Generation:
+			// The Gateway has not processed the current generation yet.
+		case accepted.Status != metav1.ConditionTrue:
+			return false, idev1alpha1.ReasonRouteNotAccepted,
+				fmt.Sprintf("the Gateway does not accept the route (%s): %s", accepted.Reason, accepted.Message)
+		case resolved != nil && resolved.Status != metav1.ConditionTrue:
+			return false, idev1alpha1.ReasonRouteNotAccepted,
+				fmt.Sprintf("the route's backend is not resolved (%s): %s", resolved.Reason, resolved.Message)
+		default:
+			return true, idev1alpha1.ReasonRouteAccepted, ""
+		}
+	}
+	return false, idev1alpha1.ReasonRoutePending, "the Gateway has not processed the route yet"
 }
 
 // checkOwner sets OwnerActive and reports whether the workspace may run (ADR-0007, FP2-F-03).
@@ -289,8 +339,8 @@ func (r *WorkspaceReconciler) adoptVolume(ctx context.Context, pvc *corev1.Persi
 
 // reconcileDelete handles the cleanup finalizer (FP2-F-11, ADR-0005): the home volume is deleted
 // only with delete-data, otherwise kept and labelled as retained. A volume that is already
-// retained (a conflict this workspace never adopted) is never touched. Deployment and Service go
-// with their owner reference.
+// retained (a conflict this workspace never adopted) is never touched. Deployment, Service and
+// route go with their owner reference.
 func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, ws *idev1alpha1.Workspace) error {
 	if !controllerutil.ContainsFinalizer(ws, idev1alpha1.FinalizerCleanup) {
 		return nil
@@ -389,20 +439,18 @@ func (r *WorkspaceReconciler) patchStatus(ctx context.Context, orig, ws *idev1al
 	return r.Status().Patch(ctx, ws, client.MergeFrom(orig))
 }
 
-// SetupWithManager registers the reconciler with its watches: owned Deployments and Services, home
+// SetupWithManager registers the reconciler with its watches: owned Deployments, Services and routes, home
 // volumes (no owner reference, ADR-0005), templates (by index) and owners (by namespace).
 func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &idev1alpha1.Workspace{}, templateIndex,
 		func(obj client.Object) []string { return []string{obj.(*idev1alpha1.Workspace).Spec.Template} }); err != nil {
 		return err
 	}
-	managed := predicate.NewPredicateFuncs(func(obj client.Object) bool {
-		return obj.GetLabels()[naming.LabelManagedBy] == naming.ManagedByOperator
-	})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&idev1alpha1.Workspace{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
+		Owns(&gatewayv1.HTTPRoute{}).
 		Watches(&corev1.PersistentVolumeClaim{}, handler.EnqueueRequestsFromMapFunc(workspaceFromVolume),
 			builder.WithPredicates(managed)).
 		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfTemplate)).

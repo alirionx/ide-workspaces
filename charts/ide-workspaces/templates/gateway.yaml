@@ -1,0 +1,240 @@
+{{- /*
+The Gateway for the web UI and all workspaces (FP3-F-01, ADR-0001). Resource kinds and fields are
+verified against Envoy Gateway v1.10.0 and Gateway API v1.6.1 (versions.yaml). The listener names
+and the user-namespace labels match internal/naming; a Go test keeps them in sync.
+*/}}
+{{- $base := required "baseDomain is required" .Values.baseDomain }}
+{{- $ctx := dict "root" . "component" "gateway" }}
+{{- $tlsSecret := printf "%s-tls" .Release.Name }}
+# Gateway-level settings of the Envoy proxies, merged into those of the GatewayClass (which may set
+# the proxy Service, for example). The access log writes the path without the query string, so
+# callback tokens and OIDC codes never reach a log (FP3-F-09, ADR-0007).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  mergeType: StrategicMerge
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+            json:
+              start_time: "%START_TIME%"
+              method: "%REQ(:METHOD)%"
+              path: "%PATH(NQ)%"
+              protocol: "%PROTOCOL%"
+              response_code: "%RESPONSE_CODE%"
+              response_flags: "%RESPONSE_FLAGS%"
+              response_code_details: "%RESPONSE_CODE_DETAILS%"
+              connection_termination_details: "%CONNECTION_TERMINATION_DETAILS%"
+              upstream_transport_failure_reason: "%UPSTREAM_TRANSPORT_FAILURE_REASON%"
+              bytes_received: "%BYTES_RECEIVED%"
+              bytes_sent: "%BYTES_SENT%"
+              duration: "%DURATION%"
+              x_forwarded_for: "%REQ(X-FORWARDED-FOR)%"
+              user_agent: "%REQ(USER-AGENT)%"
+              request_id: "%REQ(X-REQUEST-ID)%"
+              authority: "%REQ(:AUTHORITY)%"
+              upstream_host: "%UPSTREAM_HOST%"
+              upstream_cluster: "%UPSTREAM_CLUSTER%"
+              downstream_remote_address: "%DOWNSTREAM_REMOTE_ADDRESS%"
+              requested_server_name: "%REQUESTED_SERVER_NAME%"
+              route_name: "%ROUTE_NAME%"
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  gatewayClassName: {{ required "gateway.className is required" .Values.gateway.className }}
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: {{ .Release.Name }}
+  listeners:
+    # Plain HTTP only redirects to HTTPS (route below).
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: app
+      protocol: HTTPS
+      port: 443
+      hostname: {{ printf "app.%s" $base | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ $tlsSecret }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+    # One route per workspace, only from user namespaces (FP3-F-03). Until FP-4 adds extAuth on
+    # this listener, workspaces are reachable without sign-in: never expose it beyond a local
+    # cluster before FP-4 (FP3-F-07).
+    - name: workspaces
+      protocol: HTTPS
+      port: 443
+      hostname: {{ printf "*.%s" $base | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ $tlsSecret }}
+      allowedRoutes:
+        kinds:
+          - kind: HTTPRoute
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              app.kubernetes.io/managed-by: ide-operator
+            matchExpressions:
+              - key: ide.appscape.xyz/user
+                operator: Exists
+---
+# WebSocket-friendly timeouts and the maximum duration of the workspaces listener (FP3-F-04,
+# ADR-0007, ADR-0009). The maximum is a stream duration: an upgraded WebSocket is one long stream,
+# and over HTTP/1.1 a maximum connection duration only drains the connection once its stream ends,
+# which a WebSocket never does.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}-workspaces
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+      sectionName: workspaces
+  timeout:
+    http:
+      idleTimeout: {{ .Values.gateway.workspaces.idleTimeout }}
+      streamIdleTimeout: {{ .Values.gateway.workspaces.streamIdleTimeout }}
+  connection:
+    connectionLimit:
+      maxStreamDuration: {{ .Values.gateway.workspaces.maxStreamDuration }}
+---
+# Request timeout of every workspace route (FP3-F-04): Envoy's default of 15 seconds for a complete
+# response would cut long downloads and uploads in code-server.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}-workspaces
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+      sectionName: workspaces
+  timeout:
+    http:
+      requestTimeout: {{ .Values.gateway.workspaces.requestTimeout }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-https-redirect
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Release.Name }}
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-app
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Release.Name }}
+      sectionName: app
+  hostnames:
+    - {{ printf "app.%s" $base | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ include "ide-workspaces.name" (dict "root" . "component" "webui") }}
+          port: {{ .Values.webui.service.port }}
+---
+# The wildcard certificate of the Gateway; it stays in the release namespace (ADR-0001).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Release.Name }}-tls
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  secretName: {{ $tlsSecret }}
+  dnsNames:
+    - {{ printf "*.%s" $base | quote }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    {{- if .Values.tls.letsEncrypt.enabled }}
+    kind: Issuer
+    name: {{ .Release.Name }}-letsencrypt
+    {{- else }}
+    kind: {{ .Values.tls.issuerRef.kind }}
+    name: {{ required "tls.issuerRef.name is required unless tls.letsEncrypt.enabled is true" .Values.tls.issuerRef.name }}
+    {{- end }}
+{{- with .Values.tls.letsEncrypt }}
+{{- if .enabled }}
+---
+# Let's Encrypt with the Cloudflare DNS-01 solver (FP3-F-05).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $.Release.Name }}-letsencrypt
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  acme:
+    server: {{ .server }}
+    email: {{ required "tls.letsEncrypt.email is required" .email }}
+    privateKeySecretRef:
+      name: {{ $.Release.Name }}-letsencrypt-account
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: {{ .cloudflareApiTokenSecret.name }}
+              key: {{ .cloudflareApiTokenSecret.key }}
+{{- end }}
+{{- end }}
