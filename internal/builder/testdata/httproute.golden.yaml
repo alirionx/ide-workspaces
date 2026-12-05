@@ -1,0 +1,29 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ide-operator
+    ide.appscape.xyz/user: alice
+    ide.appscape.xyz/workspace: backend
+  name: ws-backend
+  namespace: ws-alice
+  ownerReferences:
+  - apiVersion: ide.appscape.xyz/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Workspace
+    name: backend
+    uid: 22222222-2222-2222-2222-222222222222
+spec:
+  hostnames:
+  - alice-backend.ide.example.org
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: ide-workspaces
+    namespace: ide-workspaces-system
+    sectionName: workspaces
+  rules:
+  - backendRefs:
+    - name: ws-backend
+      port: 8080

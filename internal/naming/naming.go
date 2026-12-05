@@ -67,6 +67,17 @@ const (
 const (
 	// LimitRangeName is the LimitRange of every user namespace.
 	LimitRangeName = "workspace-defaults"
+	// NetworkPolicyName is the NetworkPolicy that isolates every user namespace (FP3-F-06).
+	NetworkPolicyName = "workspace-isolation"
+)
+
+// Listener names of the Gateway (requirements section 4 "Networking, DNS and TLS"). The Helm
+// chart defines the listeners with these names; a test keeps both in sync.
+const (
+	// AppListener serves app.<base domain>, the web UI.
+	AppListener = "app"
+	// WorkspacesListener serves *.<base domain>; every workspace route attaches to it.
+	WorkspacesListener = "workspaces"
 )
 
 var (

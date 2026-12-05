@@ -19,6 +19,7 @@ package builder
 import (
 	"bytes"
 	"flag"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -142,4 +143,40 @@ func TestReplicas_FP2_F_03(t *testing.T) {
 			t.Errorf("Deployment replicas = %d, want %d", *d.Spec.Replicas, tt.want)
 		}
 	}
+}
+
+func gatewayOptions() GatewayOptions {
+	return GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-workspaces-system"}
+}
+
+func TestHTTPRoute_FP3_F_02(t *testing.T) {
+	golden(t, "httproute", HTTPRoute(workspace(), gatewayOptions()))
+}
+
+func TestNetworkPolicy_FP3_F_06(t *testing.T) {
+	in := NetworkPolicyInput{
+		Gateway:        gatewayOptions(),
+		ProxyNamespace: "envoy-gateway-system",
+		BlockedCIDRs: []netip.Prefix{
+			netip.MustParsePrefix("10.0.0.0/8"),
+			netip.MustParsePrefix("169.254.0.0/16"),
+			netip.MustParsePrefix("fc00::/7"),
+			netip.MustParsePrefix("10.0.0.0/8"), // duplicate, dropped
+			netip.MustParsePrefix("0.0.0.0/0"),  // would block everything, dropped
+		},
+		APIServerAddrs: []netip.Addr{
+			netip.MustParseAddr("203.0.113.20"),
+			netip.MustParseAddr("10.1.2.3"), // inside a blocked range, dropped
+			netip.MustParseAddr("2001:db8::1"),
+			netip.MustParseAddr("203.0.113.10"),
+			netip.MustParseAddr("203.0.113.10"), // duplicate, dropped
+		},
+	}
+	golden(t, "networkpolicy", NetworkPolicy(user(), in))
+}
+
+func TestNetworkPolicyWithoutBlockedRanges_FP3_F_06(t *testing.T) {
+	golden(t, "networkpolicy-open", NetworkPolicy(user(), NetworkPolicyInput{
+		Gateway: gatewayOptions(), ProxyNamespace: "ide-workspaces-system",
+	}))
 }
