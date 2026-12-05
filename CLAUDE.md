@@ -34,7 +34,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | --- | --- | --- |
 | FP-0 | Project scaffold | done |
 | FP-1 | Custom resources and validation | done |
-| FP-2 | Operator core and base image | done except the terminal check in the browser |
+| FP-2 | Operator core and base image | done |
 | FP-3 | Gateway, TLS and network isolation | open |
 | FP-4 | Users and authentication | open |
 | FP-5 | Workspace UI and API | open |

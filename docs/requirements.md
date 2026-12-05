@@ -405,7 +405,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Acceptance criteria**
 
-- [ ] A sample `Workspace` reaches `Running`; `kubectl port-forward` opens code-server with a working terminal.
+- [x] A sample `Workspace` reaches `Running`; `kubectl port-forward` opens code-server with a working terminal.
 - [x] Stop and start keep files in `/home/coder`; restart replaces the pod.
 - [x] Deleting without `delete-data` keeps the PVC labelled as retained; a new workspace of the same name fails with `VolumeConflict` until it carries `adopt-volume`, then reuses the data.
 - [x] Deleting with `delete-data` removes the PVC.
