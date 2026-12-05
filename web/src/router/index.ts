@@ -1,7 +1,64 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type Router } from 'vue-router';
+import { useAuthStore } from '../stores/auth';
 import HomeView from '../views/HomeView.vue';
+import { guard, safeNext, serverRoute } from './guard';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    // Reachable without a session.
+    public?: boolean;
+    // Only for admins.
+    admin?: boolean;
+  }
+}
 
 export const router = createRouter({
   history: createWebHistory(),
-  routes: [{ path: '/', name: 'home', component: HomeView }],
+  routes: [
+    { path: '/', name: 'home', component: HomeView },
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('../views/LoginView.vue'),
+      meta: { public: true },
+    },
+    {
+      path: '/onboarding',
+      name: 'onboarding',
+      component: () => import('../views/OnboardingView.vue'),
+      meta: { public: true },
+    },
+    {
+      path: '/account/password',
+      name: 'change-password',
+      component: () => import('../views/ChangePasswordView.vue'),
+    },
+    {
+      path: '/admin/users',
+      name: 'users',
+      component: () => import('../views/UsersView.vue'),
+      meta: { admin: true },
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('../views/NotFoundView.vue'),
+    },
+  ],
 });
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore();
+  return guard(to, await auth.load());
+});
+
+// goNext continues to the target of a sign-in: SPA routes through the router, server routes such
+// as /auth/workspace as a full page load.
+export async function goNext(r: Router, next: unknown): Promise<void> {
+  const target = safeNext(next);
+  if (serverRoute(target)) {
+    globalThis.location.assign(target);
+    return;
+  }
+  await r.replace(target);
+}

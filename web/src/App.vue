@@ -1,41 +1,122 @@
 <script setup lang="ts">
-import { mdiMonitorDashboard, mdiThemeLightDark } from '@mdi/js';
+import {
+  mdiAccountCircle,
+  mdiAccountGroup,
+  mdiKeyVariant,
+  mdiLogout,
+  mdiLogoutVariant,
+  mdiMonitorDashboard,
+  mdiThemeLightDark,
+} from '@mdi/js';
+import { computed, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useTheme } from 'vuetify';
+import ErrorAlert from './components/ErrorAlert.vue';
+import { useAuthStore } from './stores/auth';
 import { useThemeStore } from './stores/theme';
 
 const vuetifyTheme = useTheme();
 const themeStore = useThemeStore();
+const auth = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+
+// Sign-in, onboarding and the forced password change show no navigation.
+const bare = computed(() => !auth.me || route.meta.public === true || auth.me.mustChangePassword);
+
+const signOutError = ref<unknown>(null);
+const confirmEverywhere = ref(false);
 
 function toggleTheme(): void {
   vuetifyTheme.change(themeStore.toggle());
+}
+
+async function signOut(everywhere: boolean): Promise<void> {
+  signOutError.value = null;
+  try {
+    if (everywhere) await auth.logoutEverywhere();
+    else await auth.logout();
+    confirmEverywhere.value = false;
+    await router.push({ name: 'login' });
+  } catch (e) {
+    signOutError.value = e;
+  }
 }
 </script>
 
 <template>
   <v-app>
-    <v-navigation-drawer permanent width="220">
+    <v-navigation-drawer v-if="!bare" permanent width="220">
       <v-list-item class="py-4" title="ide-workspaces" subtitle="Workspaces on Kubernetes" />
       <v-divider />
       <v-list nav density="comfortable">
         <v-list-item :to="{ name: 'home' }" :prepend-icon="mdiMonitorDashboard" title="Home" />
+        <v-list-item
+          v-if="auth.isAdmin"
+          :to="{ name: 'users' }"
+          :prepend-icon="mdiAccountGroup"
+          title="Users"
+        />
       </v-list>
     </v-navigation-drawer>
 
     <v-app-bar flat border="b">
-      <v-app-bar-title>Workspaces</v-app-bar-title>
+      <v-app-bar-title>{{ bare ? 'ide-workspaces' : 'Workspaces' }}</v-app-bar-title>
       <template #append>
         <v-btn
           :icon="mdiThemeLightDark"
           aria-label="Toggle light and dark theme"
           @click="toggleTheme"
         />
+        <v-menu v-if="auth.me && !bare">
+          <template #activator="{ props }">
+            <v-btn v-bind="props" :prepend-icon="mdiAccountCircle" data-testid="user-menu">
+              {{ auth.me.username }}
+            </v-btn>
+          </template>
+          <v-list density="compact" min-width="240">
+            <v-list-item
+              :title="auth.me.displayName || auth.me.username"
+              :subtitle="auth.me.email || (auth.isAdmin ? 'Admin' : 'User')"
+            />
+            <v-divider />
+            <v-list-item
+              v-if="auth.me.authType === 'local'"
+              :prepend-icon="mdiKeyVariant"
+              title="Change password"
+              :to="{ name: 'change-password' }"
+            />
+            <v-list-item :prepend-icon="mdiLogout" title="Sign out" @click="signOut(false)" />
+            <v-list-item
+              :prepend-icon="mdiLogoutVariant"
+              title="Sign out everywhere"
+              subtitle="All browsers and open workspaces"
+              @click="confirmEverywhere = true"
+            />
+          </v-list>
+        </v-menu>
       </template>
     </v-app-bar>
 
     <v-main>
       <v-container fluid class="pa-6">
+        <ErrorAlert :error="signOutError" class="mb-4" />
         <router-view />
       </v-container>
     </v-main>
+
+    <v-dialog v-model="confirmEverywhere" max-width="440">
+      <v-card title="Sign out everywhere?">
+        <v-card-text>
+          This ends your sessions in every browser and closes access to open workspaces; you sign in
+          again afterwards.
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="confirmEverywhere = false">Cancel</v-btn>
+          <v-btn color="primary" @click="signOut(true)">Sign out everywhere</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-app>
 </template>

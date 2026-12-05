@@ -1,0 +1,43 @@
+// User administration for admins (FP4-F-12).
+import type { AuthType, Role } from './auth';
+import { getJSON, request } from './client';
+
+export interface User {
+  username: string;
+  displayName?: string;
+  email?: string;
+  role: Role;
+  authType: AuthType;
+  disabled: boolean;
+  mustChangePassword: boolean;
+  namespace?: string;
+  namespaceReady: boolean;
+  lastLogin?: string;
+  createdAt: string;
+}
+
+export interface CreateUserRequest {
+  username: string;
+  displayName: string;
+  email: string;
+  role: Role;
+  password: string;
+}
+
+export interface UpdateUserRequest {
+  displayName?: string;
+  email?: string;
+  role?: Role;
+  disabled?: boolean;
+}
+
+const path = (username: string) => `/api/users/${encodeURIComponent(username)}`;
+
+export const usersApi = {
+  list: () => getJSON<User[]>('/api/users'),
+  create: (req: CreateUserRequest) => request<User>('POST', '/api/users', req),
+  update: (username: string, req: UpdateUserRequest) => request<User>('PATCH', path(username), req),
+  resetPassword: (username: string, password: string) =>
+    request<User>('POST', `${path(username)}/password`, { password }),
+  remove: (username: string) => request<void>('DELETE', path(username)),
+};

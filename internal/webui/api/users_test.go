@@ -149,9 +149,6 @@ func (e *env) user(name string) *idev1alpha1.WorkspaceUser {
 	return u
 }
 
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 func TestUsersAccess_FP4_F_12(t *testing.T) {
 	e := newEnv(t)
 	for _, tt := range []struct {
@@ -242,17 +239,17 @@ func TestUpdateUser_FP4_F_12(t *testing.T) {
 		wantRevoke bool
 	}{
 		{name: "disable", target: "alice", body: UpdateUserRequest{Disabled: new(true)}, wantCode: http.StatusOK, wantRevoke: true},
-		{name: "grant admin", target: "alice", body: UpdateUserRequest{Role: ptr(idev1alpha1.RoleAdmin)}, wantCode: http.StatusOK},
-		{name: "revoke admin of another admin", target: "boss", body: UpdateUserRequest{Role: ptr(idev1alpha1.RoleUser)},
+		{name: "grant admin", target: "alice", body: UpdateUserRequest{Role: new(idev1alpha1.RoleAdmin)}, wantCode: http.StatusOK},
+		{name: "revoke admin of another admin", target: "boss", body: UpdateUserRequest{Role: new(idev1alpha1.RoleUser)},
 			wantCode: http.StatusOK},
 		{name: "profile", target: "dave", body: UpdateUserRequest{DisplayName: new("Dave"), Email: new("dave@example.test")},
 			wantCode: http.StatusOK},
-		{name: "own role", target: "root", body: UpdateUserRequest{Role: ptr(idev1alpha1.RoleUser)}, wantCode: http.StatusBadRequest},
+		{name: "own role", target: "root", body: UpdateUserRequest{Role: new(idev1alpha1.RoleUser)}, wantCode: http.StatusBadRequest},
 		{name: "disable oneself", target: "root", body: UpdateUserRequest{Disabled: new(true)}, wantCode: http.StatusBadRequest},
 		{name: "own profile", target: "root", body: UpdateUserRequest{DisplayName: new("Root")}, wantCode: http.StatusOK},
 		{name: "long display name", target: "alice", body: UpdateUserRequest{DisplayName: new(strings.Repeat("x", 101))},
 			wantCode: http.StatusBadRequest},
-		{name: "unknown role", target: "alice", body: UpdateUserRequest{Role: ptr(idev1alpha1.UserRole("root"))},
+		{name: "unknown role", target: "alice", body: UpdateUserRequest{Role: new(idev1alpha1.UserRole("root"))},
 			wantCode: http.StatusBadRequest},
 		{name: "unknown user", target: "ghost", body: UpdateUserRequest{Disabled: new(true)}, wantCode: http.StatusNotFound},
 	}

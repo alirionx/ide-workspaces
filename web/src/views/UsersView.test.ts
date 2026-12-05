@@ -1,0 +1,53 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createVuetify } from 'vuetify';
+import type { User } from '../api/users';
+import UsersView from './UsersView.vue';
+
+const base = { authType: 'local', namespaceReady: true, mustChangePassword: false, createdAt: '' };
+const users: User[] = [
+  { ...base, username: 'alice', role: 'user', disabled: true } as User,
+  { ...base, username: 'root', role: 'admin', disabled: false, mustChangePassword: true } as User,
+];
+
+describe('UsersView (FP4-F-12)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the users with their status', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(users))),
+    );
+    const wrapper = mount(UsersView, { global: { plugins: [createPinia(), createVuetify()] } });
+    await flushPromises();
+    const table = wrapper.get('[data-testid="users-table"]').text();
+    expect(table).toContain('alice');
+    expect(table).toContain('Disabled');
+    expect(table).toContain('Admin');
+    expect(table).toContain('Password change due');
+  });
+
+  it('shows a translated error with the original as details', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: 'listing the users failed; try again',
+              details: 'dial tcp: refused',
+            }),
+            { status: 500 },
+          ),
+      ),
+    );
+    const wrapper = mount(UsersView, { global: { plugins: [createPinia(), createVuetify()] } });
+    await flushPromises();
+    const error = wrapper.get('[data-testid="error"]');
+    expect(error.text()).toContain('listing the users failed');
+    expect(error.text()).not.toContain('dial tcp');
+    await error.get('button').trigger('click');
+    expect(error.text()).toContain('dial tcp: refused');
+  });
+});
