@@ -13,3 +13,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0007](0007-workspace-access-hardening.md) | Workspace access hardening: revocation, redirects, logs, audit | accepted |
 | [0008](0008-workspace-pod-startup.md) | Workspace pod startup: entrypoint seeds, the operator passes arguments | accepted |
 | [0009](0009-gateway-timeouts-logs-and-network-isolation.md) | Gateway timeouts, access log and network isolation | accepted |
+| [0010](0010-extauth-callback-through-authz.md) | The workspace callback runs through extAuth | accepted |
