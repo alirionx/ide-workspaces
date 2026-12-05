@@ -25,6 +25,12 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/alirionx/ide-workspaces/internal/webui/api"
+	"github.com/alirionx/ide-workspaces/internal/webui/auth"
+	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 )
 
 func testStatic() fstest.MapFS {
@@ -122,5 +128,41 @@ func TestSPANotBuilt(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "make web") {
 		t.Errorf("got %d %q, want 404 with a hint to run make web", rec.Code, rec.Body.String())
+	}
+}
+
+// TestUnauthenticatedAPI checks that every API path except health and sign-in needs a session
+// (FP-4 acceptance criterion), also unknown ones.
+func TestUnauthenticatedAPI(t *testing.T) {
+	scheme, err := k8s.Scheme()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &k8s.Store{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), SystemNamespace: "ide-system"}
+	codec, err := auth.NewCodec([]byte(strings.Repeat("k", auth.MasterKeyLength)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	svc, err := auth.NewService(auth.Config{BaseDomain: "ide.example.test"}, store, codec, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(testStatic(), log, WithAuth(svc), WithRoutes(api.NewUsers(store, svc, log)))
+
+	for path, want := range map[string]int{
+		"/api/health":      http.StatusOK,
+		"/api/auth/config": http.StatusOK,
+		"/api/me":          http.StatusUnauthorized,
+		"/api/users":       http.StatusUnauthorized,
+		"/api/users/alice": http.StatusUnauthorized,
+		"/api/nope":        http.StatusUnauthorized,
+		"/api/workspaces":  http.StatusUnauthorized,
+	} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		}
 	}
 }

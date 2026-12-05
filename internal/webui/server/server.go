@@ -37,6 +37,12 @@ type Server struct {
 	static fs.FS
 	log    *slog.Logger
 	auth   *auth.Service
+	apis   []Routes
+}
+
+// Routes is a part of the REST API that registers its own routes.
+type Routes interface {
+	Register(mux *http.ServeMux)
 }
 
 // Option configures a Server.
@@ -46,6 +52,11 @@ type Option func(*Server)
 // health endpoints and the SPA.
 func WithAuth(a *auth.Service) Option {
 	return func(s *Server) { s.auth = a }
+}
+
+// WithRoutes adds parts of the REST API, such as the user administration.
+func WithRoutes(r ...Routes) Option {
+	return func(s *Server) { s.apis = append(s.apis, r...) }
 }
 
 // New returns the web UI handler. static holds the built SPA (index.html and assets); it may be
@@ -73,10 +84,18 @@ func (s *Server) routes() {
 	if s.auth != nil {
 		s.auth.Register(s.mux)
 	}
-	// Unknown API paths answer with JSON, never with the SPA's index.html.
-	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+	for _, r := range s.apis {
+		r.Register(s.mux)
+	}
+	// Unknown API paths answer with JSON, never with the SPA's index.html; without a session
+	// with 401 like every other API path.
+	var notFound http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "not found")
 	})
+	if s.auth != nil {
+		notFound = s.auth.RequireSession(notFound)
+	}
+	s.mux.Handle("/api/", notFound)
 
 	// Registered without a method: "GET /" would conflict with the method-less "/api/" pattern.
 	s.mux.HandleFunc("/", s.handleSPA)

@@ -207,6 +207,12 @@ func (s *Service) startSession(w http.ResponseWriter, user *idev1alpha1.Workspac
 	return sess, nil
 }
 
+// RevokeSessions ends every session and workspace cookie of the user and applies mutate to the
+// status in the same patch; for the user administration (FP4-F-11, FP4-F-12).
+func (s *Service) RevokeSessions(ctx context.Context, user *idev1alpha1.WorkspaceUser, mutate func(*idev1alpha1.WorkspaceUserStatus)) error {
+	return s.revokeSessions(ctx, user, mutate)
+}
+
 // revokeSessions sets sessionsValidAfter to the next full second, which ends every session and
 // workspace cookie issued so far (FP4-F-11). Status timestamps have a resolution of one second;
 // rounding up makes sure nothing issued within the current second survives, and issuedAt dates

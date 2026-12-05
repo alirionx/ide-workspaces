@@ -21,7 +21,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // maxBodyBytes bounds every JSON request body.
@@ -32,6 +36,9 @@ const maxBodyBytes = 64 << 10
 type ErrorResponse struct {
 	Error string `json:"error"`
 	Code  string `json:"code,omitempty"`
+	// Details holds the original Kubernetes error behind a translated message; the SPA shows it
+	// on demand.
+	Details string `json:"details,omitempty"`
 }
 
 // Stable error codes.
@@ -71,4 +78,47 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 		return fmt.Errorf("invalid request body: %w", err)
 	}
 	return nil
+}
+
+// WriteKubeError translates an error of the Kubernetes API into a message for people, keeping the
+// original as details (NF-10). what describes the failed action, e.g. "creating the user alice".
+// Unexpected errors are logged and answered with 500.
+func WriteKubeError(w http.ResponseWriter, log *slog.Logger, what string, err error) {
+	resp := ErrorResponse{Details: err.Error()}
+	status := http.StatusInternalServerError
+	switch {
+	case apierrors.IsNotFound(err):
+		status, resp.Code, resp.Error = http.StatusNotFound, CodeNotFound, what+" failed: it does not exist (anymore)"
+	case apierrors.IsAlreadyExists(err):
+		status, resp.Code, resp.Error = http.StatusConflict, CodeConflict, what+" failed: the name is taken"
+	case apierrors.IsConflict(err):
+		status, resp.Code, resp.Error = http.StatusConflict, CodeConflict,
+			what+" failed: someone else changed it meanwhile; reload and try again"
+	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
+		status, resp.Code, resp.Error = http.StatusBadRequest, CodeInvalid, what+" failed: "+invalidCauses(err)
+	case apierrors.IsForbidden(err):
+		log.Error("The web UI lacks a permission", "action", what, "error", err)
+		resp.Code, resp.Error = CodeInternal, what+" failed: the web UI lacks a permission; check its RBAC"
+	default:
+		log.Error("Kubernetes API error", "action", what, "error", err)
+		resp.Code, resp.Error = CodeInternal, what+" failed; try again"
+	}
+	WriteJSON(w, status, resp)
+}
+
+// invalidCauses lists the validation messages of an Invalid error, e.g. from the CRD's CEL rules.
+func invalidCauses(err error) string {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) || status.Status().Details == nil || len(status.Status().Details.Causes) == 0 {
+		return "the values are not valid"
+	}
+	msgs := make([]string, 0, len(status.Status().Details.Causes))
+	for _, c := range status.Status().Details.Causes {
+		if c.Field != "" {
+			msgs = append(msgs, c.Field+": "+c.Message)
+		} else {
+			msgs = append(msgs, c.Message)
+		}
+	}
+	return strings.Join(msgs, "; ")
 }

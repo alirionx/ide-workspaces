@@ -41,6 +41,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/alirionx/ide-workspaces/internal/version"
+	"github.com/alirionx/ide-workspaces/internal/webui/api"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 	"github.com/alirionx/ide-workspaces/internal/webui/server"
@@ -156,8 +157,9 @@ func run(o options, log *slog.Logger) error {
 	}
 
 	appSrv := &http.Server{
-		Addr:              o.listenAddr,
-		Handler:           server.New(web.Dist(), log, server.WithAuth(svc)),
+		Addr: o.listenAddr,
+		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
+			server.WithRoutes(api.NewUsers(store, svc, log))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	authzMux := http.NewServeMux()
