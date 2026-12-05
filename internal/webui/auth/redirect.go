@@ -27,6 +27,9 @@ import (
 // ErrBadRedirect is returned for every redirect target that is not allowed (FP4-F-16, ADR-0007).
 var ErrBadRedirect = errors.New("redirect target not allowed")
 
+// schemeHTTPS is the only scheme of app and workspace URLs.
+const schemeHTTPS = "https"
+
 // maxRedirectLength bounds redirect targets; longer ones are refused.
 const maxRedirectLength = 2048
 
@@ -49,7 +52,7 @@ func ParseWorkspaceTarget(rd, baseDomain string) (WorkspaceTarget, error) {
 		return WorkspaceTarget{}, ErrBadRedirect
 	}
 	u, err := url.Parse(rd)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Opaque != "" {
+	if err != nil || u.Scheme != schemeHTTPS || u.User != nil || u.Port() != "" || u.Opaque != "" {
 		return WorkspaceTarget{}, ErrBadRedirect
 	}
 	username, workspace, ok := naming.ParseWorkspaceHost(u.Host, baseDomain)

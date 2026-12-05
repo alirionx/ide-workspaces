@@ -19,68 +19,208 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	// Import all Kubernetes client auth plugins (e.g. OIDC) for local runs against a kubeconfig.
+	_ "k8s.io/client-go/plugin/pkg/client/auth"
+
+	"github.com/go-logr/logr"
+	"k8s.io/apimachinery/pkg/util/validation"
+	ctrl "sigs.k8s.io/controller-runtime"
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
+
 	"github.com/alirionx/ide-workspaces/internal/version"
+	"github.com/alirionx/ide-workspaces/internal/webui/auth"
+	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 	"github.com/alirionx/ide-workspaces/internal/webui/server"
 	"github.com/alirionx/ide-workspaces/web"
 )
 
+// envOIDCClientSecret carries the OIDC client secret, from a Kubernetes Secret (never a flag,
+// which would show up in the process list).
+const envOIDCClientSecret = "OIDC_CLIENT_SECRET" //nolint:gosec // the name of the variable, not a secret
+
+type options struct {
+	listenAddr, authzAddr string
+	shutdownTimeout       time.Duration
+	baseDomain            string
+	systemNamespace       string
+	keysSecret            string
+	admin                 auth.InitialAdmin
+	extraOrigins          string
+
+	oidcIssuer, oidcClientID, oidcDisplayName, oidcGroupsClaim string
+	oidcAllowedDomains, oidcAllowedGroups, oidcCAFile          string
+}
+
 func main() {
-	var listenAddr string
-	var shutdownTimeout time.Duration
-	flag.StringVar(&listenAddr, "listen-address", ":8080", "The address the web UI listens on.")
-	flag.DurationVar(&shutdownTimeout, "shutdown-timeout", 15*time.Second,
+	var o options
+	flag.StringVar(&o.listenAddr, "listen-address", ":8080", "The address of the app (UI, API, sign-in).")
+	flag.StringVar(&o.authzAddr, "authz-listen-address", ":8081",
+		"The address of the extAuth endpoint /authz; only the Gateway may reach it (ADR-0010).")
+	flag.DurationVar(&o.shutdownTimeout, "shutdown-timeout", 15*time.Second,
 		"How long to wait for open requests on shutdown.")
+	flag.StringVar(&o.baseDomain, "base-domain", "", "Base domain of the app and workspace hosts (required).")
+	flag.StringVar(&o.systemNamespace, "system-namespace", os.Getenv("POD_NAMESPACE"),
+		"Namespace of the password Secrets and keys; defaults to $POD_NAMESPACE.")
+	flag.StringVar(&o.keysSecret, "keys-secret", "ide-workspaces-keys",
+		"Secret with the master key of cookies and tokens; created on first start.")
+	flag.StringVar(&o.admin.Username, "initial-admin-username", "root", "Username of the initial admin (FP4-F-02).")
+	flag.StringVar(&o.admin.Email, "initial-admin-email", "", "Email of the initial admin.")
+	flag.StringVar(&o.admin.SecretName, "initial-admin-secret", "ide-workspaces-initial-admin",
+		"Secret with the initial admin's password under the key \"password\"; generated when missing.")
+	flag.StringVar(&o.extraOrigins, "extra-origins", "",
+		"Comma-separated origins accepted for writes besides https://app.<base domain>, e.g. a dev server.")
+	flag.StringVar(&o.oidcIssuer, "oidc-issuer", "", "Issuer URL of the OIDC provider; empty turns OIDC sign-in off.")
+	flag.StringVar(&o.oidcClientID, "oidc-client-id", "",
+		"OIDC client ID; the secret comes from $"+envOIDCClientSecret+".")
+	flag.StringVar(&o.oidcDisplayName, "oidc-display-name", "Single sign-on", "Name of the provider on the sign-in page.")
+	flag.StringVar(&o.oidcGroupsClaim, "oidc-groups-claim", "groups", "ID token claim with the user's groups.")
+	flag.StringVar(&o.oidcAllowedDomains, "oidc-allowed-domains", "",
+		"Comma-separated email domains that may sign up (verified emails only); empty allows all unless groups are set.")
+	flag.StringVar(&o.oidcAllowedGroups, "oidc-allowed-groups", "", "Comma-separated groups that may sign up.")
+	flag.StringVar(&o.oidcCAFile, "oidc-ca-file", "", "PEM file with extra CA certificates for the OIDC provider.")
 	flag.Parse()
 
 	// Structured JSON logs (NF-21).
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(log)
+	ctrllog.SetLogger(logr.FromSlogHandler(log.Handler()))
 
-	if err := run(listenAddr, shutdownTimeout, log); err != nil {
+	if err := run(o, log); err != nil {
 		log.Error("Web UI stopped with an error", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(listenAddr string, shutdownTimeout time.Duration, log *slog.Logger) error {
+func run(o options, log *slog.Logger) error {
+	if errs := validation.IsDNS1123Subdomain(o.baseDomain); o.baseDomain == "" || len(errs) > 0 {
+		return fmt.Errorf("--base-domain %q is required and must be a DNS name", o.baseDomain)
+	}
+	if o.systemNamespace == "" {
+		return errors.New("--system-namespace (or $POD_NAMESPACE) is required")
+	}
+	oidcCfg, err := oidcConfig(o)
+	if err != nil {
+		return err
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := &http.Server{
-		Addr:              listenAddr,
-		Handler:           server.New(web.Dist(), log),
-		ReadHeaderTimeout: 10 * time.Second,
+	cfg, err := ctrl.GetConfig()
+	if err != nil {
+		return err
+	}
+	cl, err := k8s.NewCluster(cfg)
+	if err != nil {
+		return err
+	}
+	go func() {
+		if err := cl.Start(ctx); err != nil {
+			log.Error("Kubernetes cache stopped", "error", err)
+			stop()
+		}
+	}()
+	syncCtx, cancelSync := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancelSync()
+	if !cl.GetCache().WaitForCacheSync(syncCtx) {
+		return errors.New("the Kubernetes cache did not sync")
+	}
+	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace}
+
+	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
+	if err != nil {
+		return err
+	}
+	if err := auth.EnsureInitialAdmin(ctx, store, o.admin, log); err != nil {
+		// The app still serves existing users; the problem is in the log.
+		log.Error("Could not create the initial admin", "error", err)
+	}
+	svc, err := auth.NewService(auth.Config{
+		BaseDomain: o.baseDomain, ExtraOrigins: splitList(o.extraOrigins), OIDC: oidcCfg,
+	}, store, codec, log)
+	if err != nil {
+		return err
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		log.Info("Starting web UI", "address", listenAddr, "version", version.Version, "commit", version.Commit)
-		errCh <- srv.ListenAndServe()
-	}()
+	appSrv := &http.Server{
+		Addr:              o.listenAddr,
+		Handler:           server.New(web.Dist(), log, server.WithAuth(svc)),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	authzMux := http.NewServeMux()
+	authzMux.Handle(auth.AuthzPath+"/", svc.AuthzHandler())
+	authzSrv := &http.Server{Addr: o.authzAddr, Handler: authzMux, ReadHeaderTimeout: 5 * time.Second}
+
+	errCh := make(chan error, 2)
+	for _, srv := range []*http.Server{appSrv, authzSrv} {
+		go func() { errCh <- srv.ListenAndServe() }()
+	}
+	log.Info("Starting web UI", "address", o.listenAddr, "authz", o.authzAddr, "oidc", oidcCfg != nil,
+		"version", version.Version, "commit", version.Commit)
 
 	select {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
 	}
-
 	log.Info("Shutting down web UI")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), o.shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+	return errors.Join(appSrv.Shutdown(shutdownCtx), authzSrv.Shutdown(shutdownCtx))
+}
+
+// oidcConfig returns the OIDC settings, or nil when OIDC is off.
+func oidcConfig(o options) (*auth.OIDCConfig, error) {
+	if o.oidcIssuer == "" {
+		return nil, nil
 	}
-	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
-		return err
+	secret := os.Getenv(envOIDCClientSecret)
+	if o.oidcClientID == "" || secret == "" {
+		return nil, fmt.Errorf("OIDC needs --oidc-client-id and $%s", envOIDCClientSecret)
 	}
-	return nil
+	cfg := &auth.OIDCConfig{
+		Issuer: o.oidcIssuer, ClientID: o.oidcClientID, ClientSecret: secret,
+		DisplayName: o.oidcDisplayName, GroupsClaim: o.oidcGroupsClaim,
+		AllowedDomains: splitList(strings.ToLower(o.oidcAllowedDomains)), AllowedGroups: splitList(o.oidcAllowedGroups),
+	}
+	if o.oidcCAFile != "" {
+		pem, err := os.ReadFile(o.oidcCAFile)
+		if err != nil {
+			return nil, fmt.Errorf("reading --oidc-ca-file: %w", err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("--oidc-ca-file %s holds no PEM certificate", o.oidcCAFile)
+		}
+		transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the standard transport
+		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		cfg.HTTPClient = &http.Client{Transport: transport, Timeout: 30 * time.Second}
+	}
+	return cfg, nil
+}
+
+func splitList(s string) []string {
+	var out []string
+	for f := range strings.SplitSeq(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }

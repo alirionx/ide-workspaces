@@ -1,0 +1,314 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package auth
+
+import (
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	backendHost  = "alice-backend." + testBase
+	frontendHost = "alice-frontend." + testBase
+)
+
+// authzRequest builds the check request Envoy sends for a request to host (ADR-0010).
+func authzRequest(method, host, pathAndQuery string, cookies ...*http.Cookie) *http.Request {
+	req := httptest.NewRequest(method, "http://"+host+AuthzPath+pathAndQuery, nil)
+	for _, c := range cookies {
+		if c != nil {
+			req.AddCookie(c)
+		}
+	}
+	return req
+}
+
+func authz(e *env, host, pathAndQuery string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	e.svc.AuthzHandler().ServeHTTP(rec, authzRequest(http.MethodGet, host, pathAndQuery, cookies...))
+	return rec
+}
+
+// appRedirectTarget returns the rd of a redirect to the app's /auth/workspace, or "".
+func appRedirectTarget(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	u, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil || u.Host != "app."+testBase || u.Path != workspaceAuthURL {
+		return ""
+	}
+	return u.Query().Get("rd")
+}
+
+func TestAuthz_FP4_F_09(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		host       string
+		path       string
+		header     http.Header
+		cookie     func(*env) *http.Cookie
+		setup      func(*env)
+		wantStatus int
+		wantRD     string // for 302: the rd of the redirect to the app
+	}{
+		{name: "owner", host: backendHost, path: "/?folder=/home/coder",
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("alice", backendHost, testNow) }, wantStatus: http.StatusOK},
+		{name: "admin", host: backendHost, path: "/",
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("root", backendHost, testNow) }, wantStatus: http.StatusOK},
+		{name: "WebSocket with a cookie", host: backendHost, path: "/stable-abc?reconnectionToken=x",
+			header: http.Header{"Upgrade": {"websocket"}, "Connection": {"Upgrade"}},
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("alice", backendHost, testNow) }, wantStatus: http.StatusOK},
+		{name: "other user", host: backendHost, path: "/",
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("bob", backendHost, testNow) }, wantStatus: http.StatusForbidden},
+		{name: "no cookie", host: backendHost, path: "/src/main.go?x=1",
+			wantStatus: http.StatusFound, wantRD: "https://" + backendHost + "/src/main.go?x=1"},
+		{name: "cookie of another workspace host", host: backendHost, path: "/",
+			cookie:     func(e *env) *http.Cookie { return e.workspaceCookie("alice", frontendHost, testNow) },
+			wantStatus: http.StatusFound, wantRD: "https://" + backendHost + "/"},
+		{name: "app session cookie value as workspace cookie", host: backendHost, path: "/",
+			cookie: func(e *env) *http.Cookie {
+				return requestCookie(CookieWorkspace, e.sessionCookie("alice", testNow).Value)
+			}, wantStatus: http.StatusFound},
+		{name: "expired cookie", host: backendHost, path: "/",
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("alice", backendHost, testNow) },
+			setup:  func(e *env) { e.now = e.now.Add(WorkspaceTTL + time.Second) }, wantStatus: http.StatusFound},
+		{name: "disabled user", host: backendHost, path: "/",
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("carol", backendHost, testNow) }, wantStatus: http.StatusFound},
+		{name: "deleted user", host: backendHost, path: "/",
+			cookie: func(e *env) *http.Cookie { return e.workspaceCookie("ghost", backendHost, testNow) }, wantStatus: http.StatusFound},
+		{name: "workspace deleted", host: "alice-gone." + testBase, path: "/",
+			cookie:     func(e *env) *http.Cookie { return e.workspaceCookie("alice", "alice-gone."+testBase, testNow) },
+			wantStatus: http.StatusNotFound},
+		{name: "WebSocket without a cookie", host: backendHost, path: "/stable-abc",
+			header: http.Header{"Upgrade": {"websocket"}, "Connection": {"Upgrade"}}, wantStatus: http.StatusUnauthorized},
+		{name: "POST without a cookie", method: http.MethodPost, host: backendHost, path: "/upload",
+			wantStatus: http.StatusUnauthorized},
+		{name: "app host", host: "app." + testBase, path: "/", wantStatus: http.StatusForbidden},
+		{name: "foreign host", host: "alice-backend.evil.test", path: "/", wantStatus: http.StatusForbidden},
+		{name: "callback with an invalid token", host: backendHost, path: callbackPath + "?token=x",
+			wantStatus: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, nil, standardObjects()...)
+			var c *http.Cookie
+			if tt.cookie != nil {
+				c = tt.cookie(e)
+			}
+			if tt.setup != nil {
+				tt.setup(e)
+			}
+			method := tt.method
+			if method == "" {
+				method = http.MethodGet
+			}
+			req := authzRequest(method, tt.host, tt.path, c)
+			maps.Copy(req.Header, tt.header)
+			rec := httptest.NewRecorder()
+			e.svc.AuthzHandler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			if tt.wantStatus == http.StatusFound {
+				rd := appRedirectTarget(t, rec)
+				if rd == "" || (tt.wantRD != "" && rd != tt.wantRD) {
+					t.Errorf("Location = %q, want the app with rd %q", rec.Header().Get("Location"), tt.wantRD)
+				}
+			}
+			if responseCookie(rec, CookieWorkspace) != nil {
+				t.Error("the check set a workspace cookie outside the callback")
+			}
+		})
+	}
+}
+
+func TestAuthzRevokedCookie_FP4_F_11(t *testing.T) {
+	e := newEnv(t, nil, standardObjects()...)
+	c := e.workspaceCookie("alice", backendHost, testNow)
+	e.now = testNow.Add(500 * time.Millisecond)
+	if err := e.svc.revokeSessions(t.Context(), e.user("alice"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := authz(e, backendHost, "/", c); rec.Code != http.StatusFound {
+		t.Errorf("status = %d, want 302", rec.Code)
+	}
+}
+
+// callbackRequest builds the check request of the callback on host.
+func callbackRequest(host, token, rd string) *http.Request {
+	q := url.Values{"token": {token}, "rd": {rd}}
+	return authzRequest(http.MethodGet, host, callbackPath+"?"+q.Encode())
+}
+
+func TestCallback_FP4_F_10(t *testing.T) {
+	seal := func(e *env, user, host string) string {
+		v, err := e.svc.codec.Seal(PurposeCallback, callbackToken{User: user, Host: host}, e.now.Add(CallbackTTL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	tests := []struct {
+		name       string
+		host       string
+		token      func(*env) string
+		rd         string
+		setup      func(*env)
+		wantStatus int
+		wantLoc    string
+	}{
+		{name: "owner", host: backendHost, token: func(e *env) string { return seal(e, "alice", backendHost) },
+			rd: "/?folder=/home/coder", wantStatus: http.StatusFound, wantLoc: "/?folder=/home/coder"},
+		{name: "admin", host: backendHost, token: func(e *env) string { return seal(e, "root", backendHost) },
+			rd: "/", wantStatus: http.StatusFound, wantLoc: "/"},
+		{name: "token replayed on another host", host: frontendHost,
+			token: func(e *env) string { return seal(e, "alice", backendHost) }, rd: "/", wantStatus: http.StatusForbidden},
+		{name: "token of another user", host: backendHost,
+			token: func(e *env) string { return seal(e, "bob", backendHost) }, rd: "/", wantStatus: http.StatusForbidden},
+		{name: "user disabled after the token", host: backendHost,
+			token: func(e *env) string { return seal(e, "carol", backendHost) }, rd: "/", wantStatus: http.StatusForbidden},
+		{name: "workspace cookie value as token", host: backendHost,
+			token: func(e *env) string { return e.workspaceCookie("alice", backendHost, testNow).Value },
+			rd:    "/", wantStatus: http.StatusForbidden},
+		{name: "garbage token", host: backendHost, token: func(*env) string { return "garbage" }, rd: "/",
+			wantStatus: http.StatusForbidden},
+		{name: "expired token starts over", host: backendHost,
+			token: func(e *env) string { return seal(e, "alice", backendHost) }, rd: "/src",
+			setup: func(e *env) { e.now = e.now.Add(CallbackTTL + time.Second) }, wantStatus: http.StatusFound},
+		{name: "rd to another host", host: backendHost,
+			token: func(e *env) string { return seal(e, "alice", backendHost) }, rd: "//evil.test/", wantStatus: http.StatusBadRequest},
+		{name: "rd with a scheme", host: backendHost,
+			token: func(e *env) string { return seal(e, "alice", backendHost) }, rd: "https://evil.test/", wantStatus: http.StatusBadRequest},
+		{name: "workspace deleted", host: "alice-gone." + testBase,
+			token: func(e *env) string { return seal(e, "alice", "alice-gone."+testBase) }, rd: "/", wantStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, nil, standardObjects()...)
+			token := tt.token(e)
+			if tt.setup != nil {
+				tt.setup(e)
+			}
+			rec := httptest.NewRecorder()
+			e.svc.AuthzHandler().ServeHTTP(rec, callbackRequest(tt.host, token, tt.rd))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			cookie := responseCookie(rec, CookieWorkspace)
+			if tt.wantLoc == "" {
+				if cookie != nil {
+					t.Error("a refused callback set a workspace cookie")
+				}
+				if tt.wantStatus == http.StatusFound && appRedirectTarget(t, rec) == "" {
+					t.Errorf("Location = %q, want the app", rec.Header().Get("Location"))
+				}
+				return
+			}
+			if loc := rec.Header().Get("Location"); loc != tt.wantLoc {
+				t.Errorf("Location = %q, want %q", loc, tt.wantLoc)
+			}
+			if cookie == nil || cookie.Domain != "" || !cookie.Secure || !cookie.HttpOnly || cookie.Path != "/" {
+				t.Fatalf("workspace cookie = %+v, want host-only, Secure, HttpOnly", cookie)
+			}
+			if rec := authz(e, tt.host, "/", cookie); rec.Code != http.StatusOK {
+				t.Errorf("check with the new cookie = %d", rec.Code)
+			}
+			if rec := authz(e, frontendHost, "/", cookie); rec.Code != http.StatusFound {
+				t.Errorf("the new cookie on another host = %d, want 302", rec.Code)
+			}
+		})
+	}
+}
+
+func TestWorkspaceAuth_FP4_F_10(t *testing.T) {
+	tests := []struct {
+		name       string
+		rd         string
+		cookie     func(*env) *http.Cookie
+		wantStatus int
+		wantLogin  bool
+	}{
+		{name: "owner", rd: "https://" + backendHost + "/src?x=1",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("alice", testNow) }, wantStatus: http.StatusFound},
+		{name: "admin", rd: "https://" + backendHost + "/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("root", testNow) }, wantStatus: http.StatusFound},
+		{name: "not signed in", rd: "https://" + backendHost + "/", wantStatus: http.StatusFound, wantLogin: true},
+		{name: "password change due", rd: "https://" + backendHost + "/",
+			cookie: func(e *env) *http.Cookie {
+				u := e.user("root")
+				u.Status.MustChangePassword = true
+				if err := e.c.Status().Update(t.Context(), u); err != nil {
+					t.Fatal(err)
+				}
+				return e.sessionCookie("root", testNow)
+			}, wantStatus: http.StatusFound, wantLogin: true},
+		{name: "other user", rd: "https://" + backendHost + "/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("bob", testNow) }, wantStatus: http.StatusForbidden},
+		{name: "workspace missing", rd: "https://alice-gone." + testBase + "/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("alice", testNow) }, wantStatus: http.StatusNotFound},
+		{name: "rd outside the base domain", rd: "https://alice-backend.evil.test/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("alice", testNow) }, wantStatus: http.StatusBadRequest},
+		{name: "rd to the app", rd: "https://app." + testBase + "/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("alice", testNow) }, wantStatus: http.StatusBadRequest},
+		{name: "rd over http", rd: "http://" + backendHost + "/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("alice", testNow) }, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, nil, standardObjects()...)
+			var c *http.Cookie
+			if tt.cookie != nil {
+				c = tt.cookie(e)
+			}
+			rec := e.serve(e.appRequest(http.MethodGet, workspaceAuthURL+"?"+url.Values{"rd": {tt.rd}}.Encode(), nil, "", c))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			if tt.wantStatus != http.StatusFound {
+				return
+			}
+			loc, err := url.Parse(rec.Header().Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantLogin {
+				if loc.Path != "/login" || !strings.Contains(loc.Query().Get("next"), url.QueryEscape(tt.rd)) {
+					t.Errorf("Location = %q, want /login with next", loc)
+				}
+				return
+			}
+			target, _ := ParseWorkspaceTarget(tt.rd, testBase)
+			if loc.Scheme != "https" || loc.Host != target.Host || loc.Path != callbackPath || loc.Query().Get("rd") != target.Path {
+				t.Fatalf("Location = %q, want the callback of %s", loc, target.Host)
+			}
+			// The whole flow: the callback on the workspace host turns the token into a cookie.
+			cb := httptest.NewRecorder()
+			e.svc.AuthzHandler().ServeHTTP(cb, authzRequest(http.MethodGet, loc.Host, loc.RequestURI()))
+			if cb.Code != http.StatusFound || cb.Header().Get("Location") != target.Path {
+				t.Fatalf("callback = %d, Location %q", cb.Code, cb.Header().Get("Location"))
+			}
+			if rec := authz(e, target.Host, target.Path, responseCookie(cb, CookieWorkspace)); rec.Code != http.StatusOK {
+				t.Errorf("check after the flow = %d", rec.Code)
+			}
+		})
+	}
+}

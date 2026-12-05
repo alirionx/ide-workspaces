@@ -19,7 +19,6 @@ limitations under the License.
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -28,6 +27,8 @@ import (
 	"strings"
 
 	"github.com/alirionx/ide-workspaces/internal/version"
+	"github.com/alirionx/ide-workspaces/internal/webui/auth"
+	"github.com/alirionx/ide-workspaces/internal/webui/httpx"
 )
 
 // Server serves the web UI.
@@ -35,14 +36,32 @@ type Server struct {
 	mux    *http.ServeMux
 	static fs.FS
 	log    *slog.Logger
+	auth   *auth.Service
+}
+
+// Option configures a Server.
+type Option func(*Server)
+
+// WithAuth adds sign-in, sessions and workspace access (FP-4); without it the server serves only
+// health endpoints and the SPA.
+func WithAuth(a *auth.Service) Option {
+	return func(s *Server) { s.auth = a }
 }
 
 // New returns the web UI handler. static holds the built SPA (index.html and assets); it may be
 // empty in development, where Vite serves the SPA and proxies /api to this server.
-func New(static fs.FS, log *slog.Logger) *Server {
+func New(static fs.FS, log *slog.Logger, opts ...Option) *Server {
 	s := &Server{mux: http.NewServeMux(), static: static, log: log}
+	for _, o := range opts {
+		o(s)
+	}
 	s.routes()
 	return s
+}
+
+// Handle registers an additional handler, e.g. the REST API of a later pack.
+func (s *Server) Handle(pattern string, h http.Handler) {
+	s.mux.Handle(pattern, h)
 }
 
 func (s *Server) routes() {
@@ -51,9 +70,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /readyz", s.handleProbe)
 
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	if s.auth != nil {
+		s.auth.Register(s.mux)
+	}
 	// Unknown API paths answer with JSON, never with the SPA's index.html.
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "not found")
 	})
 
 	// Registered without a method: "GET /" would conflict with the method-less "/api/" pattern.
@@ -78,7 +100,7 @@ type HealthResponse struct {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok", Version: version.Version})
+	httpx.WriteJSON(w, http.StatusOK, HealthResponse{Status: "ok", Version: version.Version})
 }
 
 // handleSPA serves files of the built SPA and falls back to index.html for client-side routes.
@@ -120,26 +142,12 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 }
 
 func setSecurityHeaders(h http.Header) {
-	// A first content security policy; FP-4 tightens it together with CSRF protection (NF-03).
-	// Vuetify injects its theme as inline styles, hence 'unsafe-inline' for styles only.
+	// Content security policy (NF-03); writes are protected by CSRF tokens and the Origin check
+	// in internal/webui/auth. Vuetify injects its theme as inline styles, hence 'unsafe-inline'
+	// for styles only.
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; "+
 		"style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "+
 		"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
-
-// ErrorResponse is the body of every API error.
-type ErrorResponse struct {
-	Error string `json:"error"`
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, ErrorResponse{Error: msg})
 }
