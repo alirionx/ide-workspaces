@@ -362,7 +362,7 @@ func (s *Service) handleOnboarding(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, err.Error())
 		return
 	}
-	if err := naming.ValidateUsername(req.Username); err != nil {
+	if err := naming.ValidateNewUsername(req.Username); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, strings.TrimPrefix(err.Error(), naming.ErrInvalidName.Error()+": "))
 		return
 	}

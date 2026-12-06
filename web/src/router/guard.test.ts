@@ -9,7 +9,7 @@ const user: Me = {
   mustChangePassword: false,
   csrfToken: 'x',
 };
-const admin: Me = { ...user, username: 'root', role: 'admin' };
+const admin: Me = { ...user, username: 'admin', role: 'admin' };
 const mustChange: Me = { ...admin, mustChangePassword: true };
 
 const route = (name: string, fullPath: string, meta: RouteInfo['meta'] = {}): RouteInfo => ({

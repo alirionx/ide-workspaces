@@ -31,7 +31,7 @@ import (
 const initialAdminSecret = "ide-workspaces-initial-admin"
 
 func initialAdmin() InitialAdmin {
-	return InitialAdmin{Username: "root", Email: "root@example.test", SecretName: initialAdminSecret}
+	return InitialAdmin{Username: "admin", Email: "admin@example.test", SecretName: initialAdminSecret}
 }
 
 func TestEnsureInitialAdmin_FP4_F_02(t *testing.T) {
@@ -42,7 +42,7 @@ func TestEnsureInitialAdmin_FP4_F_02(t *testing.T) {
 		if err := EnsureInitialAdmin(t.Context(), e.store, initialAdmin(), log); err != nil {
 			t.Fatal(err)
 		}
-		u := e.user("root")
+		u := e.user("admin")
 		if u.Spec.Role != idev1alpha1.RoleAdmin || u.Spec.Auth.Type != idev1alpha1.AuthLocal || !u.Status.MustChangePassword {
 			t.Errorf("initial admin = %+v %+v", u.Spec, u.Status)
 		}
@@ -59,7 +59,7 @@ func TestEnsureInitialAdmin_FP4_F_02(t *testing.T) {
 			t.Error("a second start replaced the password")
 		}
 		// The password signs in, and the admin must change it first.
-		rec := e.serve(e.appRequest(http.MethodPost, "/api/auth/login", LoginRequest{Username: "root", Password: string(password)}, ""))
+		rec := e.serve(e.appRequest(http.MethodPost, "/api/auth/login", LoginRequest{Username: "admin", Password: string(password)}, ""))
 		if rec.Code != http.StatusOK || !decode[MeResponse](t, rec).MustChangePassword {
 			t.Errorf("sign-in = %d %s", rec.Code, rec.Body)
 		}
@@ -74,7 +74,7 @@ func TestEnsureInitialAdmin_FP4_F_02(t *testing.T) {
 		if err := EnsureInitialAdmin(t.Context(), e.store, initialAdmin(), log); err != nil {
 			t.Fatal(err)
 		}
-		rec := e.serve(e.appRequest(http.MethodPost, "/api/auth/login", LoginRequest{Username: "root", Password: testPassword}, ""))
+		rec := e.serve(e.appRequest(http.MethodPost, "/api/auth/login", LoginRequest{Username: "admin", Password: testPassword}, ""))
 		if rec.Code != http.StatusOK {
 			t.Errorf("sign-in = %d", rec.Code)
 		}
@@ -89,8 +89,8 @@ func TestEnsureInitialAdmin_FP4_F_02(t *testing.T) {
 			Name: initialAdminSecret, Namespace: testSystemNS,
 			Data: map[string][]byte{InitialPasswordKey: []byte("short")},
 		}}},
-		{name: "username taken by a user", admin: initialAdmin(), objs: []client.Object{localUser("root", idev1alpha1.RoleUser)}},
-		{name: "reserved username", admin: InitialAdmin{Username: "admin", SecretName: initialAdminSecret}},
+		{name: "username taken by a user", admin: initialAdmin(), objs: []client.Object{localUser("admin", idev1alpha1.RoleUser)}},
+		{name: "reserved username", admin: InitialAdmin{Username: "www", SecretName: initialAdminSecret}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,8 +109,8 @@ func TestEnsureInitialAdmin_FP4_F_02(t *testing.T) {
 		if err := EnsureInitialAdmin(t.Context(), e.store, initialAdmin(), log); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.store.GetUser(t.Context(), "root"); err == nil {
-			t.Error("root was created although an admin exists")
+		if _, err := e.store.GetUser(t.Context(), "admin"); err == nil {
+			t.Error("admin was created although an admin exists")
 		}
 		if _, err := e.store.SecretValue(t.Context(), initialAdminSecret, InitialPasswordKey); err == nil {
 			t.Error("a password secret was generated although an admin exists")

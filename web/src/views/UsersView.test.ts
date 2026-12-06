@@ -8,7 +8,7 @@ import UsersView from './UsersView.vue';
 const base = { authType: 'local', namespaceReady: true, mustChangePassword: false, createdAt: '' };
 const users: User[] = [
   { ...base, username: 'alice', role: 'user', disabled: true } as User,
-  { ...base, username: 'root', role: 'admin', disabled: false, mustChangePassword: true } as User,
+  { ...base, username: 'admin', role: 'admin', disabled: false, mustChangePassword: true } as User,
 ];
 
 describe('UsersView (FP4-F-12)', () => {

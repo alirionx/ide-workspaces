@@ -2,10 +2,10 @@
 apiVersion: ide.appscape.xyz/v1alpha1
 kind: WorkspaceUser
 metadata:
-  name: admin
+  name: app
 spec:
   auth:
     type: local
     local:
       passwordSecretRef:
-        name: user-admin-password
+        name: user-app-password

@@ -87,10 +87,16 @@ var (
 	usernameRE      = regexp.MustCompile(UsernamePattern)
 	workspaceNameRE = regexp.MustCompile(WorkspaceNamePattern)
 
-	reservedUsernames = []string{"admin", "api", "app", "auth", "system", "www"}
+	reservedUsernames = []string{"api", "app", "auth", "system", "www"}
 )
 
-// ReservedUsernames returns the usernames nobody may take, sorted.
+// InitialAdminUsername is the default username of the initial admin (FP4-F-02). Only the web UI
+// bootstrap may give it (ADR-0012): nobody can choose it at sign-up and no admin can create a user
+// with it, so no other user can pose as "admin".
+const InitialAdminUsername = "admin"
+
+// ReservedUsernames returns the usernames nobody may take, sorted; the WorkspaceUser CRD refuses
+// them.
 func ReservedUsernames() []string {
 	return slices.Clone(reservedUsernames)
 }
@@ -103,13 +109,26 @@ func IsReservedUsername(name string) bool {
 // ErrInvalidName is wrapped by every error of the validation functions.
 var ErrInvalidName = errors.New("invalid name")
 
-// ValidateUsername checks a username against the naming rules, including the reserved names.
+// ValidateUsername checks a username against the naming rules, including the reserved names. It
+// accepts InitialAdminUsername, which may exist; ValidateNewUsername refuses it.
 func ValidateUsername(name string) error {
 	if !usernameRE.MatchString(name) {
 		return fmt.Errorf("%w: username %q must be %d-%d lowercase letters or digits, starting with a letter",
 			ErrInvalidName, name, MinUsernameLength, MaxUsernameLength)
 	}
 	if IsReservedUsername(name) {
+		return fmt.Errorf("%w: username %q is reserved", ErrInvalidName, name)
+	}
+	return nil
+}
+
+// ValidateNewUsername checks a username a person chooses at sign-up or an admin gives a new user:
+// ValidateUsername, and InitialAdminUsername is refused as well (ADR-0012).
+func ValidateNewUsername(name string) error {
+	if err := ValidateUsername(name); err != nil {
+		return err
+	}
+	if name == InitialAdminUsername {
 		return fmt.Errorf("%w: username %q is reserved", ErrInvalidName, name)
 	}
 	return nil
@@ -157,7 +176,7 @@ func ProposeUsername(email string) string {
 	switch {
 	case name == "":
 		name = fallbackUsername
-	case len(name) < MinUsernameLength || IsReservedUsername(name):
+	case len(name) < MinUsernameLength || ValidateNewUsername(name) != nil:
 		name += fallbackUsername
 	}
 	if len(name) > MaxUsernameLength {

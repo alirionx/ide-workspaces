@@ -64,8 +64,9 @@ webui:
   # The first admin, created on the first start when no admin exists (FP4-F-02). The admin must
   # change the password at the first sign-in.
   initialAdmin:
-    # Username of the initial admin; default root.
-    username: root
+    # Username of the initial admin; default admin. Only the initial admin may have the name
+    # "admin" (ADR-0012).
+    username: admin
     # Email address of the initial admin; default empty.
     email: ""
     # Existing Secret in the release namespace with the initial password under the key

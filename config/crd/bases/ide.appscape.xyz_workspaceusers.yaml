@@ -231,7 +231,7 @@ spec:
             digits, starting with a letter
           rule: self.metadata.name.matches('^[a-z][a-z0-9]{1,19}$')
         - message: the username (metadata.name) is reserved
-          rule: '!(self.metadata.name in [''admin'', ''api'', ''app'', ''auth'', ''system'',
+          rule: '!(self.metadata.name in [''api'', ''app'', ''auth'', ''system'',
             ''www''])'
     served: true
     storage: true

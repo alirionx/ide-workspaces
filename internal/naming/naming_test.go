@@ -46,7 +46,7 @@ func TestValidateUsername_FP1_F_03(t *testing.T) {
 		{"non-ASCII", "jörg", false},
 		{"reserved app", "app", false},
 		{"reserved auth", "auth", false},
-		{"reserved admin", "admin", false},
+		{"initial admin may exist", "admin", true},
 		{"reserved api", "api", false},
 		{"reserved system", "system", false},
 		{"reserved www", "www", false},
@@ -141,7 +141,8 @@ func TestNamespace_FP1_F_03(t *testing.T) {
 		{"ws-alice", "alice", true},
 		{"alice", "", false},
 		{"ws-", "", false},
-		{"ws-admin", "", false},
+		{"ws-admin", "admin", true},
+		{"ws-www", "", false},
 		{"ws-al-ice", "", false},
 		{"kube-system", "", false},
 	}
@@ -193,7 +194,8 @@ func TestParseWorkspaceHost_FP4_F_16(t *testing.T) {
 		{"suffix without dot", "alice-backend" + base, "", "", false},
 		{"base domain as label suffix", "alice-backend.x" + base, "", "", false},
 		{"no dash", "alice." + base, "", "", false},
-		{"reserved user", "admin-backend." + base, "", "", false},
+		{"initial admin", "admin-backend." + base, "admin", "backend", true},
+		{"reserved user", "www-backend." + base, "", "", false},
 		{"invalid workspace", "alice-backend-." + base, "", "", false},
 		{"empty", "", "", "", false},
 	}
@@ -239,6 +241,22 @@ func TestLabels_FP1_F_03(t *testing.T) {
 	}
 	if got := UserLabels("alice"); len(got) != 2 || got[LabelWorkspace] != "" {
 		t.Fatalf("UserLabels = %v", got)
+	}
+}
+
+// TestValidateNewUsername_ADR_0012: the name of the initial admin is not available to anyone else.
+func TestValidateNewUsername_ADR_0012(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		valid bool
+	}{{"alice", true}, {"admins", true}, {"admin", false}, {"app", false}, {"a", false}} {
+		err := ValidateNewUsername(tt.input)
+		if (err == nil) != tt.valid {
+			t.Errorf("ValidateNewUsername(%q) = %v, want valid=%v", tt.input, err, tt.valid)
+		}
+		if err != nil && !errors.Is(err, ErrInvalidName) {
+			t.Errorf("error %v does not wrap ErrInvalidName", err)
+		}
 	}
 }
 

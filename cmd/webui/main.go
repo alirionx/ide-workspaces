@@ -40,6 +40,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/version"
 	"github.com/alirionx/ide-workspaces/internal/webui/api"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
@@ -77,7 +78,8 @@ func main() {
 		"Namespace of the password Secrets and keys; defaults to $POD_NAMESPACE.")
 	flag.StringVar(&o.keysSecret, "keys-secret", "ide-workspaces-keys",
 		"Secret with the master key of cookies and tokens; created on first start.")
-	flag.StringVar(&o.admin.Username, "initial-admin-username", "root", "Username of the initial admin (FP4-F-02).")
+	flag.StringVar(&o.admin.Username, "initial-admin-username", naming.InitialAdminUsername,
+		"Username of the initial admin (FP4-F-02).")
 	flag.StringVar(&o.admin.Email, "initial-admin-email", "", "Email of the initial admin.")
 	flag.StringVar(&o.admin.SecretName, "initial-admin-secret", "ide-workspaces-initial-admin",
 		"Secret with the initial admin's password under the key \"password\"; generated when missing.")

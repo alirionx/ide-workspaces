@@ -154,7 +154,7 @@ type WorkspaceUserStatus struct {
 // +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=`.status.namespace`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z][a-z0-9]{1,19}$')",message="the username (metadata.name) must be 2-20 lowercase letters or digits, starting with a letter"
-// +kubebuilder:validation:XValidation:rule="!(self.metadata.name in ['admin', 'api', 'app', 'auth', 'system', 'www'])",message="the username (metadata.name) is reserved"
+// +kubebuilder:validation:XValidation:rule="!(self.metadata.name in ['api', 'app', 'auth', 'system', 'www'])",message="the username (metadata.name) is reserved"
 type WorkspaceUser struct {
 	metav1.TypeMeta `json:",inline"`
 
