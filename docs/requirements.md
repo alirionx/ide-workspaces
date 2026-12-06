@@ -462,11 +462,11 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 **Acceptance criteria**
 
 - [x] Unauthenticated calls to `/api/*` (except health and sign-in) return 401.
-- [ ] The initial admin signs in, must change the password, and creates a local user.
-- [ ] An OIDC user (Dex) signs in for the first time, picks a username and gets the namespace `ws-<username>`.
-- [ ] A second user gets 403 on Alice's workspace URL; an admin gets in.
+- [x] The initial admin signs in, must change the password, and creates a local user.
+- [x] An OIDC user (Dex) signs in for the first time, picks a username and gets the namespace `ws-<username>`.
+- [x] A second user gets 403 on Alice's workspace URL; an admin gets in.
 - [x] A workspace cookie copied to another workspace host is refused.
-- [ ] After disabling a user or "sign out everywhere", the next request to a workspace is refused.
+- [x] After disabling a user or "sign out everywhere", the next request to a workspace is refused.
 - [x] Unit tests cover `/authz` for owner, admin, stranger, disabled user, expired cookie, wrong host and replayed token.
 - [x] Disabling a user closes their open workspace terminal; enabling them again restores the previous running state (envtest for the operator part).
 - [x] `rd` values pointing to a foreign host, a non-workspace host, `http`, or a protocol-relative path (`//evil.example`) are refused (table-driven test).

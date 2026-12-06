@@ -36,7 +36,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-1 | Custom resources and validation | done |
 | FP-2 | Operator core and base image | done |
 | FP-3 | Gateway, TLS and network isolation | done |
-| FP-4 | Users and authentication | in progress (browser checks open) |
+| FP-4 | Users and authentication | done |
 | FP-5 | Workspace UI and API | open |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | open |
 
