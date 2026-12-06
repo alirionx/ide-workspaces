@@ -27,7 +27,7 @@ log "Installing the chart into ${SYSTEM_NAMESPACE}"
 h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --namespace "${SYSTEM_NAMESPACE}" --create-namespace \
   -f "${ROOT_DIR}/hack/kind/values.yaml" --set baseDomain="${LOCAL_BASE_DOMAIN}" \
-  --set operator.image.repository="${operator_image%:*}" --set operator.image.tag="${operator_image##*:}" \
-  --set webui.image.repository="${webui_image%:*}" --set webui.image.tag="${webui_image##*:}" \
+  --set operator.image.repository="${operator_image%:*}" --set-string operator.image.tag="${operator_image##*:}" \
+  --set webui.image.repository="${webui_image%:*}" --set-string webui.image.tag="${webui_image##*:}" \
   --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
   "${oidc_args[@]}" --wait --timeout 3m

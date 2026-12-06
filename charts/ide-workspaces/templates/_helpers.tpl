@@ -25,7 +25,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
 {{- define "ide-workspaces.image" -}}
-{{- printf "%s:%s" .image.repository (.image.tag | default .root.Chart.AppVersion) }}
+{{- printf "%s:%s" .image.repository (.image.tag | default .root.Chart.AppVersion | toString) }}
 {{- end }}
 
 {{/* Restricted pod and container security settings shared by both components. */}}
