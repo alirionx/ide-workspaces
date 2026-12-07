@@ -1,0 +1,17 @@
+# A second template with smaller limits, e.g. to try a template switch (FP5-F-05).
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: slim
+spec:
+  displayName: Slim
+  description: The base image with small limits
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  defaults:
+    cpu: 500m
+    memory: 1Gi
+    storage: 5Gi
+  limits:
+    cpu: "1"
+    memory: 2Gi
+    storage: 20Gi

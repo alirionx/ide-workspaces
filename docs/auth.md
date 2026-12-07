@@ -159,6 +159,8 @@ Related settings:
   `status.sessionsValidAfter` on the `WorkspaceUser`, rounded up to the next second. Every session
   and workspace cookie issued earlier is then refused, in every browser and on every replica.
 - **Disabling a user** also makes the operator stop their workspaces. This closes open terminals.
+- The SPA's event stream (`/api/events`) checks the session with every heartbeat (25 seconds) and
+  closes with a `signout` event once it is no longer valid (ADR-0013).
 
 extAuth checks a WebSocket only when it is opened. After "sign out everywhere", an already open
 terminal keeps running until it closes or reaches the maximum stream duration (12 h, ADR-0007).

@@ -73,6 +73,9 @@ cluster:
       targetRefs[].sectionName selects a listener; extAuth.http.path and backendRefs,
       extAuth.failOpen, extAuth.headersToExtAuth (cookie and upgrade reach /authz only when
       listed); a denied check's 302, Location and Set-Cookie reach the client.
+      FP-5, checked against the installed CRDs and on kind (2026-12-07, ADR-0013): a
+      BackendTrafficPolicy may target an HTTPRoute; requestTimeout 0s on the route of
+      /api/events keeps a server-sent event stream open past 15 seconds.
   cert-manager:
     version: v1.20.5
     source:

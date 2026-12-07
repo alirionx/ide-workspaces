@@ -517,7 +517,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - [ ] Deleting with and without data behaves as in FP-2; retained volumes are listed, deleted or reused.
 - [ ] Status changes appear without reload.
 - [ ] A failing image (e.g. a wrong tag) shows the events in the diagnostics.
-- [ ] Through the API, a user can neither read nor change another user's workspaces (404), and cannot exceed template limits or set a foreign image (422).
+- [x] Through the API, a user can neither read nor change another user's workspaces (404), and cannot exceed template limits or set a foreign image (422).
 
 ### FP-6: Release 0.1.0
 
