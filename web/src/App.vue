@@ -11,6 +11,7 @@ import {
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTheme } from 'vuetify';
+import BackendStatus from './components/BackendStatus.vue';
 import ErrorAlert from './components/ErrorAlert.vue';
 import { useAuthStore } from './stores/auth';
 import { useThemeStore } from './stores/theme';
@@ -50,7 +51,12 @@ async function signOut(everywhere: boolean): Promise<void> {
       <v-list-item class="py-4" title="ide-workspaces" subtitle="Workspaces on Kubernetes" />
       <v-divider />
       <v-list nav density="comfortable">
-        <v-list-item :to="{ name: 'home' }" :prepend-icon="mdiMonitorDashboard" title="Home" />
+        <v-list-item
+          :to="{ name: 'home' }"
+          :prepend-icon="mdiMonitorDashboard"
+          title="Workspaces"
+          exact
+        />
         <v-list-item
           v-if="auth.isAdmin"
           :to="{ name: 'users' }"
@@ -58,10 +64,13 @@ async function signOut(everywhere: boolean): Promise<void> {
           title="Users"
         />
       </v-list>
+      <template #append>
+        <BackendStatus />
+      </template>
     </v-navigation-drawer>
 
     <v-app-bar flat border="b">
-      <v-app-bar-title>{{ bare ? 'ide-workspaces' : 'Workspaces' }}</v-app-bar-title>
+      <v-app-bar-title>ide-workspaces</v-app-bar-title>
       <template #append>
         <v-btn
           :icon="mdiThemeLightDark"

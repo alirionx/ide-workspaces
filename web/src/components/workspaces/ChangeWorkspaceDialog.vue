@@ -1,0 +1,230 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import {
+  workspacesApi,
+  type Preview,
+  type Resources,
+  type UpdateWorkspaceRequest,
+  type Workspace,
+} from '../../api/workspaces';
+import { useWorkspacesStore } from '../../stores/workspaces';
+import ErrorAlert from '../ErrorAlert.vue';
+import ResourceFields from './ResourceFields.vue';
+
+const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
+
+export type ChangeMode = 'resources' | 'image' | 'template' | 'settings';
+
+// Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
+// (NF-09). Resize (FP5-F-06), image update and template switch (FP5-F-05), settings (FP5-F-07).
+const open = defineModel<boolean>({ required: true });
+const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode }>();
+const emit = defineEmits<{ changed: [ws: Workspace] }>();
+
+const store = useWorkspacesStore();
+
+const titles: Record<ChangeMode, string> = {
+  resources: 'Change resources',
+  image: 'Update the image',
+  template: 'Switch the template',
+  settings: 'Settings',
+};
+
+const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
+const templateName = ref('');
+const gitRepo = ref('');
+const storageExpandable = ref(true);
+
+const preview = ref<Preview | null>(null);
+const busy = ref(false);
+const error = ref<unknown>(null);
+
+const ws = computed(() => props.workspace);
+const currentTemplate = computed(() =>
+  ws.value ? store.templateByName.get(ws.value.template) : undefined,
+);
+const targetTemplate = computed(() =>
+  store.templateByName.get(
+    props.mode === 'template' ? templateName.value : (ws.value?.template ?? ''),
+  ),
+);
+const otherTemplates = computed(() => store.templates.filter((t) => t.name !== ws.value?.template));
+
+watch(open, async (value) => {
+  if (!value || !ws.value) return;
+  preview.value = error.value = null;
+  resources.value = { ...ws.value.resources };
+  templateName.value = '';
+  gitRepo.value = ws.value.gitRepo ?? '';
+  storageExpandable.value = true;
+  try {
+    await store.loadTemplates();
+    if (props.mode === 'resources' || props.mode === 'template') {
+      storageExpandable.value =
+        (await workspacesApi.get(ws.value.name)).storageExpandable !== false;
+    }
+  } catch (e) {
+    error.value = e;
+  }
+});
+
+const body = computed((): UpdateWorkspaceRequest => {
+  switch (props.mode) {
+    case 'resources':
+      return { ...resources.value };
+    case 'image':
+      return { image: currentTemplate.value?.image ?? '' };
+    case 'template':
+      return { template: templateName.value, ...resources.value };
+    case 'settings':
+      return { gitRepo: gitRepo.value.trim() };
+  }
+  return {};
+});
+
+// Growing the volume needs no restart; everything else changes the pod.
+const restarts = computed(() => {
+  if (!ws.value?.running) return false;
+  if (props.mode !== 'resources') return true;
+  return (
+    resources.value.cpu !== ws.value.resources.cpu ||
+    resources.value.memory !== ws.value.resources.memory
+  );
+});
+
+const storageLocked = computed(() =>
+  storageExpandable.value
+    ? undefined
+    : 'The storage class of this home volume does not allow growing it.',
+);
+
+async function review(): Promise<void> {
+  if (!ws.value) return;
+  busy.value = true;
+  error.value = null;
+  try {
+    preview.value = await workspacesApi.previewUpdate(ws.value.name, body.value);
+  } catch (e) {
+    error.value = e;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function apply(): Promise<void> {
+  if (!ws.value) return;
+  busy.value = true;
+  error.value = null;
+  try {
+    const result = await workspacesApi.update(ws.value.name, body.value);
+    store.upsert(result);
+    emit('changed', result);
+    open.value = false;
+  } catch (e) {
+    error.value = e;
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <v-dialog v-model="open" max-width="900" scrollable>
+    <v-card v-if="ws" :title="`${titles[mode]}: ${ws.name}`" data-testid="change-dialog">
+      <v-card-text>
+        <template v-if="!preview">
+          <template v-if="mode === 'resources' && targetTemplate">
+            <ResourceFields
+              v-model="resources"
+              :limits="targetTemplate.limits"
+              :min-storage="ws.resources.storage"
+              :storage-locked="storageLocked"
+            />
+          </template>
+          <v-alert
+            v-else-if="mode === 'resources'"
+            type="warning"
+            variant="tonal"
+            data-testid="template-gone"
+          >
+            The template {{ ws.template }} no longer exists; switch to another template to change
+            the resources.
+          </v-alert>
+
+          <template v-if="mode === 'image'">
+            <p class="text-body-2 mb-2">The template {{ ws.template }} now uses a newer image:</p>
+            <p class="text-body-2">
+              <code>{{ ws.image }}</code> → <code>{{ currentTemplate?.image }}</code>
+            </p>
+            <p class="text-body-2 mt-2">Your home directory is kept.</p>
+          </template>
+
+          <template v-if="mode === 'template'">
+            <v-select
+              v-model="templateName"
+              label="Template"
+              :items="otherTemplates"
+              item-title="displayName"
+              item-value="name"
+              hint="The workspace takes the image of the new template; the home directory is kept. No default."
+              persistent-hint
+              class="mb-4"
+            />
+            <ResourceFields
+              v-if="targetTemplate"
+              v-model="resources"
+              :limits="targetTemplate.limits"
+              :min-storage="ws.resources.storage"
+              :storage-locked="storageLocked"
+            />
+          </template>
+
+          <template v-if="mode === 'settings'">
+            <v-text-field
+              v-model="gitRepo"
+              label="Git repository"
+              hint="Public https:// repository, cloned into ~/project at the next start, but only while that folder is empty. Default: none."
+              persistent-hint
+            />
+          </template>
+        </template>
+
+        <template v-else-if="preview">
+          <p class="text-body-2 mb-3">Review the change of the Workspace resource:</p>
+          <CodeView :value="preview.after" :original="preview.before ?? ''" height="360px" />
+          <v-alert
+            v-if="restarts"
+            type="warning"
+            variant="tonal"
+            class="mt-3"
+            data-testid="restart"
+          >
+            Applying restarts the running workspace: open editors and terminals reconnect, running
+            processes end. Files in your home directory stay.
+          </v-alert>
+        </template>
+
+        <ErrorAlert :error="error" class="mt-3" />
+      </v-card-text>
+
+      <v-card-actions>
+        <v-btn v-if="preview" variant="text" @click="preview = null">Back</v-btn>
+        <v-spacer />
+        <v-btn variant="text" @click="open = false">Cancel</v-btn>
+        <v-btn
+          v-if="!preview"
+          color="primary"
+          :loading="busy"
+          :disabled="mode === 'template' && !templateName"
+          data-testid="review"
+          @click="review"
+        >
+          Review
+        </v-btn>
+        <v-btn v-else color="primary" :loading="busy" data-testid="apply" @click="apply">
+          Apply
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+</template>

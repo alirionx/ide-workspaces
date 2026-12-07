@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
-import HomeView from '../views/HomeView.vue';
+import WorkspacesView from '../views/WorkspacesView.vue';
 import { guard, safeNext, serverRoute } from './guard';
 
 declare module 'vue-router' {
@@ -15,7 +15,7 @@ declare module 'vue-router' {
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'home', component: HomeView },
+    { path: '/', name: 'home', component: WorkspacesView },
     {
       path: '/login',
       name: 'login',

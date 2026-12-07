@@ -29,6 +29,11 @@ export function setUnauthorizedHandler(handler: () => void): void {
   onUnauthorized = handler;
 }
 
+// reportUnauthorized tells the app that the session ended, e.g. from the event stream.
+export function reportUnauthorized(): void {
+  onUnauthorized?.();
+}
+
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {

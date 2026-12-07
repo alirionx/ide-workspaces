@@ -18,5 +18,7 @@ export default defineConfig({
   },
   // web/dist is embedded into the Go binary (web/embed.go). public/.gitkeep is copied into it, so
   // the placeholder survives emptyOutDir and the embed pattern stays valid.
-  build: { outDir: 'dist', emptyOutDir: true },
+  // Monaco (YAML view and diffs, about 2.8 MB) is its own chunk, loaded only when a preview or the
+  // YAML view opens; the warning limit is raised so that it does not hide new large chunks.
+  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 3000 },
 });

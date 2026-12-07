@@ -1,0 +1,244 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import {
+  workspacesApi,
+  type Preview,
+  type Resources,
+  type Template,
+  type Workspace,
+} from '../../api/workspaces';
+import { useWorkspacesStore } from '../../stores/workspaces';
+import ErrorAlert from '../ErrorAlert.vue';
+import ResourceFields from './ResourceFields.vue';
+
+const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
+
+// The create wizard (FP5-F-03): template, then name, resources and Git repository with a live check
+// through the server's dry run (host preview, retained volume), then the resulting Workspace.
+const open = defineModel<boolean>({ required: true });
+const props = defineProps<{
+  // Reuse the retained volume of this name (FP5-F-09).
+  reuse?: string;
+}>();
+const emit = defineEmits<{ created: [ws: Workspace] }>();
+
+const store = useWorkspacesStore();
+
+// Wait this long after the last keystroke before asking the server.
+const previewDelay = 400;
+
+const step = ref(1);
+const template = ref<Template | null>(null);
+const name = ref('');
+const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
+const gitRepo = ref('');
+const adoptVolume = ref(false);
+
+const preview = ref<Preview | null>(null);
+const previewError = ref<unknown>(null);
+const checking = ref(false);
+const loadError = ref<unknown>(null);
+const busy = ref(false);
+const error = ref<unknown>(null);
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+let sequence = 0;
+
+const request = computed(() => ({
+  name: name.value.trim(),
+  template: template.value?.name ?? '',
+  cpu: resources.value.cpu,
+  memory: resources.value.memory,
+  storage: resources.value.storage,
+  gitRepo: gitRepo.value.trim(),
+  adoptVolume: adoptVolume.value,
+}));
+
+const canContinue = computed(
+  () => preview.value !== null && !checking.value && previewError.value === null,
+);
+
+watch(open, async (value) => {
+  if (!value) return;
+  step.value = 1;
+  template.value = null;
+  name.value = props.reuse ?? '';
+  gitRepo.value = '';
+  adoptVolume.value = !!props.reuse;
+  preview.value = previewError.value = error.value = loadError.value = null;
+  try {
+    await store.loadTemplates();
+  } catch (e) {
+    loadError.value = e;
+  }
+});
+
+function choose(t: Template): void {
+  template.value = t;
+  resources.value = { ...t.defaults };
+  step.value = 2;
+}
+
+watch(request, () => {
+  if (step.value < 2) return;
+  clearTimeout(timer);
+  preview.value = null;
+  previewError.value = null;
+  if (!request.value.name) return;
+  checking.value = true;
+  timer = setTimeout(() => void check(), previewDelay);
+});
+
+async function check(): Promise<void> {
+  const mine = ++sequence;
+  checking.value = true;
+  try {
+    const result = await workspacesApi.preview(request.value);
+    if (mine === sequence) preview.value = result;
+  } catch (e) {
+    if (mine === sequence) previewError.value = e;
+  } finally {
+    if (mine === sequence) checking.value = false;
+  }
+}
+
+async function create(): Promise<void> {
+  busy.value = true;
+  error.value = null;
+  try {
+    const ws = await workspacesApi.create(request.value);
+    store.upsert(ws);
+    emit('created', ws);
+    open.value = false;
+  } catch (e) {
+    error.value = e;
+  } finally {
+    busy.value = false;
+  }
+}
+
+function formatDate(value?: string): string {
+  return value ? new Date(value).toLocaleDateString() : 'an unknown date';
+}
+</script>
+
+<template>
+  <v-dialog v-model="open" max-width="760" scrollable>
+    <v-card title="New workspace" data-testid="create-dialog">
+      <v-card-text>
+        <ErrorAlert :error="loadError" class="mb-3" />
+
+        <template v-if="step === 1">
+          <p class="text-body-2 mb-3">Choose a template: it sets the image and the limits.</p>
+          <v-list lines="three" density="comfortable" data-testid="template-list">
+            <v-list-item
+              v-for="t in store.templates"
+              :key="t.name"
+              :title="t.displayName"
+              :subtitle="t.description || t.image"
+              border
+              rounded
+              class="mb-2"
+              @click="choose(t)"
+            >
+              <template #append>
+                <span class="text-caption text-medium-emphasis">
+                  up to {{ t.limits.cpu }} CPU · {{ t.limits.memory }} · {{ t.limits.storage }}
+                </span>
+              </template>
+            </v-list-item>
+          </v-list>
+          <v-alert v-if="store.templates.length === 0 && !loadError" type="info" variant="tonal">
+            There are no templates yet; ask an admin to add one.
+          </v-alert>
+        </template>
+
+        <template v-else-if="step === 2 && template">
+          <p class="text-body-2 mb-4">
+            Template <strong>{{ template.displayName }}</strong>
+            <v-btn variant="text" size="small" @click="step = 1">Change</v-btn>
+          </p>
+          <v-text-field
+            v-model="name"
+            label="Name"
+            hint="1–36 lowercase letters, digits or dashes; part of the URL and cannot be changed later. No default."
+            persistent-hint
+            autofocus
+            autocomplete="off"
+            :loading="checking"
+            class="mb-3"
+            data-testid="field-name"
+          />
+          <div v-if="preview" class="text-body-2 mb-4" data-testid="host-preview">
+            Address: <code>{{ preview.workspace.url }}</code>
+          </div>
+          <v-alert
+            v-if="preview?.retainedVolume"
+            type="info"
+            variant="tonal"
+            class="mb-4"
+            data-testid="retained-volume"
+          >
+            The home volume of an earlier workspace <strong>{{ name }}</strong> was kept ({{
+              preview.retainedVolume.size
+            }}, deleted on {{ formatDate(preview.retainedVolume.retainedAt) }}).
+            <v-checkbox
+              v-model="adoptVolume"
+              label="Reuse it with all its files"
+              hint="Otherwise delete it under retained volumes first. Default: reuse when you came from there."
+              persistent-hint
+              density="compact"
+            />
+          </v-alert>
+          <ResourceFields
+            v-model="resources"
+            :defaults="template.defaults"
+            :limits="template.limits"
+            class="mb-3"
+          />
+          <v-text-field
+            v-model="gitRepo"
+            label="Git repository"
+            hint="Public https:// repository, cloned into ~/project on the first start while that folder is empty. Default: none."
+            persistent-hint
+            class="mb-3"
+          />
+          <ErrorAlert :error="previewError" data-testid="preview-error" />
+        </template>
+
+        <template v-else-if="step === 3 && preview">
+          <p class="text-body-2 mb-3">
+            This Workspace resource will be created; the workspace starts right away at
+            <code>{{ preview.workspace.url }}</code>.
+          </p>
+          <CodeView :value="preview.after" height="320px" />
+          <ErrorAlert :error="error" class="mt-3" />
+        </template>
+      </v-card-text>
+
+      <v-card-actions>
+        <v-btn v-if="step > 1" variant="text" @click="step--">Back</v-btn>
+        <v-spacer />
+        <v-btn variant="text" @click="open = false">Cancel</v-btn>
+        <v-btn
+          v-if="step === 2"
+          color="primary"
+          :disabled="!canContinue"
+          data-testid="next"
+          @click="step = 3"
+        >
+          Review
+        </v-btn>
+        <v-btn
+          v-if="step === 3"
+          color="primary"
+          :loading="busy"
+          data-testid="create"
+          @click="create"
+        >
+          Create
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+</template>
