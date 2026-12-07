@@ -1,0 +1,687 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package api
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/naming"
+	"github.com/alirionx/ide-workspaces/internal/webui/auth"
+	"github.com/alirionx/ide-workspaces/internal/webui/httpx"
+	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
+)
+
+const annotationTrue = "true"
+
+// Workspaces is the workspace API of the signed-in user (FP-5). The user and the namespace always
+// come from the session (FP5-F-01, hard rule 5): another user's workspace does not exist here.
+type Workspaces struct {
+	store      *k8s.Store
+	auth       *auth.Service
+	hub        *Hub
+	baseDomain string
+	log        *slog.Logger
+	now        func() time.Time
+}
+
+// NewWorkspaces returns the workspace API; hub feeds the event stream.
+func NewWorkspaces(store *k8s.Store, authn *auth.Service, hub *Hub, baseDomain string, log *slog.Logger) *Workspaces {
+	return &Workspaces{store: store, auth: authn, hub: hub, baseDomain: baseDomain, log: log, now: time.Now}
+}
+
+// Register adds the routes; every one needs a session.
+func (a *Workspaces) Register(mux *http.ServeMux) {
+	s := func(h http.HandlerFunc) http.Handler { return a.auth.RequireSession(h) }
+	mux.Handle("GET /api/templates", s(a.listTemplates))
+	mux.Handle("GET /api/workspaces", s(a.list))
+	mux.Handle("POST /api/workspaces", s(a.create))
+	mux.Handle("GET /api/workspaces/{name}", s(a.get))
+	mux.Handle("PATCH /api/workspaces/{name}", s(a.update))
+	mux.Handle("POST /api/workspaces/{name}/restart", s(a.restart))
+	mux.Handle("DELETE /api/workspaces/{name}", s(a.delete))
+	mux.Handle("GET /api/workspaces/{name}/diagnostics", s(a.diagnostics))
+	mux.Handle("GET /api/workspaces/{name}/yaml", s(a.yaml))
+	mux.Handle("GET /api/volumes", s(a.listVolumes))
+	mux.Handle("DELETE /api/volumes/{name}", s(a.deleteVolume))
+	mux.Handle("GET /api/events", s(a.events))
+}
+
+// Resources are CPU, memory and storage as quantities, e.g. "2", "4Gi", "20Gi".
+type Resources struct {
+	CPU     string `json:"cpu"`
+	Memory  string `json:"memory"`
+	Storage string `json:"storage"`
+}
+
+func templateResources(r idev1alpha1.TemplateResources) Resources {
+	return Resources{CPU: r.CPU.String(), Memory: r.Memory.String(), Storage: r.Storage.String()}
+}
+
+// TemplateResponse is a workspace template.
+type TemplateResponse struct {
+	Name        string    `json:"name"`
+	DisplayName string    `json:"displayName"`
+	Description string    `json:"description,omitempty"`
+	Image       string    `json:"image"`
+	Defaults    Resources `json:"defaults"`
+	Limits      Resources `json:"limits"`
+}
+
+// ConditionResponse is a status condition of a workspace.
+type ConditionResponse struct {
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// WorkspaceResponse is a workspace as the API shows it.
+type WorkspaceResponse struct {
+	Name            string              `json:"name"`
+	Template        string              `json:"template"`
+	Image           string              `json:"image"`
+	Running         bool                `json:"running"`
+	Resources       Resources           `json:"resources"`
+	GitRepo         string              `json:"gitRepo,omitempty"`
+	Phase           string              `json:"phase"`
+	Host            string              `json:"host"`
+	URL             string              `json:"url"`
+	UpdateAvailable bool                `json:"updateAvailable"`
+	Deleting        bool                `json:"deleting"`
+	Conditions      []ConditionResponse `json:"conditions"`
+	CreatedAt       time.Time           `json:"createdAt"`
+	// StorageExpandable is set by GET /api/workspaces/{name} only: false when the StorageClass of
+	// the home volume does not allow growing it (FP5-F-06).
+	StorageExpandable *bool `json:"storageExpandable,omitempty"`
+}
+
+func (a *Workspaces) workspaceResponse(ws *idev1alpha1.Workspace) WorkspaceResponse {
+	r := WorkspaceResponse{
+		Name: ws.Name, Template: ws.Spec.Template, Image: ws.Spec.Image, Running: ws.Spec.Running,
+		Resources: Resources{
+			CPU: ws.Spec.Resources.CPU.String(), Memory: ws.Spec.Resources.Memory.String(), Storage: ws.Spec.Storage.String(),
+		},
+		GitRepo: ws.Spec.GitRepo, Phase: string(ws.Status.Phase),
+		Host:            naming.WorkspaceHost(ws.Spec.Owner, ws.Name, a.baseDomain),
+		URL:             naming.WorkspaceURL(ws.Spec.Owner, ws.Name, a.baseDomain),
+		UpdateAvailable: ws.Status.UpdateAvailable, Deleting: ws.DeletionTimestamp != nil,
+		Conditions: make([]ConditionResponse, 0, len(ws.Status.Conditions)), CreatedAt: ws.CreationTimestamp.UTC(),
+	}
+	if r.Phase == "" {
+		r.Phase = string(idev1alpha1.PhasePending)
+	}
+	for _, c := range ws.Status.Conditions {
+		r.Conditions = append(r.Conditions, ConditionResponse{
+			Type: c.Type, Status: string(c.Status), Reason: c.Reason, Message: c.Message,
+		})
+	}
+	return r
+}
+
+// VolumeResponse is a retained home volume of a deleted workspace (ADR-0005).
+type VolumeResponse struct {
+	// Name is the name of the deleted workspace; a new workspace of this name can reuse it.
+	Name         string     `json:"name"`
+	Size         string     `json:"size"`
+	StorageClass string     `json:"storageClass,omitempty"`
+	RetainedAt   *time.Time `json:"retainedAt,omitempty"`
+}
+
+func volumeResponse(pvc *corev1.PersistentVolumeClaim) VolumeResponse {
+	size := pvc.Status.Capacity[corev1.ResourceStorage]
+	if size.IsZero() {
+		size = pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+	}
+	r := VolumeResponse{Name: pvc.Labels[naming.LabelWorkspace], Size: size.String()}
+	if pvc.Spec.StorageClassName != nil {
+		r.StorageClass = *pvc.Spec.StorageClassName
+	}
+	if at, err := time.Parse(time.RFC3339, pvc.Annotations[naming.AnnotationRetainedAt]); err == nil {
+		at = at.UTC()
+		r.RetainedAt = &at
+	}
+	return r
+}
+
+func retained(pvc *corev1.PersistentVolumeClaim) bool {
+	return pvc.Labels[naming.LabelRetained] == annotationTrue
+}
+
+// username returns the signed-in user; RequireSession guarantees one.
+func username(r *http.Request) string {
+	p, _ := auth.PrincipalFrom(r.Context())
+	return p.User.Name
+}
+
+// audit logs a change with the acting user (NF-21).
+func (a *Workspaces) audit(r *http.Request, msg, workspace string, kv ...any) {
+	args := append([]any{"audit", true, "user", username(r), "workspace", workspace}, kv...)
+	a.log.Info(msg, args...)
+}
+
+func (a *Workspaces) listTemplates(w http.ResponseWriter, r *http.Request) {
+	templates, err := a.store.ListTemplates(r.Context())
+	if err != nil {
+		httpx.WriteKubeError(w, a.log, "listing the templates", err)
+		return
+	}
+	out := make([]TemplateResponse, 0, len(templates))
+	for _, t := range templates {
+		out = append(out, TemplateResponse{
+			Name: t.Name, DisplayName: t.Spec.DisplayName, Description: t.Spec.Description, Image: t.Spec.Image,
+			Defaults: templateResources(t.Spec.Defaults), Limits: templateResources(t.Spec.Limits),
+		})
+	}
+	slices.SortFunc(out, func(x, y TemplateResponse) int { return strings.Compare(x.DisplayName, y.DisplayName) })
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (a *Workspaces) list(w http.ResponseWriter, r *http.Request) {
+	out, err := a.snapshot(r)
+	if err != nil {
+		httpx.WriteKubeError(w, a.log, "listing your workspaces", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// snapshot returns the signed-in user's workspaces, sorted by name.
+func (a *Workspaces) snapshot(r *http.Request) ([]WorkspaceResponse, error) {
+	list, err := a.store.ListWorkspaces(r.Context(), username(r))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WorkspaceResponse, 0, len(list))
+	for i := range list {
+		out = append(out, a.workspaceResponse(&list[i]))
+	}
+	slices.SortFunc(out, func(x, y WorkspaceResponse) int { return strings.Compare(x.Name, y.Name) })
+	return out, nil
+}
+
+// target reads the workspace named in the path from the user's namespace; it writes the error
+// response itself. A workspace of another user is simply not found (FP5 acceptance criterion).
+func (a *Workspaces) target(w http.ResponseWriter, r *http.Request) (*idev1alpha1.Workspace, bool) {
+	name := r.PathValue("name")
+	ws, err := a.store.GetWorkspace(r.Context(), username(r), name)
+	switch {
+	case errors.Is(err, k8s.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "you have no workspace named "+name)
+		return nil, false
+	case err != nil:
+		httpx.WriteKubeError(w, a.log, "reading the workspace "+name, err)
+		return nil, false
+	}
+	return ws, true
+}
+
+func (a *Workspaces) get(w http.ResponseWriter, r *http.Request) {
+	ws, ok := a.target(w, r)
+	if !ok {
+		return
+	}
+	resp := a.workspaceResponse(ws)
+	if pvc, err := a.store.HomeVolume(r.Context(), ws.Spec.Owner, ws.Name); err == nil {
+		expandable, err := a.store.VolumeExpandable(r.Context(), pvc)
+		if err != nil && !errors.Is(err, k8s.ErrNotFound) {
+			httpx.WriteKubeError(w, a.log, "reading the storage class of "+ws.Name, err)
+			return
+		}
+		resp.StorageExpandable = &expandable
+	} else if !errors.Is(err, k8s.ErrNotFound) {
+		httpx.WriteKubeError(w, a.log, "reading the home volume of "+ws.Name, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
+}
+
+// writeError answers a refused value with 422, a conflicting state with 409 and everything else
+// as a Kubernetes error.
+func (a *Workspaces) writeError(w http.ResponseWriter, what string, err error) {
+	var invalid invalidError
+	var conflict conflictError
+	switch {
+	case errors.As(err, &invalid):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, invalid.msg)
+	case errors.As(err, &conflict):
+		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, conflict.msg)
+	default:
+		httpx.WriteKubeError(w, a.log, what, err)
+	}
+}
+
+// template reads the template of a write; a missing one is a refused value.
+func (a *Workspaces) template(r *http.Request, name string) (*idev1alpha1.WorkspaceTemplate, error) {
+	if name == "" {
+		return nil, invalidf("choose a template")
+	}
+	t, err := a.store.GetTemplate(r.Context(), name)
+	if errors.Is(err, k8s.ErrNotFound) {
+		return nil, invalidf("the template %s does not exist", name)
+	}
+	return t, err
+}
+
+// desired returns the web UI's part of an existing workspace: the spec and the annotations it
+// manages. Server-side apply gives up every field left out, so every write starts from here.
+func desired(ws *idev1alpha1.Workspace) *idev1alpha1.Workspace {
+	d := &idev1alpha1.Workspace{Name: ws.Name, Namespace: ws.Namespace, Spec: *ws.Spec.DeepCopy()}
+	for _, key := range []string{
+		idev1alpha1.AnnotationRestartRequestedAt, idev1alpha1.AnnotationAdoptVolume, idev1alpha1.AnnotationDeleteData,
+	} {
+		if v, ok := ws.Annotations[key]; ok {
+			if d.Annotations == nil {
+				d.Annotations = map[string]string{}
+			}
+			d.Annotations[key] = v
+		}
+	}
+	return d
+}
+
+// PreviewResponse answers a dry run (NF-09): the workspace as it would be and the manifests before
+// and after as YAML, for a preview or a diff.
+type PreviewResponse struct {
+	Workspace WorkspaceResponse `json:"workspace"`
+	Before    string            `json:"before,omitempty"`
+	After     string            `json:"after"`
+	// RetainedVolume is a kept home volume of an earlier workspace of the same name, which the new
+	// workspace can reuse (FP5-F-09).
+	RetainedVolume *VolumeResponse `json:"retainedVolume,omitempty"`
+}
+
+// CreateWorkspaceRequest is the body of POST /api/workspaces. Empty resources take the template's
+// defaults; the image always comes from the template (FP5-F-12).
+type CreateWorkspaceRequest struct {
+	Name        string `json:"name"`
+	Template    string `json:"template"`
+	CPU         string `json:"cpu"`
+	Memory      string `json:"memory"`
+	Storage     string `json:"storage"`
+	GitRepo     string `json:"gitRepo"`
+	AdoptVolume bool   `json:"adoptVolume"`
+}
+
+func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
+	var req CreateWorkspaceRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, err.Error())
+		return
+	}
+	dryRun := r.URL.Query().Get("dryRun") == annotationTrue
+	user := username(r)
+	what := "creating the workspace " + req.Name
+
+	ws, volume, err := a.newWorkspace(r, user, &req)
+	if err != nil {
+		a.writeError(w, what, err)
+		return
+	}
+	if volume != nil && !req.AdoptVolume && !dryRun {
+		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, "a home volume of an earlier workspace "+req.Name+
+			" was kept; reuse it or delete it under retained volumes first")
+		return
+	}
+	if err := a.store.CreateWorkspace(r.Context(), ws, dryRun); err != nil {
+		a.writeError(w, what, err)
+		return
+	}
+	if dryRun {
+		after, err := manifestYAML(ws, false)
+		if err != nil {
+			a.writeError(w, what, err)
+			return
+		}
+		resp := PreviewResponse{Workspace: a.workspaceResponse(ws), After: after}
+		if volume != nil {
+			v := volumeResponse(volume)
+			resp.RetainedVolume = &v
+		}
+		httpx.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+	a.audit(r, "Workspace created", ws.Name, "template", ws.Spec.Template, "adoptVolume", req.AdoptVolume)
+	httpx.WriteJSON(w, http.StatusCreated, a.workspaceResponse(ws))
+}
+
+// newWorkspace validates a create request and returns the workspace to create and a retained
+// volume of the same name, if any.
+func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorkspaceRequest) (
+	*idev1alpha1.Workspace, *corev1.PersistentVolumeClaim, error) {
+	req.Name = strings.TrimSpace(req.Name)
+	req.GitRepo = strings.TrimSpace(req.GitRepo)
+	if err := naming.ValidateWorkspaceName(req.Name); err != nil {
+		return nil, nil, invalidError{msg: strings.TrimPrefix(err.Error(), naming.ErrInvalidName.Error()+": ")}
+	}
+	t, err := a.template(r, req.Template)
+	if err != nil {
+		return nil, nil, err
+	}
+	var res idev1alpha1.WorkspaceResources
+	if res.CPU, err = parseQuantity("cpu", req.CPU, t.Spec.Defaults.CPU); err != nil {
+		return nil, nil, err
+	}
+	if res.Memory, err = parseQuantity("memory", req.Memory, t.Spec.Defaults.Memory); err != nil {
+		return nil, nil, err
+	}
+	storage, err := parseQuantity("storage", req.Storage, t.Spec.Defaults.Storage)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkLimits(t, res, storage); err != nil {
+		return nil, nil, err
+	}
+	if err := checkGitRepo(req.GitRepo); err != nil {
+		return nil, nil, err
+	}
+
+	ws := &idev1alpha1.Workspace{
+		Name: req.Name, Namespace: naming.Namespace(user),
+		Spec: idev1alpha1.WorkspaceSpec{
+			Owner: user, Template: t.Name, Image: t.Spec.Image, Running: true,
+			Resources: res, Storage: storage, GitRepo: req.GitRepo,
+		},
+	}
+	if _, err := a.store.GetWorkspace(r.Context(), user, req.Name); err == nil {
+		return nil, nil, conflictError{msg: "you already have a workspace named " + req.Name}
+	} else if !errors.Is(err, k8s.ErrNotFound) {
+		return nil, nil, err
+	}
+
+	pvc, err := a.store.HomeVolume(r.Context(), user, req.Name)
+	switch {
+	case errors.Is(err, k8s.ErrNotFound):
+		return ws, nil, nil
+	case err != nil:
+		return nil, nil, err
+	case !retained(pvc):
+		// The volume of a workspace that is still being deleted.
+		return nil, nil, conflictError{msg: "the workspace " + req.Name + " is still being deleted; try again in a moment"}
+	}
+	if req.AdoptVolume {
+		ws.Annotations = map[string]string{idev1alpha1.AnnotationAdoptVolume: annotationTrue}
+		// The operator never shrinks a volume; the workspace shows its real size.
+		if size := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; size.Cmp(ws.Spec.Storage) > 0 {
+			ws.Spec.Storage = size
+		}
+	}
+	return ws, pvc, nil
+}
+
+// conflictError is a state that refuses a write with 409.
+type conflictError struct{ msg string }
+
+func (e conflictError) Error() string { return e.msg }
+
+// UpdateWorkspaceRequest is the body of PATCH /api/workspaces/{name}; fields left out stay
+// unchanged.
+type UpdateWorkspaceRequest struct {
+	Running  *bool   `json:"running"`
+	CPU      *string `json:"cpu"`
+	Memory   *string `json:"memory"`
+	Storage  *string `json:"storage"`
+	Template *string `json:"template"`
+	// Image may only be the current image of the (new) template (FP5-F-05, FP5-F-12).
+	Image   *string `json:"image"`
+	GitRepo *string `json:"gitRepo"`
+}
+
+func (a *Workspaces) update(w http.ResponseWriter, r *http.Request) {
+	var req UpdateWorkspaceRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, err.Error())
+		return
+	}
+	ws, ok := a.target(w, r)
+	if !ok {
+		return
+	}
+	what := "changing the workspace " + ws.Name
+	if ws.DeletionTimestamp != nil {
+		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, "the workspace "+ws.Name+" is being deleted")
+		return
+	}
+	d, err := a.applyChanges(r, ws, &req)
+	if err != nil {
+		a.writeError(w, what, err)
+		return
+	}
+	a.apply(w, r, ws, d, what, "Workspace changed")
+}
+
+// applyChanges validates a change and returns the desired workspace (FP5-F-04 to FP5-F-07,
+// FP5-F-12).
+func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, req *UpdateWorkspaceRequest) (*idev1alpha1.Workspace, error) {
+	d := desired(ws)
+	spec := &d.Spec
+	if req.Running != nil {
+		spec.Running = *req.Running
+	}
+	if req.GitRepo != nil {
+		repo := strings.TrimSpace(*req.GitRepo)
+		if err := checkGitRepo(repo); err != nil {
+			return nil, err
+		}
+		spec.GitRepo = repo
+	}
+
+	resourcesChange := req.CPU != nil || req.Memory != nil || req.Storage != nil
+	templateChange := req.Template != nil && *req.Template != ws.Spec.Template
+	imageChange := req.Image != nil && *req.Image != ws.Spec.Image
+	if !resourcesChange && !templateChange && !imageChange {
+		return d, nil
+	}
+
+	// Template, image and resources are checked against the template the workspace will use.
+	if templateChange {
+		spec.Template = *req.Template
+	}
+	t, err := a.template(r, spec.Template)
+	if err != nil {
+		if errors.As(err, new(invalidError)) && !templateChange {
+			return nil, invalidf("the template %s of this workspace no longer exists; switch to another template", spec.Template)
+		}
+		return nil, err
+	}
+	// The image rule (FP5-F-12): the current image of the template, or the image the workspace has.
+	switch {
+	case templateChange:
+		if req.Image != nil && *req.Image != t.Spec.Image {
+			return nil, invalidf("switching to the template %s also switches to its image %s", t.Name, t.Spec.Image)
+		}
+		spec.Image = t.Spec.Image
+	case req.Image != nil:
+		if *req.Image != t.Spec.Image && *req.Image != ws.Spec.Image {
+			return nil, invalidf("the image must be the current image of the template %s", t.Name)
+		}
+		spec.Image = *req.Image
+	}
+
+	if spec.Resources.CPU, err = parseQuantity("cpu", deref(req.CPU), ws.Spec.Resources.CPU); err != nil {
+		return nil, err
+	}
+	if spec.Resources.Memory, err = parseQuantity("memory", deref(req.Memory), ws.Spec.Resources.Memory); err != nil {
+		return nil, err
+	}
+	if spec.Storage, err = parseQuantity("storage", deref(req.Storage), ws.Spec.Storage); err != nil {
+		return nil, err
+	}
+	if spec.Storage.Cmp(ws.Spec.Storage) < 0 {
+		return nil, invalidf("storage can only grow, never shrink (now %s)", ws.Spec.Storage.String())
+	}
+	if err := checkLimits(t, spec.Resources, spec.Storage); err != nil {
+		return nil, err
+	}
+	if spec.Storage.Cmp(ws.Spec.Storage) > 0 {
+		if err := a.checkExpandable(r, ws); err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+// checkExpandable refuses growing storage when the StorageClass of the home volume does not allow
+// it (FP5-F-06).
+func (a *Workspaces) checkExpandable(r *http.Request, ws *idev1alpha1.Workspace) error {
+	pvc, err := a.store.HomeVolume(r.Context(), ws.Spec.Owner, ws.Name)
+	if errors.Is(err, k8s.ErrNotFound) {
+		return nil // not created yet: the operator creates it with the new size
+	}
+	if err != nil {
+		return err
+	}
+	expandable, err := a.store.VolumeExpandable(r.Context(), pvc)
+	if err != nil && !errors.Is(err, k8s.ErrNotFound) {
+		return err
+	}
+	if !expandable {
+		return invalidf("the storage class of the home volume does not allow growing it; ask an admin")
+	}
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// apply writes the desired workspace with server-side apply, or previews it with ?dryRun=true.
+func (a *Workspaces) apply(w http.ResponseWriter, r *http.Request, ws, d *idev1alpha1.Workspace, what, auditMsg string) {
+	dryRun := r.URL.Query().Get("dryRun") == annotationTrue
+	result, err := a.store.ApplyWorkspace(r.Context(), d, dryRun)
+	if err != nil {
+		a.writeError(w, what, err)
+		return
+	}
+	if !dryRun {
+		a.audit(r, auditMsg, ws.Name, "running", result.Spec.Running, "template", result.Spec.Template,
+			"image", result.Spec.Image)
+		httpx.WriteJSON(w, http.StatusOK, a.workspaceResponse(result))
+		return
+	}
+	before, err := manifestYAML(ws, false)
+	if err != nil {
+		a.writeError(w, what, err)
+		return
+	}
+	after, err := manifestYAML(result, false)
+	if err != nil {
+		a.writeError(w, what, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, PreviewResponse{Workspace: a.workspaceResponse(result), Before: before, After: after})
+}
+
+// restart restarts a running workspace's pod (FP5-F-04); the operator copies the annotation into
+// the pod template (FP2-F-08).
+func (a *Workspaces) restart(w http.ResponseWriter, r *http.Request) {
+	ws, ok := a.target(w, r)
+	if !ok {
+		return
+	}
+	if !ws.Spec.Running || ws.DeletionTimestamp != nil {
+		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, "the workspace "+ws.Name+" is not running; start it instead")
+		return
+	}
+	d := desired(ws)
+	if d.Annotations == nil {
+		d.Annotations = map[string]string{}
+	}
+	d.Annotations[idev1alpha1.AnnotationRestartRequestedAt] = a.now().UTC().Format(time.RFC3339Nano)
+	a.apply(w, r, ws, d, "restarting the workspace "+ws.Name, "Workspace restarted")
+}
+
+// delete deletes a workspace; with deleteData=true its home volume as well, otherwise the operator
+// keeps the volume (FP5-F-09, ADR-0005).
+func (a *Workspaces) delete(w http.ResponseWriter, r *http.Request) {
+	ws, ok := a.target(w, r)
+	if !ok {
+		return
+	}
+	deleteData := r.URL.Query().Get("deleteData") == annotationTrue
+	what := "deleting the workspace " + ws.Name
+	if (ws.Annotations[idev1alpha1.AnnotationDeleteData] == annotationTrue) != deleteData {
+		d := desired(ws)
+		if deleteData {
+			if d.Annotations == nil {
+				d.Annotations = map[string]string{}
+			}
+			d.Annotations[idev1alpha1.AnnotationDeleteData] = annotationTrue
+		} else {
+			delete(d.Annotations, idev1alpha1.AnnotationDeleteData)
+		}
+		if _, err := a.store.ApplyWorkspace(r.Context(), d, false); err != nil {
+			httpx.WriteKubeError(w, a.log, what, err)
+			return
+		}
+	}
+	if ws.DeletionTimestamp == nil {
+		if err := a.store.DeleteWorkspace(r.Context(), ws); err != nil {
+			httpx.WriteKubeError(w, a.log, what, err)
+			return
+		}
+	}
+	a.audit(r, "Workspace deleted", ws.Name, "deleteData", deleteData)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Workspaces) listVolumes(w http.ResponseWriter, r *http.Request) {
+	pvcs, err := a.store.RetainedVolumes(r.Context(), username(r))
+	if err != nil {
+		httpx.WriteKubeError(w, a.log, "listing your retained volumes", err)
+		return
+	}
+	out := make([]VolumeResponse, 0, len(pvcs))
+	for i := range pvcs {
+		out = append(out, volumeResponse(&pvcs[i]))
+	}
+	slices.SortFunc(out, func(x, y VolumeResponse) int { return strings.Compare(x.Name, y.Name) })
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// deleteVolume deletes a retained home volume of the user (FP5-F-09); the only child resource the
+// web UI deletes itself (ADR-0005).
+func (a *Workspaces) deleteVolume(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	what := "deleting the retained volume " + name
+	pvc, err := a.store.HomeVolume(r.Context(), username(r), name)
+	if errors.Is(err, k8s.ErrNotFound) || (err == nil && !retained(pvc)) {
+		// A volume of a live workspace is not a retained volume (hard rule 8).
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "you have no retained volume named "+name)
+		return
+	}
+	if err != nil {
+		httpx.WriteKubeError(w, a.log, what, err)
+		return
+	}
+	if err := a.store.DeleteVolume(r.Context(), pvc); err != nil {
+		httpx.WriteKubeError(w, a.log, what, err)
+		return
+	}
+	a.audit(r, "Retained volume deleted", name)
+	w.WriteHeader(http.StatusNoContent)
+}

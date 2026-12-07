@@ -486,7 +486,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP5-F-08** MUST show diagnostics: events of the workspace's pod and PVC, and the last lines of the init container and code-server logs.
 - **FP5-F-09** MUST delete with a checkbox "also delete data" (sets `delete-data`), list the user's retained volumes with size and date, delete them, and offer to reuse a retained volume when a workspace of the same name is created (sets `adopt-volume`).
 - **FP5-F-10** MUST update lists and status live through server-sent events from informer watches, reconnecting automatically; the `app` listener keeps Envoy's 15-second request timeout, so the event stream needs a policy without request timeout and heartbeats within Envoy's 5-minute stream idle timeout (ADR-0009).
-- **FP5-F-11** MUST show a read-only YAML view (Monaco) of the `Workspace` and its child resources.
+- **FP5-F-11** MUST show a read-only YAML view (Monaco) of the `Workspace`, its home volume and its pods; Deployment, Service and HTTPRoute stay out, as the web UI has no rights on them (ADR-0013).
 - **FP5-F-12** MUST copy image, resources and storage from the template (defaults, or the values chosen within the limits) into a new `Workspace`, so the resource is self-contained (FP2-F-06), and MUST validate every write against the template limits, the naming rules and the image rule (only the current image of an existing template) before writing; writes use server-side apply with field manager `ide-webui`.
 - **FP5-F-13** MUST translate Kubernetes API errors into understandable messages; the original error stays expandable.
 
@@ -620,6 +620,8 @@ These requirements apply to all feature packs and are checked in every pack.
 | Callback tokens | Short-lived (60 seconds) and bound to user and host, not single-use: a replay works only on the same host for the same user (ADR-0002, ADR-0011, 2026-12-05) |
 | Sign-in limits | Counted in memory per replica: 20 attempts per minute per client address, 10 failures per 15 minutes per username (ADR-0011, 2026-12-05) |
 | User administration | Admins type initial and reset passwords, which must be changed at the next sign-in; the API never returns a password; admins cannot change their own role, disable or delete themselves (ADR-0011, 2026-12-05) |
+| YAML view | `Workspace`, home volume and pods only; the web UI gets no rights on Deployments, Services and HTTPRoutes (ADR-0013, 2026-12-07) |
+| Workspace writes | Create for new workspaces, server-side apply for every change; name check and host preview through a dry run; `422` for refused values (ADR-0013, 2026-12-07) |
 | API server egress | The operator detects the API server's addresses (EndpointSlices of `default/kubernetes`) and blocks them in every user NetworkPolicy, in addition to the configurable ranges (ADR-0009, 2026-12-05) |
 | Resource requests | Requests equal limits in 0.1.0 |
 | Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |

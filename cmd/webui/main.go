@@ -37,9 +37,11 @@ import (
 
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/version"
 	"github.com/alirionx/ide-workspaces/internal/webui/api"
@@ -130,6 +132,23 @@ func run(o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	clientset, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	// Workspace changes feed the event streams of the SPA (FP5-F-10); the template informer is
+	// started here so that the first request does not wait for it.
+	hub := api.NewHub()
+	wsInformer, err := cl.GetCache().GetInformer(ctx, &idev1alpha1.Workspace{})
+	if err != nil {
+		return err
+	}
+	if _, err := wsInformer.AddEventHandler(hub.EventHandler()); err != nil {
+		return err
+	}
+	if _, err := cl.GetCache().GetInformer(ctx, &idev1alpha1.WorkspaceTemplate{}); err != nil {
+		return err
+	}
 	go func() {
 		if err := cl.Start(ctx); err != nil {
 			log.Error("Kubernetes cache stopped", "error", err)
@@ -141,7 +160,8 @@ func run(o options, log *slog.Logger) error {
 	if !cl.GetCache().WaitForCacheSync(syncCtx) {
 		return errors.New("the Kubernetes cache did not sync")
 	}
-	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace}
+	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
+		Logs: k8s.ClientsetLogs{Clientset: clientset}}
 
 	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
 	if err != nil {
@@ -161,9 +181,11 @@ func run(o options, log *slog.Logger) error {
 	appSrv := &http.Server{
 		Addr: o.listenAddr,
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
-			server.WithRoutes(api.NewUsers(store, svc, log))),
+			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	// Open event streams would hold up the shutdown until its timeout.
+	appSrv.RegisterOnShutdown(hub.Close)
 	authzMux := http.NewServeMux()
 	authzMux.Handle(auth.AuthzPath+"/", svc.AuthzHandler())
 	authzSrv := &http.Server{Addr: o.authzAddr, Handler: authzMux, ReadHeaderTimeout: 5 * time.Second}

@@ -16,3 +16,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0010](0010-extauth-callback-through-authz.md) | The workspace callback runs through extAuth | accepted |
 | [0011](0011-sessions-keys-and-sign-in-limits.md) | Sessions, keys, CSRF and sign-in limits without shared state | accepted |
 | [0012](0012-initial-admin-named-admin.md) | The initial admin is named "admin" | accepted |
+| [0013](0013-workspace-api-details.md) | Workspace API: creating, previews, YAML view and the event stream | accepted |

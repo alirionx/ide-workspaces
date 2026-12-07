@@ -1,0 +1,95 @@
+/*
+Copyright 2026 The ide-workspaces Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package api
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/api/resource"
+
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+)
+
+// maxGitRepoLength matches the CRD's limit of spec.gitRepo.
+const maxGitRepoLength = 2048
+
+// invalidError is a value the API refuses with 422 before writing (FP5-F-12).
+type invalidError struct{ msg string }
+
+func (e invalidError) Error() string { return e.msg }
+
+func invalidf(format string, args ...any) error {
+	return invalidError{msg: fmt.Sprintf(format, args...)}
+}
+
+// parseQuantity parses a positive quantity of a form field; empty means fallback.
+func parseQuantity(field, value string, fallback resource.Quantity) (resource.Quantity, error) {
+	if strings.TrimSpace(value) == "" {
+		return fallback, nil
+	}
+	q, err := resource.ParseQuantity(strings.TrimSpace(value))
+	if err != nil {
+		return resource.Quantity{}, invalidf("%s %q is not a quantity, e.g. %s", field, value, examples[field])
+	}
+	if q.Sign() <= 0 {
+		return resource.Quantity{}, invalidf("%s must be greater than 0", field)
+	}
+	return q, nil
+}
+
+var examples = map[string]string{"cpu": `"2" or "500m"`, "memory": `"4Gi"`, "storage": `"20Gi"`}
+
+// checkLimits checks the resources of a workspace against the limits of its template (FP5-F-12).
+func checkLimits(t *idev1alpha1.WorkspaceTemplate, res idev1alpha1.WorkspaceResources, storage resource.Quantity) error {
+	limits := t.Spec.Limits
+	for _, c := range []struct {
+		field        string
+		value, limit resource.Quantity
+	}{
+		{"cpu", res.CPU, limits.CPU},
+		{"memory", res.Memory, limits.Memory},
+		{"storage", storage, limits.Storage},
+	} {
+		if c.value.Cmp(c.limit) > 0 {
+			return invalidf("%s %s exceeds the limit %s of the template %s", c.field, c.value.String(), c.limit.String(), t.Name)
+		}
+	}
+	return nil
+}
+
+// checkGitRepo checks the repository of the first clone: a public HTTPS URL without credentials
+// (FP-13 brings private repositories).
+func checkGitRepo(repo string) error {
+	if repo == "" {
+		return nil
+	}
+	if len(repo) > maxGitRepoLength {
+		return invalidf("the Git repository URL may have at most %d characters", maxGitRepoLength)
+	}
+	u, err := url.Parse(repo)
+	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" || u.Opaque != "" {
+		return invalidf("the Git repository must be an https:// URL, e.g. https://github.com/org/repo.git")
+	}
+	if u.User != nil {
+		return invalidf("the Git repository URL must not contain credentials; only public repositories are supported")
+	}
+	return nil
+}
+
+const schemeHTTPS = "https"

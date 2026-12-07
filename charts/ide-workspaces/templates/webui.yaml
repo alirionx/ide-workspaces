@@ -25,12 +25,27 @@ rules:
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["workspaceusers/status"]
     verbs: ["get", "update", "patch"]
+  # Workspaces are written only with the user's namespace from the session (FP5-F-01).
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["workspaces"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["ide.appscape.xyz"]
+    resources: ["workspacetemplates"]
     verbs: ["get", "list", "watch"]
+  # Home volumes: retained ones are listed and deleted (ADR-0005); delete is checked in code.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
-    verbs: ["list"]
+    verbs: ["get", "list", "delete"]
+  # Diagnostics and the YAML view (FP5-F-08, FP5-F-11); read only, not cached.
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

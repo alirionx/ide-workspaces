@@ -26,6 +26,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -57,6 +58,8 @@ type Store struct {
 	Client client.Client
 	// SystemNamespace holds the password Secrets and the keys.
 	SystemNamespace string
+	// Logs reads container logs for the diagnostics (FP5-F-08).
+	Logs LogReader
 }
 
 // Scheme returns the scheme of the web UI.
@@ -72,8 +75,9 @@ func Scheme() (*runtime.Scheme, error) {
 }
 
 // NewCluster returns the cache and client of the web UI; the caller starts it and waits for the
-// cache before serving. Secrets and volumes are never cached: the web UI needs only a few of them,
-// and a Secret cache would hold every Secret of the system namespace in memory.
+// cache before serving. Users, workspaces and templates are cached. Secrets, volumes, pods, events
+// and StorageClasses are read from the API server: the web UI needs only a few of them, and a cache
+// would hold every one of them in the cluster in memory.
 func NewCluster(cfg *rest.Config) (cluster.Cluster, error) {
 	scheme, err := Scheme()
 	if err != nil {
@@ -82,7 +86,10 @@ func NewCluster(cfg *rest.Config) (cluster.Cluster, error) {
 	c, err := cluster.New(cfg, func(o *cluster.Options) {
 		o.Scheme = scheme
 		o.Client.Cache = &client.CacheOptions{
-			DisableFor: []client.Object{&corev1.Secret{}, &corev1.PersistentVolumeClaim{}},
+			DisableFor: []client.Object{
+				&corev1.Secret{}, &corev1.PersistentVolumeClaim{}, &corev1.Pod{}, &corev1.Event{},
+				&storagev1.StorageClass{},
+			},
 		}
 	})
 	if err != nil {

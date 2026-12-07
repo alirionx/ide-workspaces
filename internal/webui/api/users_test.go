@@ -125,19 +125,25 @@ func (e *env) do(actor, method, path string, body any) *httptest.ResponseRecorde
 	req := httptest.NewRequest(method, "https://app."+testBase+path, &buf)
 	req.Header.Set("Origin", "https://app."+testBase)
 	if actor != "" {
-		// A second back, so a revocation in this second ends it.
-		iat := time.Now().Add(-time.Second)
-		v, err := e.codec.Seal(auth.PurposeSession, auth.Session{User: actor, IssuedAt: iat.Unix(), CSRF: "csrf"},
-			iat.Add(time.Hour))
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		req.AddCookie(&http.Cookie{Name: auth.CookieSession, Value: v, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-		req.Header.Set("X-CSRF-Token", "csrf")
+		e.signIn(req, actor)
 	}
 	rec := httptest.NewRecorder()
 	e.mux.ServeHTTP(rec, req)
 	return rec
+}
+
+// signIn adds a session of actor with its CSRF token to a request.
+func (e *env) signIn(req *http.Request, actor string) {
+	e.t.Helper()
+	// A second back, so a revocation in this second ends it.
+	iat := time.Now().Add(-time.Second)
+	v, err := e.codec.Seal(auth.PurposeSession, auth.Session{User: actor, IssuedAt: iat.Unix(), CSRF: "csrf"},
+		iat.Add(time.Hour))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.CookieSession, Value: v, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	req.Header.Set("X-CSRF-Token", "csrf")
 }
 
 func (e *env) user(name string) *idev1alpha1.WorkspaceUser {
