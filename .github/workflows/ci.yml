@@ -121,9 +121,14 @@ jobs:
             web/test-results/
           retention-days: 7
 
+  # Images are pushed on main and tags only after the end-to-end test passed (FP6-F-05); on pull
+  # requests e2e is skipped and the images are only built.
   images:
     name: Images (${{ matrix.target }})
-    needs: [go, web, helm]
+    needs: [go, web, helm, e2e]
+    if: >-
+      !cancelled() && needs.go.result == 'success' && needs.web.result == 'success' &&
+      needs.helm.result == 'success' && (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -167,6 +172,10 @@ jobs:
 
   devbox:
     name: Image (devbox-base)
+    needs: [e2e]
+    if: >-
+      !cancelled() && (needs.e2e.result == 'success' ||
+      (github.event_name != 'push' && needs.e2e.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
