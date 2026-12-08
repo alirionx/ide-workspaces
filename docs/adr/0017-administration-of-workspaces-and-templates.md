@@ -21,7 +21,8 @@ use the same handlers as `/api/workspaces`: the handlers ask for the owner inste
 user, and the owner comes from the path only on routes behind the admin check. All FP-5 rules
 (template limits, naming, image rule, dry-run previews, data safety on delete) apply unchanged.
 `/api/workspaces` keeps deriving the owner from the session; a `{owner}` never reaches it.
-`/api/admin/workspaces` and `/api/admin/events` list and stream all workspaces. A workspace for
+`/api/admin/workspaces` and `/api/admin/events` list and stream all workspaces; the stream shares
+the Gateway route of `/api/events` without Envoy's request timeout (ADR-0009). A workspace for
 another user is refused while the user is disabled or their namespace does not exist yet.
 
 **Templates.** The web UI may create, update and delete `WorkspaceTemplate` resources (field
