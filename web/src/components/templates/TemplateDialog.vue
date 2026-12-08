@@ -1,0 +1,223 @@
+<script setup lang="ts">
+import { mdiDelete, mdiPlus } from '@mdi/js';
+import { computed, ref, watch } from 'vue';
+import { templatesApi, type AdminTemplate, type EnvVar } from '../../api/templates';
+import type { Resources } from '../../api/workspaces';
+import ErrorAlert from '../ErrorAlert.vue';
+
+// Creates a template, or edits one created in the UI (FP8-F-07). The server validates every field
+// and answers with a readable message (422); templates of the chart never reach this dialog
+// (FP8-F-08).
+const open = defineModel<boolean>({ required: true });
+const props = defineProps<{ template: AdminTemplate | null }>();
+const emit = defineEmits<{ saved: [t: AdminTemplate] }>();
+
+const namePattern = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const empty = (): Resources => ({ cpu: '', memory: '', storage: '' });
+
+const name = ref('');
+const displayName = ref('');
+const description = ref('');
+const image = ref('');
+const defaults = ref<Resources>(empty());
+const limits = ref<Resources>(empty());
+const env = ref<EnvVar[]>([]);
+const deprecated = ref(false);
+const busy = ref(false);
+const error = ref<unknown>(null);
+
+const editing = computed(() => props.template !== null);
+const nameRule = (v: string) =>
+  namePattern.test(v) ||
+  '1–63 lowercase letters, digits or dashes, not starting or ending with a dash.';
+const valid = computed(
+  () =>
+    (editing.value || nameRule(name.value) === true) &&
+    displayName.value.trim() !== '' &&
+    image.value.trim() !== '',
+);
+
+watch(open, (value) => {
+  if (!value) return;
+  const t = props.template;
+  name.value = t?.name ?? '';
+  displayName.value = t?.displayName ?? '';
+  description.value = t?.description ?? '';
+  image.value = t?.image ?? '';
+  defaults.value = t ? { ...t.defaults } : { cpu: '1', memory: '2Gi', storage: '10Gi' };
+  limits.value = t ? { ...t.limits } : { cpu: '4', memory: '8Gi', storage: '50Gi' };
+  env.value = t ? t.env.map((e) => ({ ...e })) : [];
+  deprecated.value = t?.deprecated ?? false;
+  error.value = null;
+});
+
+const resourceFields = [
+  { key: 'cpu', label: 'CPU', example: 'cores, e.g. 2 or 500m' },
+  { key: 'memory', label: 'Memory', example: 'e.g. 4Gi' },
+  { key: 'storage', label: 'Storage', example: 'home volume, e.g. 20Gi' },
+] as const;
+
+async function save(): Promise<void> {
+  busy.value = true;
+  error.value = null;
+  const body = {
+    displayName: displayName.value,
+    description: description.value,
+    image: image.value,
+    defaults: defaults.value,
+    limits: limits.value,
+    env: env.value.filter((e) => e.name.trim() !== ''),
+    deprecated: deprecated.value,
+  };
+  try {
+    const saved = props.template
+      ? await templatesApi.update(props.template.name, body)
+      : await templatesApi.create({ name: name.value.trim(), ...body });
+    emit('saved', saved);
+    open.value = false;
+  } catch (e) {
+    error.value = e;
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <v-dialog v-model="open" max-width="760" scrollable>
+    <v-card
+      :title="editing ? `Edit ${template?.name}` : 'New template'"
+      data-testid="template-dialog"
+    >
+      <v-card-text>
+        <v-text-field
+          v-if="!editing"
+          v-model="name"
+          label="Name"
+          :rules="[nameRule]"
+          hint="1–63 lowercase letters, digits or dashes; workspaces refer to it, it cannot be changed later. No default."
+          persistent-hint
+          autofocus
+          class="mb-3"
+          data-testid="field-template-name"
+        />
+        <v-text-field
+          v-model="displayName"
+          label="Display name"
+          hint="Shown to users in the create wizard, e.g. Python. No default."
+          persistent-hint
+          class="mb-3"
+          data-testid="field-display-name"
+        />
+        <v-textarea
+          v-model="description"
+          label="Description"
+          hint="What the image contains, e.g. Python 3.13, uv and Node. Default: none."
+          persistent-hint
+          rows="2"
+          auto-grow
+          class="mb-3"
+        />
+        <v-text-field
+          v-model="image"
+          label="Image"
+          hint="Workspace image, ideally with a digest, e.g. ghcr.io/org/devbox-python:1.2.0@sha256:…; it must build on ide-workspaces-devbox-base. New workspaces copy it; workspaces using the template are offered the update. No default."
+          persistent-hint
+          class="mb-4"
+          data-testid="field-image"
+        />
+
+        <div class="text-subtitle-2 mb-2">Defaults and limits</div>
+        <div v-for="f in resourceFields" :key="f.key" class="d-flex flex-wrap ga-3 mb-2">
+          <v-text-field
+            v-model="defaults[f.key]"
+            :label="`${f.label} default`"
+            :hint="`What a new workspace starts with, ${f.example}; at most the limit.`"
+            persistent-hint
+            class="resource-field"
+            :data-testid="`field-default-${f.key}`"
+          />
+          <v-text-field
+            v-model="limits[f.key]"
+            :label="`${f.label} limit`"
+            :hint="`The most a user may choose, ${f.example}. Lowering it does not touch running workspaces.`"
+            persistent-hint
+            class="resource-field"
+            :data-testid="`field-limit-${f.key}`"
+          />
+        </div>
+
+        <div class="d-flex align-center mt-4 mb-1">
+          <div class="text-subtitle-2">Environment variables</div>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            size="small"
+            :prepend-icon="mdiPlus"
+            data-testid="add-env"
+            @click="env.push({ name: '', value: '' })"
+          >
+            Add
+          </v-btn>
+        </div>
+        <p class="text-caption text-medium-emphasis mb-2">
+          Set in every workspace of this template, e.g. TZ=Europe/Berlin. Default: none. Rows
+          without a name are dropped.
+        </p>
+        <div v-for="(e, i) in env" :key="i" class="d-flex ga-2 align-center">
+          <v-text-field
+            v-model="e.name"
+            label="Name"
+            density="compact"
+            hide-details
+            :data-testid="`env-name-${i}`"
+          />
+          <v-text-field
+            v-model="e.value"
+            label="Value"
+            density="compact"
+            hide-details
+            :data-testid="`env-value-${i}`"
+          />
+          <v-btn
+            :icon="mdiDelete"
+            variant="text"
+            size="small"
+            :aria-label="`Remove ${e.name || 'the variable'}`"
+            @click="env.splice(i, 1)"
+          />
+        </div>
+
+        <v-checkbox
+          v-model="deprecated"
+          label="Deprecated"
+          hint="Not offered for new workspaces or template switches; workspaces that use it keep running. Default: off."
+          persistent-hint
+          class="mt-3"
+          data-testid="field-deprecated"
+        />
+        <ErrorAlert :error="error" class="mt-3" />
+      </v-card-text>
+
+      <v-card-actions>
+        <v-spacer />
+        <v-btn variant="text" @click="open = false">Cancel</v-btn>
+        <v-btn
+          color="primary"
+          :loading="busy"
+          :disabled="!valid"
+          data-testid="save-template"
+          @click="save"
+        >
+          {{ editing ? 'Save' : 'Create' }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+</template>
+
+<style scoped>
+.resource-field {
+  flex: 1 1 220px;
+}
+</style>

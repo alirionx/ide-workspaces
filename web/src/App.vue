@@ -6,6 +6,7 @@ import {
   mdiLogout,
   mdiLogoutVariant,
   mdiMonitorDashboard,
+  mdiShapeOutline,
   mdiThemeLightDark,
   mdiViewList,
 } from '@mdi/js';
@@ -63,6 +64,12 @@ async function signOut(everywhere: boolean): Promise<void> {
           :to="{ name: 'all-workspaces' }"
           :prepend-icon="mdiViewList"
           title="All workspaces"
+        />
+        <v-list-item
+          v-if="auth.isAdmin"
+          :to="{ name: 'templates' }"
+          :prepend-icon="mdiShapeOutline"
+          title="Templates"
         />
         <v-list-item
           v-if="auth.isAdmin"

@@ -40,6 +40,12 @@ export const router = createRouter({
       meta: { admin: true },
     },
     {
+      path: '/admin/templates',
+      name: 'templates',
+      component: () => import('../views/TemplatesView.vue'),
+      meta: { admin: true },
+    },
+    {
       path: '/admin/users',
       name: 'users',
       component: () => import('../views/UsersView.vue'),
