@@ -7,7 +7,7 @@ ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot
 # ---- SPA -----------------------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS web
 WORKDIR /src/web
-COPY web/package.json web/pnpm-lock.yaml ./
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 # Node 26 ships without Corepack: install the pnpm version pinned in packageManager.
 RUN npm install --global --no-fund --no-audit "$(node -p 'require("./package.json").packageManager')" \
     && pnpm install --frozen-lockfile

@@ -1,0 +1,4 @@
+# Security overrides for transitive dependencies (FP6-F-05). Drop an entry once the parent ships the fix.
+overrides:
+  # monaco-editor 0.58.0 pins dompurify 3.4.17 (GHSA-qm7q-q8h9-jg8q and a high SAFE_FOR_TEMPLATES bypass).
+  dompurify: '>=3.5.1'
