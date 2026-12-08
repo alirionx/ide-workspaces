@@ -73,7 +73,7 @@ func load(t *testing.T) map[string]map[string]entry {
 
 // TestEntriesComplete checks that every entry carries version, source and a verification date (NF-24).
 func TestEntriesComplete(t *testing.T) {
-	datasources := map[string]bool{"github-releases": true, "docker": true, "helm": true}
+	datasources := map[string]bool{"github-releases": true, "docker": true, "helm": true, "go": true}
 	for group, entries := range load(t) {
 		for name, e := range entries {
 			key := group + "." + name

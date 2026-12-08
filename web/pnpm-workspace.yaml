@@ -2,3 +2,8 @@
 overrides:
   # monaco-editor 0.58.0 pins dompurify 3.4.17 (GHSA-qm7q-q8h9-jg8q and a high SAFE_FOR_TEMPLATES bypass).
   dompurify: '>=3.5.1'
+
+# Releases younger than three days are not installed (minutes), like minimumReleaseAge in
+# renovate.json: new releases get time for their first fixes and for compromised versions to be
+# pulled (ADR-0016).
+minimumReleaseAge: 4320

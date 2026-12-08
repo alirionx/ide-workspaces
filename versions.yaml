@@ -5,11 +5,12 @@
 #   Go and Go modules          go.mod
 #   Node, pnpm, npm packages   web/package.json (engines, packageManager, dependencies)
 #   Container base images      Dockerfile and images/*/Dockerfile (ARG lines)
-# Renovate updates all of them (renovate.json).
+# make versions-report finds newer versions of all of them with Renovate, run locally
+# (renovate.json, docs/maintenance.md, ADR-0016).
 #
 # Every entry has:
 #   version   the pinned version, exactly as the upstream project tags it
-#   source    where newer versions come from (datasource: github-releases | docker | helm, package)
+#   source    where newer versions come from (datasource: github-releases | docker | helm | go, package)
 #   verified  when the version was last checked against its upstream (docs, CRDs, live test)
 #   note      optional: couplings and caveats
 #
@@ -148,6 +149,29 @@ tools:
       package: zricethezav/gitleaks
     verified: 2026-12-04
     note: Runs in Docker (make secrets-scan).
+  renovate:
+    version: 45.20.7
+    source:
+      datasource: docker
+      package: renovate/renovate
+    verified: 2026-12-08
+    note: >-
+      Runs in Docker with --platform=local and the repository mounted read-only (make
+      versions-report, ADR-0016); only looks up versions, opens no pull requests.
+  trivy:
+    version: 0.77.0
+    source:
+      datasource: docker
+      package: aquasec/trivy
+    verified: 2026-12-08
+    note: Runs in Docker over the locally built images (make image-scan, ADR-0016).
+  govulncheck:
+    version: v1.10.0
+    source:
+      datasource: go
+      package: golang.org/x/vuln
+    verified: 2026-12-08
+    note: Run with go run golang.org/x/vuln/cmd/govulncheck@<version> (make vulncheck, ADR-0016).
   kubebuilder:
     version: v4.16.0
     source:

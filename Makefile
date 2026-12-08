@@ -98,6 +98,22 @@ check-generated: manifests generate ## Fail if generated files are not committed
 secrets-scan: ## Scan the Git history and the working tree for secrets with gitleaks (Docker).
 	hack/secrets-scan.sh
 
+.PHONY: versions-report
+versions-report: ## Write docs/versions-report.md: newer versions of all dependencies (Renovate in Docker, read-only).
+	hack/versions-report.sh
+
+.PHONY: deps-update
+deps-update: ## Update Go modules (patch) and npm packages (within their ranges); then run lint, test, e2e.
+	hack/deps-update.sh
+
+.PHONY: vulncheck
+vulncheck: ## Check Go and npm dependencies for known vulnerabilities (govulncheck, pnpm audit).
+	hack/vulncheck.sh
+
+.PHONY: image-scan
+image-scan: ## Scan the locally built images for known vulnerabilities (Trivy in Docker).
+	hack/image-scan.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX)
+
 ##@ Build
 
 .PHONY: web-install
