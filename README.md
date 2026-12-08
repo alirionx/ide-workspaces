@@ -14,6 +14,7 @@ own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources
 | [docs/install.md](docs/install.md) | Installing on a cluster, or trying it on kind |
 | [docs/architecture.md](docs/architecture.md) | Components, ownership and the main flows |
 | [docs/auth.md](docs/auth.md) | Sign-in and workspace access in detail |
+| [docs/security-review-0.1.0.md](docs/security-review-0.1.0.md) | Security review of release 0.1.0 and accepted risks |
 
 ## Repository layout
 

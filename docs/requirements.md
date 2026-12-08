@@ -533,6 +533,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Acceptance criteria**
 
+- [x] The security review against NF-01 to NF-07 and the gitleaks scan pass ([security-review-0.1.0.md](security-review-0.1.0.md), 2026-12-08).
 - [ ] A fresh install on kind following only `docs/install.md` works end to end.
 - [ ] The Playwright test passes in CI.
 - [ ] The chart passes `helm lint` and installs with the default values plus base domain and initial admin.
