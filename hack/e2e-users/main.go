@@ -17,10 +17,14 @@ limitations under the License.
 // Command e2e-users creates and removes the local users of the end-to-end test (FP6-F-03) with
 // the web UI's own store, so the test needs no admin password and works on any kind cluster.
 //
-//	e2e-users create <name>...   creates local users with random passwords; prints JSON
-//	e2e-users delete <name>...   deletes them with their workspaces and volumes
+//	e2e-users create <name>[:admin]...   creates local users (admins with ":admin") with random
+//	                                     passwords; prints JSON
+//	e2e-users delete <name>...           deletes them with their workspaces and volumes
+//	e2e-users delete-template <name>...  deletes templates the test created in the UI (FP8-F-10)
 //
 // It only ever deletes users it created itself: they carry the label ide.appscape.xyz/e2e.
+// Templates created in the UI carry no label; it deletes only names with the test's prefix "e2e"
+// that are not managed by Helm.
 package main
 
 import (
@@ -30,6 +34,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -43,10 +48,12 @@ import (
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 )
 
-// labelE2E marks the users of the end-to-end test with the value "true".
+// labelE2E marks the users of the end-to-end test with the value "true"; testPrefix starts the
+// names of the templates it creates.
 const (
-	labelE2E = "ide.appscape.xyz/e2e"
-	yes      = "true"
+	labelE2E   = "ide.appscape.xyz/e2e"
+	yes        = "true"
+	testPrefix = "e2e"
 )
 
 // Credentials of a created user, printed as JSON.
@@ -100,6 +107,13 @@ func run(ctx context.Context, namespace, command string, names []string) error {
 		// The random passwords of throwaway kind users go to the calling test only, never to a log.
 		return json.NewEncoder(os.Stdout).Encode(out) //nolint:gosec // G117: see above
 
+	case "delete-template":
+		var errs []error
+		for _, name := range names {
+			errs = append(errs, removeTemplate(ctx, store, name))
+		}
+		return errors.Join(errs...)
+
 	case "delete":
 		var errs []error
 		for _, name := range names {
@@ -111,8 +125,13 @@ func run(ctx context.Context, namespace, command string, names []string) error {
 	}
 }
 
-// create makes a local user who may sign in without a password change.
-func create(ctx context.Context, store *k8s.Store, name string) (Credentials, error) {
+// create makes a local user who may sign in without a password change; "name:admin" an admin.
+func create(ctx context.Context, store *k8s.Store, arg string) (Credentials, error) {
+	name, admin := strings.CutSuffix(arg, ":admin")
+	role := idev1alpha1.RoleUser
+	if admin {
+		role = idev1alpha1.RoleAdmin
+	}
 	if err := naming.ValidateNewUsername(name); err != nil {
 		return Credentials{}, err
 	}
@@ -128,7 +147,7 @@ func create(ctx context.Context, store *k8s.Store, name string) (Credentials, er
 		Name:   name,
 		Labels: map[string]string{labelE2E: yes},
 		Spec: idev1alpha1.WorkspaceUserSpec{
-			DisplayName: "E2E " + name, Role: idev1alpha1.RoleUser,
+			DisplayName: "E2E " + name, Role: role,
 			Auth: idev1alpha1.UserAuth{Type: idev1alpha1.AuthLocal, Local: &idev1alpha1.LocalAuth{
 				PasswordSecretRef: idev1alpha1.SecretReference{Name: naming.PasswordSecretName(name)},
 			}},
@@ -141,6 +160,23 @@ func create(ctx context.Context, store *k8s.Store, name string) (Credentials, er
 		return Credentials{}, fmt.Errorf("storing the password of %s: %w", name, err)
 	}
 	return Credentials{Username: name, Password: password}, nil
+}
+
+// removeTemplate deletes a template the test created, also when a failed run left it behind.
+func removeTemplate(ctx context.Context, store *k8s.Store, name string) error {
+	if !strings.HasPrefix(name, testPrefix) {
+		return fmt.Errorf("refusing to delete the template %s: it lacks the test's prefix %q", name, testPrefix)
+	}
+	t, err := store.GetTemplate(ctx, name)
+	if errors.Is(err, k8s.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if t.Labels[naming.LabelManagedBy] != "" {
+		return fmt.Errorf("refusing to delete the template %s: it is managed by %s", name, t.Labels[naming.LabelManagedBy])
+	}
+	return store.DeleteTemplate(ctx, t)
 }
 
 // remove deletes a user of the test with everything in its namespace: workspaces with their data,

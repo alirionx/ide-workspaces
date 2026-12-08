@@ -1,5 +1,6 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { users, type Credentials } from './users';
+import { expect, test } from '@playwright/test';
+import { newPage, openWorkspace, signIn, startTimeout } from './helpers';
+import { users } from './users';
 
 // The main flow of release 0.1.0 (FP6-F-03): sign in, create a workspace with preview, open it,
 // stop and start it, refuse a second user (403), delete it with its data. All status changes are
@@ -7,28 +8,6 @@ import { users, type Credentials } from './users';
 test.describe.configure({ mode: 'serial' });
 
 const workspace = 'demo';
-const startTimeout = 5 * 60_000;
-
-async function signIn(page: Page, user: Credentials): Promise<void> {
-  await page.goto('/login');
-  const username = page.getByLabel('Username');
-  const password = page.getByLabel('Password', { exact: true });
-  // Vuetify sets the autofocus once the field becomes visible, which can be after Playwright
-  // focused the password field: the password then ends up in the username. Wait for it first.
-  await expect(username).toBeFocused();
-  await username.fill(user.username);
-  await password.fill(user.password);
-  await expect(username).toHaveValue(user.username);
-  // Only "not empty": a failing expectation would print the password into the CI log.
-  await expect(password).not.toHaveValue('');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
-}
-
-async function newPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
-  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
-  return context.newPage();
-}
 
 test('a user manages a workspace; another user cannot enter it', async ({ browser, baseURL }) => {
   const [owner, other] = users();
@@ -61,12 +40,7 @@ test('a user manages a workspace; another user cannot enter it', async ({ browse
   });
 
   await test.step('open', async () => {
-    const [tab] = await Promise.all([
-      page.context().waitForEvent('page'),
-      card.getByTestId('open').click(),
-    ]);
-    // The workspace cookie is set through the callback; code-server's workbench then loads.
-    await expect(tab.locator('.monaco-workbench')).toBeVisible({ timeout: 2 * 60_000 });
+    const tab = await openWorkspace(page, () => card.getByTestId('open').click());
     expect(new URL(tab.url()).host).toBe(new URL(url).host);
     await tab.close();
   });

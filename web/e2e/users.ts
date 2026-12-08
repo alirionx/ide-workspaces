@@ -13,7 +13,20 @@ const command = process.env.E2E_USERS_BIN ?? `${root}bin/e2e-users`;
 
 // Passed from the global setup to the test workers and the teardown.
 const envKey = 'E2E_USERS';
+const runKey = 'E2E_RUN';
 
+// startRun remembers the random id of this run, which names its users and template.
+export function startRun(run: string): void {
+  process.env[runKey] = run;
+}
+
+// templateName is the template the admin flow creates; hack/e2e-users deletes only names with the
+// prefix "e2e".
+export function templateName(): string {
+  return `${process.env[runKey] ?? 'e2e'}t`;
+}
+
+// createUsers creates local users; "name:admin" makes an admin.
 export function createUsers(names: string[]): Credentials[] {
   const out = execFileSync(command, ['create', ...names], { encoding: 'utf8' });
   process.env[envKey] = out;
@@ -23,6 +36,13 @@ export function createUsers(names: string[]): Credentials[] {
 export function deleteUsers(): void {
   const names = users().map((u) => u.username);
   if (names.length > 0) execFileSync(command, ['delete', ...names], { stdio: 'inherit' });
+}
+
+// deleteTemplate removes the admin flow's template, also after a failure.
+export function deleteTemplate(): void {
+  if (process.env[runKey]) {
+    execFileSync(command, ['delete-template', templateName()], { stdio: 'inherit' });
+  }
 }
 
 export function users(): Credentials[] {
