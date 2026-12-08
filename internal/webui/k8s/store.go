@@ -56,8 +56,11 @@ type Store struct {
 	// Client reads WorkspaceUsers and Workspaces from the cache and Secrets and volumes from the
 	// API server; it writes to the API server.
 	Client client.Client
-	// SystemNamespace holds the password Secrets and the keys.
+	// SystemNamespace holds the keys and the initial admin's password.
 	SystemNamespace string
+	// PasswordNamespace holds the users' password Secrets, apart from the TLS key, DNS token and
+	// other Secrets of the system namespace (ADR-0014); empty means SystemNamespace.
+	PasswordNamespace string
 	// Logs reads container logs for the diagnostics (FP5-F-08).
 	Logs LogReader
 }
@@ -215,7 +218,7 @@ func (s *Store) DeleteUser(ctx context.Context, user *idev1alpha1.WorkspaceUser)
 // PasswordHash returns the stored password hash of a local user, or ErrNotFound.
 func (s *Store) PasswordHash(ctx context.Context, username string) (string, error) {
 	secret := &corev1.Secret{}
-	key := client.ObjectKey{Namespace: s.SystemNamespace, Name: naming.PasswordSecretName(username)}
+	key := client.ObjectKey{Namespace: s.passwordNamespace(), Name: naming.PasswordSecretName(username)}
 	if err := s.Client.Get(ctx, key, secret); err != nil {
 		return "", notFound(err)
 	}
@@ -229,7 +232,7 @@ func (s *Store) PasswordHash(ctx context.Context, username string) (string, erro
 // SetPasswordHash creates or replaces the password Secret of a local user.
 func (s *Store) SetPasswordHash(ctx context.Context, username, hash string) error {
 	secret := &corev1.Secret{
-		Name: naming.PasswordSecretName(username), Namespace: s.SystemNamespace,
+		Name: naming.PasswordSecretName(username), Namespace: s.passwordNamespace(),
 		Labels: map[string]string{naming.LabelManagedBy: naming.ManagedByWebUI, naming.LabelUser: username},
 		Type:   corev1.SecretTypeOpaque,
 		Data:   map[string][]byte{passwordHashKey: []byte(hash)},
@@ -249,8 +252,15 @@ func (s *Store) SetPasswordHash(ctx context.Context, username, hash string) erro
 
 // DeletePasswordSecret removes the password Secret of a user, if any.
 func (s *Store) DeletePasswordSecret(ctx context.Context, username string) error {
-	secret := &corev1.Secret{Name: naming.PasswordSecretName(username), Namespace: s.SystemNamespace}
+	secret := &corev1.Secret{Name: naming.PasswordSecretName(username), Namespace: s.passwordNamespace()}
 	return client.IgnoreNotFound(s.Client.Delete(ctx, secret))
+}
+
+func (s *Store) passwordNamespace() string {
+	if s.PasswordNamespace != "" {
+		return s.PasswordNamespace
+	}
+	return s.SystemNamespace
 }
 
 // EnsureSecretValue returns the value under key in a Secret of the system namespace, creating the

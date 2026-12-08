@@ -67,6 +67,15 @@ webui:
     # Port of the workspace access check (/authz), reached only by the Gateway's extAuth on the
     # workspaces listener (ADR-0010).
     authzPort: 8081
+  # Namespace of the users' password Secrets, apart from the TLS key, the Cloudflare token and the
+  # other Secrets of the release namespace (ADR-0014). The web UI may only read and write Secrets
+  # there; in the release namespace it reads only its keys and the initial admin's password.
+  passwordNamespace:
+    # Name; default <release>-passwords.
+    name: ""
+    # Create the namespace with the chart; default true. It is kept on uninstall
+    # (helm.sh/resource-policy: keep), so local users keep their passwords across a reinstall.
+    create: true
   # The first admin, created on the first start when no admin exists (FP4-F-02). The admin must
   # change the password at the first sign-in.
   initialAdmin:

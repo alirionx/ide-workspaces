@@ -53,7 +53,7 @@ Browser ──HTTPS──▶ Envoy Gateway ── app.<base domain> ──▶ We
                home on PVC                       PVC, Deployment, Service, HTTPRoute
 ```
 
-- The backend writes only custom resources (and password Secrets in the system namespace); the operator owns all other Kubernetes resources.
+- The backend writes only custom resources (and password Secrets in their own namespace, ADR-0014); the operator owns all other Kubernetes resources.
 - One Go module with two binaries (`cmd/operator`, `cmd/webui`) sharing `api/v1alpha1`; the SPA lives in `web/` and is embedded via `go:embed`; one Helm chart in `charts/ide-workspaces`. Go module `github.com/alirionx/ide-workspaces`; repository github.com/alirionx/ide-workspaces (public).
 
 ## Tech stack

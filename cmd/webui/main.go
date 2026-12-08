@@ -60,6 +60,7 @@ type options struct {
 	shutdownTimeout       time.Duration
 	baseDomain            string
 	systemNamespace       string
+	passwordNamespace     string
 	keysSecret            string
 	admin                 auth.InitialAdmin
 	extraOrigins          string
@@ -77,7 +78,9 @@ func main() {
 		"How long to wait for open requests on shutdown.")
 	flag.StringVar(&o.baseDomain, "base-domain", "", "Base domain of the app and workspace hosts (required).")
 	flag.StringVar(&o.systemNamespace, "system-namespace", os.Getenv("POD_NAMESPACE"),
-		"Namespace of the password Secrets and keys; defaults to $POD_NAMESPACE.")
+		"Namespace of the keys and the initial admin's password; defaults to $POD_NAMESPACE.")
+	flag.StringVar(&o.passwordNamespace, "password-namespace", "",
+		"Namespace of the users' password Secrets (ADR-0014); defaults to the system namespace.")
 	flag.StringVar(&o.keysSecret, "keys-secret", "ide-workspaces-keys",
 		"Secret with the master key of cookies and tokens; created on first start.")
 	flag.StringVar(&o.admin.Username, "initial-admin-username", naming.InitialAdminUsername,
@@ -161,7 +164,8 @@ func run(o options, log *slog.Logger) error {
 		return errors.New("the Kubernetes cache did not sync")
 	}
 	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
-		Logs: k8s.ClientsetLogs{Clientset: clientset}}
+		PasswordNamespace: o.passwordNamespace,
+		Logs:              k8s.ClientsetLogs{Clientset: clientset}}
 
 	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
 	if err != nil {

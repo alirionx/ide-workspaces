@@ -17,3 +17,5 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0011](0011-sessions-keys-and-sign-in-limits.md) | Sessions, keys, CSRF and sign-in limits without shared state | accepted |
 | [0012](0012-initial-admin-named-admin.md) | The initial admin is named "admin" | accepted |
 | [0013](0013-workspace-api-details.md) | Workspace API: creating, previews, YAML view and the event stream | accepted |
+| [0014](0014-password-secrets-in-their-own-namespace.md) | Password Secrets in their own namespace | accepted |
+| [0015](0015-accepted-risks-of-release-0.1.0.md) | Accepted risks of release 0.1.0 | accepted |

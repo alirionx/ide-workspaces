@@ -2,6 +2,8 @@
 {{- $name := include "ide-workspaces.name" $ctx }}
 {{- $oidc := .Values.webui.oidc }}
 {{- $admin := .Values.webui.initialAdmin }}
+{{- $adminSecret := $admin.existingSecret | default (printf "%s-initial-admin" .Release.Name) }}
+{{- $passwordNS := include "ide-workspaces.passwordNamespace" . }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -64,8 +66,10 @@ subjects:
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
 ---
-# Password Secrets, the keys and the initial admin password in the release namespace. Secrets are
-# read by name only: no list or watch, so the web UI cannot enumerate other Secrets.
+# In the release namespace the web UI reads only its keys and the initial admin's password, and
+# creates them on the first start; the TLS key, the Cloudflare token and other Secrets there stay
+# out of its reach (ADR-0014). RBAC cannot restrict create by name; creating fails for existing
+# names, so it cannot overwrite them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -76,7 +80,11 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["get", "create", "update", "delete"]
+    resourceNames: [{{ printf "%s-keys" .Release.Name | quote }}, {{ $adminSecret | quote }}]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -129,7 +137,8 @@ spec:
             - --keys-secret={{ .Release.Name }}-keys
             - --initial-admin-username={{ $admin.username }}
             - {{ printf "--initial-admin-email=%s" $admin.email | quote }}
-            - --initial-admin-secret={{ $admin.existingSecret | default (printf "%s-initial-admin" .Release.Name) }}
+            - --initial-admin-secret={{ $adminSecret }}
+            - --password-namespace={{ $passwordNS }}
             {{- with .Values.webui.extraOrigins }}
             - --extra-origins={{ join "," . }}
             {{- end }}

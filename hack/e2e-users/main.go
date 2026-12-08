@@ -56,9 +56,9 @@ type Credentials struct {
 }
 
 func main() {
-	namespace := flag.String("system-namespace", "ide-workspaces-system", "namespace of the password Secrets")
+	namespace := flag.String("password-namespace", "ide-workspaces-passwords", "namespace of the password Secrets")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: e2e-users [-system-namespace ns] create|delete <name>...")
+		fmt.Fprintln(os.Stderr, "usage: e2e-users [-password-namespace ns] create|delete <name>...")
 	}
 	flag.Parse()
 	if flag.NArg() < 2 {
@@ -86,7 +86,7 @@ func run(ctx context.Context, namespace, command string, names []string) error {
 	if err != nil {
 		return err
 	}
-	store := &k8s.Store{Client: c, SystemNamespace: namespace}
+	store := &k8s.Store{Client: c, PasswordNamespace: namespace}
 	switch command {
 	case "create":
 		out := make([]Credentials, 0, len(names))

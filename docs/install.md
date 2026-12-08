@@ -19,7 +19,9 @@ system namespace below (`ide-workspaces-system` in the examples):
 - a `Gateway` with the listeners `app` (`app.<base domain>`) and `workspaces` (`*.<base domain>`),
   plus the Envoy Gateway policies for timeouts, access logs and the access check;
 - a wildcard `Certificate` for `*.<base domain>`, and optionally a Let's Encrypt `Issuer`;
-- the workspace template `base` with the matching workspace image.
+- the workspace template `base` with the matching workspace image;
+- the namespace `ide-workspaces-passwords` for the local users' password Secrets, apart from the
+  TLS key and tokens in the system namespace (ADR-0014). It stays on uninstall.
 
 All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui` and
 `-devbox-base`); no pull secret is needed.
@@ -178,7 +180,8 @@ mistyped keys. Settings worth reviewing:
 
 - `operator.egressBlockedCIDRs`: address ranges workspaces must not reach. The defaults cover the
   private ranges, which usually hold the pod, service and node networks. Add yours if they lie
-  outside them. The API server is always blocked.
+  outside them. The API server is always blocked. **If your nodes have public addresses**, add
+  them too (as `/32`), or workspaces can reach the kubelet and NodePorts there (ADR-0015).
 - `workspaceTemplates`: the templates users choose from (see [Templates](#templates)).
 - `gateway.workspaces.maxStreamDuration`: open editors and terminals reconnect, and pass the access
   check again, after this time (default 12 h).
@@ -253,6 +256,27 @@ kubectl -n ide-workspaces-system get pods,gateway,certificate
   workspace image and takes a minute or two.
 - If a workspace stays in *Starting* or shows a problem, open **Diagnostics** on its card. It
   shows the events and the start logs.
+- The access check guards every workspace; code-server itself has no password. Check that its
+  policy is accepted, and that a private window opening a workspace URL lands on the sign-in page:
+
+  ```bash
+  kubectl -n ide-workspaces-system get securitypolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.ancestors[*].conditions[?(@.type=="Accepted")].status}{"\n"}{end}'
+  ```
+
+  It prints `True` for the policy. Check this again after every Envoy Gateway upgrade (ADR-0015).
+
+### Security notes
+
+Release 0.1.0 accepts a few risks that need cluster-side measures to close (ADR-0015):
+
+- The operator holds rights on Deployments, Services, PVCs and HTTPRoutes in every namespace, and
+  the web UI may delete PVCs in every namespace. Both restrict themselves to `ws-*` namespaces in
+  code; protect their service accounts like cluster-admin credentials.
+- Whoever may label namespaces can attach routes to `*.<base domain>`. Grant that right only to
+  cluster admins.
+- Behind a load balancer that translates source addresses, all clients share one address for the
+  sign-in limits. Set `externalTrafficPolicy: Local` on the Gateway's service where your load
+  balancer supports it (ADR-0011).
 
 ## Templates
 
@@ -320,7 +344,8 @@ What an upgrade does:
 
 `helm uninstall ide-workspaces -n ide-workspaces-system` removes the web UI, the operator and the
 Gateway. It leaves these in place: the CRDs, every `WorkspaceUser` and `Workspace`, the user
-namespaces with their pods, and the home volumes. Workspaces are then unreachable, but no data is
+namespaces with their pods, the home volumes, and the namespace `ide-workspaces-passwords` with
+the local users' passwords. Workspaces are then unreachable, but no data is
 lost.
 
 To remove everything, delete it in this order while the operator still runs:
@@ -375,4 +400,5 @@ Then:
 | Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
-| A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` |
+| A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` (public node addresses are not blocked by default) |
+| A user's namespace is not ready (`NamespaceConflict`) | A namespace `ws-<username>` exists that ide-workspaces did not create; the operator leaves it alone. Delete or rename it, or delete the user and choose another name |
