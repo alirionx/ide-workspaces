@@ -357,7 +357,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - **FP0-F-06** MUST provide a GitHub Actions pipeline for lint, tests and image builds; images go to GHCR on `main` and on tags.
 - **FP0-F-07** MUST provide `hack/kind/` that creates a kind cluster with a NetworkPolicy-capable CNI, Envoy Gateway and cert-manager with a self-signed CA. The local base domain is `ide-workspace.127.0.0.1.nip.io` (resolves to 127.0.0.1 also for second-level names, checked 2026-12-04; `localtest.me` answers with `::1` first); the gateway is reachable on the host's ports 80 and 443, and CoreDNS rewrites the base domain to the gateway inside the cluster, so pods (e.g. the backend calling the Dex issuer) reach the same URLs as the browser.
 - **FP0-F-08** MUST create `versions.yaml` with every pinned version and the date it was verified (kind node image, Envoy Gateway with its Gateway API, cert-manager, Dex, code-server, build tools). Versions with a native home stay there and are not copied: Go and Go modules in `go.mod`, Node, pnpm and npm packages in `web/package.json`, base images in the Dockerfiles.
-- **FP0-F-09** MUST provide a Helm chart skeleton `charts/ide-workspaces` that deploys both binaries, with `imagePullSecrets` support (the GHCR packages of the private repository are private); later packs extend it. In kind, images are loaded with `kind load docker-image`.
+- **FP0-F-09** MUST provide a Helm chart skeleton `charts/ide-workspaces` that deploys both binaries, with `imagePullSecrets` support (for private registries; the repository and its GHCR packages are public since 2026-12-08); later packs extend it. In kind, images are loaded with `kind load docker-image`.
 - **FP0-F-10** SHOULD set up Renovate and a gitleaks secret scan (`make secrets-scan`).
 
 **Acceptance criteria**
@@ -630,13 +630,16 @@ These requirements apply to all feature packs and are checked in every pack.
 | HTTP routing in the backend | `net/http` ServeMux of the standard library, no web framework (2026-12-04) |
 | License | Apache-2.0 (2026-12-04) |
 | TypeScript | TypeScript 6 for the SPA (ADR-0006) |
-| Product name and repository | ide-workspaces (renamed from iac-workspaces on 2026-12-04, before any release), private repository [github.com/alirionx/ide-workspaces](https://github.com/alirionx/ide-workspaces), Go module `github.com/alirionx/ide-workspaces`, images under `ghcr.io/alirionx/ide-workspaces-*`, chart `ide-workspaces` (2026-12-04) |
+| Product name and repository | ide-workspaces (renamed from iac-workspaces on 2026-12-04, before any release), public repository (since 2026-12-08) [github.com/alirionx/ide-workspaces](https://github.com/alirionx/ide-workspaces), Go module `github.com/alirionx/ide-workspaces`, images under `ghcr.io/alirionx/ide-workspaces-*`, chart `ide-workspaces` (2026-12-04) |
 | Local base domain | `ide-workspace.127.0.0.1.nip.io` in kind (FP0-F-07) |
+| Release distribution | Images and the chart are public on GHCR; the chart is pushed as an OCI artifact to `oci://ghcr.io/alirionx/charts/ide-workspaces` and attached as `.tgz` to the GitHub release; a `v*` tag pushed by the user publishes them (FP6-F-06, 2026-12-08) |
+| End-to-end tests in CI | The Playwright test on kind runs on pushes to `main` and on version tags, not on pull requests (FP6-F-03, 2026-12-08) |
+| Test cluster for 0.1.0 | kind only; a real cluster follows after the release (2026-12-08) |
 
 ### Open questions
 
 - [ ] Which OIDC provider in production (Keycloak, Authentik, Google, Entra ID)? Not blocking: any OIDC provider works.
-- [ ] Which cluster and StorageClass (does it allow volume expansion)? Needed for FP-6.
+- [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0, which is tested on kind only (2026-12-08).
 - [ ] Docker inside workspaces (FP-12)?
 - [ ] Backups of home volumes (FP-14) before the first productive use?
 - [ ] Per-user limits (FP-9)?
