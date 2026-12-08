@@ -534,9 +534,9 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 **Acceptance criteria**
 
 - [x] The security review against NF-01 to NF-07 and the gitleaks scan pass ([security-review-0.1.0.md](security-review-0.1.0.md), 2026-12-08).
-- [ ] A fresh install on kind following only `docs/install.md` works end to end.
-- [ ] The Playwright test passes in CI.
-- [ ] The chart passes `helm lint` and installs with the default values plus base domain and initial admin.
+- [x] A fresh install on kind following only `docs/install.md` works end to end (fresh clone of `v0.1.0`, "Trying it on kind" with the published chart and images, main flow passed, 2026-12-08).
+- [x] The Playwright test passes in CI (job "End-to-end (kind, Playwright)" on `main` and on the tag `v0.1.0`, 2026-12-08).
+- [x] The chart passes `helm lint` and installs with the default values plus base domain and initial admin (`oci://ghcr.io/alirionx/charts/ide-workspaces` 0.1.0, 2026-12-08).
 
 ## 7. Non-functional requirements
 
