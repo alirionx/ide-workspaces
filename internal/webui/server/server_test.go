@@ -100,7 +100,8 @@ func TestRoutes(t *testing.T) {
 			if tt.wantCaching != "" && res.Header.Get("Cache-Control") != tt.wantCaching {
 				t.Errorf("Cache-Control = %q, want %q", res.Header.Get("Cache-Control"), tt.wantCaching)
 			}
-			if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+			if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Content-Type-Options") != "nosniff" ||
+				res.Header.Get("Strict-Transport-Security") == "" {
 				t.Errorf("security headers missing: %v", res.Header)
 			}
 		})

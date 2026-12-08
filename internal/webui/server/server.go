@@ -169,4 +169,8 @@ func setSecurityHeaders(h http.Header) {
 		"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
+	// The app is HTTPS only (the Gateway redirects HTTP); browsers ignore the header over plain
+	// HTTP in local development. Without includeSubDomains: other hosts under the base domain are
+	// not the app's to decide (FP6-F-05).
+	h.Set("Strict-Transport-Security", "max-age=31536000")
 }
