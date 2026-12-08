@@ -574,12 +574,12 @@ Changing a template's image marks the workspaces using it with "Update available
 
 **Acceptance criteria**
 
-- [ ] An admin sees the workspaces of two users on "All workspaces", filters them, and status changes appear without reload.
-- [ ] An admin stops, starts, resizes and deletes another user's workspace; each change appears in the audit log with the admin and the owner.
-- [ ] An admin creates a workspace for another user, who sees it on their dashboard and can open it.
-- [ ] An admin creates, edits, deprecates and deletes a template; a deprecated template is not offered for new workspaces; a template in use cannot be deleted.
-- [ ] Templates from the Helm values are read-only in the UI and the API.
-- [ ] A user gets 403 on every admin route; table-driven unit tests cover every admin handler.
+- [x] An admin sees the workspaces of two users on "All workspaces", filters them, and status changes appear without reload (acceptance run on kind, 2026-12-09).
+- [x] An admin stops, starts, resizes and deletes another user's workspace; each change appears in the audit log with the admin and the owner (acceptance run on kind, 2026-12-09; the audit event now carries the resources as well).
+- [x] An admin creates a workspace for another user, who sees it on their dashboard and can open it (end-to-end test `admin-flow.spec.ts`).
+- [x] An admin creates, edits, deprecates and deletes a template; a deprecated template is not offered for new workspaces; a template in use cannot be deleted (end-to-end test and acceptance run on kind: hidden in the wizard, 422 on create, 409 on deleting a template in use, 2026-12-09).
+- [x] Templates from the Helm values are read-only in the UI and the API (end-to-end test; 409 on PATCH and DELETE on kind, 2026-12-09).
+- [x] A user gets 403 on every admin route; table-driven unit tests cover every admin handler (`admin_workspaces_test.go`, `admin_templates_test.go`).
 
 ## 7. Non-functional requirements
 

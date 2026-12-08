@@ -66,7 +66,7 @@ Every resource has exactly one writer (hard rule 2), which keeps the two binarie
 | `WorkspaceUser` spec, `status.mustChangePassword`, `sessionsValidAfter`, `lastLogin` | Web UI | `ide-webui` |
 | `Workspace` spec and annotations (`delete-data`, `adopt-volume`, `restart-requested-at`) | Web UI; admins may also use `kubectl` | `ide-webui` |
 | Password Secrets, `<release>-keys`, `<release>-initial-admin` | Web UI | `ide-webui` |
-| `WorkspaceTemplate` | Admins (Helm values or `kubectl`) | |
+| `WorkspaceTemplate` | Admins: Helm values or `kubectl`; templates not managed by Helm also in the UI (ADR-0017) | `ide-webui` for UI changes |
 | User namespace, LimitRange, NetworkPolicy, `WorkspaceUser` status | Operator | `ide-operator` |
 | PVC, Deployment, Service, HTTPRoute, `Workspace` status, finalizers | Operator | `ide-operator` |
 
@@ -172,11 +172,30 @@ sequenceDiagram
     W-->>B: SSE upsert events → the card updates
 ```
 
-- The user and namespace always come from the session, never from the request (hard rule 5).
-  Another user's workspace answers `404`. Values beyond the template's limits, a foreign image or
+- The user and namespace always come from the session, never from the request (hard rule 5). The
+  only exception are the admin routes, see [Administration](#administration). Another user's
+  workspace answers `404`. Values beyond the template's limits, a foreign image or
   an invalid name answer `422`.
 - Every change shows a diff first. The SPA asks for a dry run of the same request and shows the
   before and after YAML (NF-09). Changes are written with server-side apply.
+
+## Administration
+
+Admins manage every workspace and the templates in the UI (FP-8, ADR-0017):
+
+- **Routes under `/api/admin/`** check the admin role first; everyone else gets `403`. Only on
+  `/api/admin/users/{owner}/…` does the owner come from the path, after that check. The same
+  handlers as for `/api/workspaces` then run for that owner, with the same template limits, image
+  rule, dry-run previews and data safety.
+- **All workspaces:** `GET /api/admin/workspaces` lists the workspaces of all users with their
+  owner, and `GET /api/admin/events` streams their changes from all user namespaces. A workspace
+  for another user needs an enabled user whose namespace is ready (`409` otherwise).
+- **Templates:** `/api/admin/templates` lists the templates with their source and usage, and
+  creates, edits, deprecates and deletes those that Helm does not manage. Templates with the label
+  `app.kubernetes.io/managed-by: Helm` answer `409` to every write. A template in use cannot be deleted
+  (`409`). A deprecated template is refused for new workspaces and template switches (`422`).
+- **Audit:** every change logs an audit event with the acting user, the owner when it is someone
+  else, and the change.
 
 ## Signing in
 
@@ -218,7 +237,9 @@ The SPA opens one server-sent event stream, `GET /api/events`:
    session. After "sign out everywhere", the stream ends with `signout`.
 
 The route of `/api/events` has its own policy without Envoy's 15-second request timeout (ADR-0009,
-ADR-0013). The SPA reconnects by itself after 1, 3, 10 and 30 seconds.
+ADR-0013). The SPA reconnects by itself after 1, 3, 10 and 30 seconds. The admins' stream of all
+workspaces, `GET /api/admin/events`, works the same way across all user namespaces, shares that
+route, and ends when the user loses the admin role.
 
 ## Availability
 

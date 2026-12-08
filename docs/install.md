@@ -242,7 +242,9 @@ choose a new password, at least 12 characters, right away. The Secret then still
 To set the first password yourself, create a Secret with the key `password` before installing and
 name it in `webui.initialAdmin.existingSecret`.
 
-Under **Users**, the admin creates local users or adjusts users who signed up through OIDC.
+Under **Users**, the admin creates local users or adjusts users who signed up through OIDC. Under
+**All workspaces**, admins see and manage the workspaces of every user and create workspaces for
+them; under **Templates**, they manage the templates (see [Templates](#templates)).
 
 ## 8. Check the installation
 
@@ -305,16 +307,19 @@ workspaceTemplates:
 ```
 
 - Helm owns these templates, so change them in the values, not with `kubectl`, or the next upgrade
-  reverts the change. `base: null` removes the default.
-- Templates you create with `kubectl` (see `config/samples` in the repository) are not touched by
-  Helm.
+  reverts the change. `base: null` removes the default. The **Templates** page shows them read-only,
+  marked **Managed by Helm**.
+- Admins create further templates on the **Templates** page, or with `kubectl` (see
+  `config/samples` in the repository). Helm does not touch them, and the page edits, deprecates and
+  deletes them. A template can be deleted only while no workspace uses it.
 - An image of your own should build on `ide-workspaces-devbox-base`, which runs code-server as user
   `coder` (UID 1000). The workspace runs without privileges, and only `/home/coder` persists. Pods
   in user namespaces get no pull secrets, so the registry must be reachable without credentials.
 - When a template gets a new image, running workspaces keep theirs. Their cards show **Update
   available**, and the user decides when to switch.
-- `deprecated: true` retires a template: it is no longer offered for new workspaces or template
-  switches, while workspaces that use it keep running unchanged.
+- `deprecated: true`, or **Deprecate** on the **Templates** page, retires a template: it is no
+  longer offered for new workspaces or template switches, while workspaces that use it keep running
+  unchanged and show a hint.
 
 ## Upgrading
 
