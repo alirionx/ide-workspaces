@@ -327,6 +327,7 @@ status:
 - One base image with code-server, extended per template; everything a user needs permanently lives in the image, because only `/home/coder` survives a restart.
 - Base: `debian:trixie-slim` (Debian 13; pinned in the image's Dockerfile) with code-server from the official release; user `coder` with UID/GID 1000 and home `/home/coder`.
 - An entrypoint (`tini -- ide-entrypoint`) seeds `/home/coder` (shell rc files, VS Code settings) once, guarded by a marker file and without overwriting existing files, so user changes are never overwritten (ADR-0008).
+- VS Code Workspace Trust stays on: a cloned repository opens in Restricted Mode until the user trusts it, so its tasks and workspace settings do not run code unasked (FP6-F-05, 2026-12-08).
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
 
 ## 6. Feature packs

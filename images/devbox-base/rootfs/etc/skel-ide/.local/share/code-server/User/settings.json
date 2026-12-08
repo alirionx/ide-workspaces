@@ -1,5 +1,5 @@
 {
-  "security.workspace.trust.enabled": false,
+  "security.workspace.trust.enabled": true,
   "telemetry.telemetryLevel": "off",
   "update.mode": "none",
   "workbench.startupEditor": "none",
