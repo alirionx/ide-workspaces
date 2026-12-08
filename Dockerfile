@@ -1,7 +1,7 @@
 # Images of ide-workspaces (FP0-F-04): `--target operator` and `--target webui`.
 # Base image versions live here (versions.yaml, header); Renovate updates them.
 ARG NODE_IMAGE=node:26-alpine
-ARG GO_IMAGE=golang:1.27
+ARG GO_IMAGE=golang:1.27.4
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot
 
 # ---- SPA -----------------------------------------------------------------------------------------
