@@ -58,6 +58,26 @@ type env struct {
 	store *k8s.Store
 	codec *auth.Codec
 	mux   *http.ServeMux
+	// logs holds the JSON log of the workspace API (newWorkspaceEnv only).
+	logs *syncBuffer
+}
+
+// syncBuffer is a buffer that handlers of a test server may write to concurrently.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func user(name string, role idev1alpha1.UserRole) *idev1alpha1.WorkspaceUser {

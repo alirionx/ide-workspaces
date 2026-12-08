@@ -163,12 +163,13 @@ func newWorkspaceEnv(t *testing.T) (*env, *Hub) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log := slog.New(slog.DiscardHandler)
+	logs := &syncBuffer{}
+	log := slog.New(slog.NewJSONHandler(logs, nil))
 	svc, err := auth.NewService(auth.Config{BaseDomain: testBase}, store, codec, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, store: store, codec: codec, mux: http.NewServeMux()}
+	e := &env{t: t, store: store, codec: codec, mux: http.NewServeMux(), logs: logs}
 	hub := NewHub()
 	a := NewWorkspaces(store, svc, hub, testBase, log)
 	a.now = func() time.Time { return time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC) }

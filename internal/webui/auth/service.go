@@ -263,8 +263,15 @@ func (s *Service) RequireSession(next http.Handler) http.Handler {
 // SessionValid reports whether the request's session is still valid, e.g. for a long-lived event
 // stream that must end after "sign out everywhere" or disabling (FP5-F-10).
 func (s *Service) SessionValid(r *http.Request) bool {
-	_, err := s.session(r)
-	return err == nil
+	_, ok := s.SessionPrincipal(r)
+	return ok
+}
+
+// SessionPrincipal returns the signed-in user of a request as it is now, e.g. for an admin's event
+// stream that must end when the user loses the admin role (FP8-F-02).
+func (s *Service) SessionPrincipal(r *http.Request) (Principal, bool) {
+	p, err := s.session(r)
+	return p, err == nil
 }
 
 // RequireAdmin lets only admins through; it must run behind RequireSession.

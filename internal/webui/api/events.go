@@ -27,6 +27,7 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 )
@@ -49,12 +50,17 @@ type Hub struct {
 	closed bool
 }
 
+// subscription receives the changed workspaces of one namespace, or of all user namespaces when
+// namespace is empty (an admin's stream, FP8-F-02).
 type subscription struct {
 	namespace string
-	names     chan string
+	changes   chan workspaceRef
 	resync    chan struct{}
 	done      chan struct{}
 }
+
+// workspaceRef names a changed workspace.
+type workspaceRef struct{ namespace, name string }
 
 // NewHub returns an empty hub.
 func NewHub() *Hub {
@@ -79,17 +85,20 @@ func (h *Hub) notifyObject(obj any) {
 	}
 }
 
-// Notify tells the streams of a namespace that a workspace changed. It never blocks: a stream that
-// lags behind gets a full snapshot instead.
+// Notify tells the streams of a namespace, and those of all namespaces, that a workspace changed.
+// It never blocks: a stream that lags behind gets a full snapshot instead.
 func (h *Hub) Notify(namespace, name string) {
+	if _, ok := naming.UsernameFromNamespace(namespace); !ok {
+		return // the operator never runs a workspace outside a user namespace
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subs {
-		if s.namespace != namespace {
+		if s.namespace != "" && s.namespace != namespace {
 			continue
 		}
 		select {
-		case s.names <- name:
+		case s.changes <- workspaceRef{namespace: namespace, name: name}:
 		default:
 			select {
 			case s.resync <- struct{}{}:
@@ -99,10 +108,11 @@ func (h *Hub) Notify(namespace, name string) {
 	}
 }
 
-// subscribe returns a subscription to the changes of a namespace and a function that ends it.
+// subscribe returns a subscription to the changes of a namespace ("" for all) and a function that
+// ends it.
 func (h *Hub) subscribe(namespace string) (*subscription, func()) {
 	s := &subscription{
-		namespace: namespace, names: make(chan string, subscriptionBuffer),
+		namespace: namespace, changes: make(chan workspaceRef, subscriptionBuffer),
 		resync: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	h.mu.Lock()
@@ -133,18 +143,35 @@ func (h *Hub) Close() {
 	}
 }
 
-// Server-sent events of GET /api/events (FP5-F-10):
+// Server-sent events of GET /api/events (FP5-F-10) and GET /api/admin/events (FP8-F-02):
 //
-//	snapshot  all workspaces of the user, on connect and whenever the stream lagged behind
+//	snapshot  all workspaces of the user (of all users for admins), on connect and whenever the
+//	          stream lagged behind
 //	upsert    one workspace that was created or changed
-//	delete    {"name": …} of a workspace that is gone
+//	delete    {"owner": …, "name": …} of a workspace that is gone
 //	signout   the session ended ("sign out everywhere", disabled); the stream closes
 //
-// The browser's EventSource reconnects by itself and gets a new snapshot.
+// The browser's EventSource reconnects by itself and gets a new snapshot. An admin's stream simply
+// ends when the user is no longer an admin; the reconnect is then refused.
 func (a *Workspaces) events(w http.ResponseWriter, r *http.Request) {
+	a.stream(w, r, naming.Namespace(username(r)), a.snapshot, nil)
+}
+
+func (a *Workspaces) adminEvents(w http.ResponseWriter, r *http.Request) {
+	stillAdmin := func() bool {
+		p, ok := a.auth.SessionPrincipal(r)
+		return ok && p.User.Spec.Role == idev1alpha1.RoleAdmin
+	}
+	a.stream(w, r, "", a.snapshotAll, stillAdmin)
+}
+
+// stream serves an event stream of a namespace ("" for all); allowed, if set, is checked with
+// every heartbeat besides the session.
+func (a *Workspaces) stream(w http.ResponseWriter, r *http.Request, namespace string,
+	list func(*http.Request) ([]WorkspaceResponse, error), allowed func() bool) {
 	user := username(r)
 	rc := http.NewResponseController(w)
-	sub, cancel := a.hub.subscribe(naming.Namespace(user))
+	sub, cancel := a.hub.subscribe(namespace)
 	defer cancel()
 
 	h := w.Header()
@@ -164,12 +191,12 @@ func (a *Workspaces) events(w http.ResponseWriter, r *http.Request) {
 		return rc.Flush()
 	}
 	snapshot := func() error {
-		list, err := a.snapshot(r)
+		out, err := list(r)
 		if err != nil {
 			a.log.Error("Reading the workspaces of an event stream", "user", user, "error", err)
 			return err
 		}
-		return send("snapshot", list)
+		return send("snapshot", out)
 	}
 
 	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil {
@@ -189,19 +216,14 @@ func (a *Workspaces) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.resync:
 			err = snapshot()
-		case name := <-sub.names:
-			ws, getErr := a.store.GetWorkspace(r.Context(), user, name)
-			switch {
-			case errors.Is(getErr, k8s.ErrNotFound):
-				err = send("delete", map[string]string{"name": name})
-			case getErr != nil:
-				err = getErr
-			default:
-				err = send("upsert", a.workspaceResponse(ws))
-			}
+		case ref := <-sub.changes:
+			err = a.sendChange(r, ref, send)
 		case <-heartbeat.C:
 			if !a.auth.SessionValid(r) {
 				_ = send("signout", struct{}{})
+				return
+			}
+			if allowed != nil && !allowed() {
 				return
 			}
 			if _, err = fmt.Fprint(w, ": heartbeat\n\n"); err == nil {
@@ -211,5 +233,19 @@ func (a *Workspaces) events(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+// sendChange sends the current state of a changed workspace from the cache.
+func (a *Workspaces) sendChange(r *http.Request, ref workspaceRef, send func(string, any) error) error {
+	owner, _ := naming.UsernameFromNamespace(ref.namespace)
+	ws, err := a.store.GetWorkspace(r.Context(), owner, ref.name)
+	switch {
+	case errors.Is(err, k8s.ErrNotFound):
+		return send("delete", map[string]string{"owner": owner, "name": ref.name})
+	case err != nil:
+		return err
+	default:
+		return send("upsert", a.workspaceResponse(ws))
 	}
 }

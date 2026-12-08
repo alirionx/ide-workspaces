@@ -17,6 +17,7 @@ limitations under the License.
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -35,8 +36,10 @@ import (
 
 const annotationTrue = "true"
 
-// Workspaces is the workspace API of the signed-in user (FP-5). The user and the namespace always
-// come from the session (FP5-F-01, hard rule 5): another user's workspace does not exist here.
+// Workspaces is the workspace API (FP-5). On /api/workspaces the owner and the namespace always
+// come from the session (FP5-F-01, hard rule 5): another user's workspace does not exist there.
+// Admins reach any user's workspaces through /api/admin with the same handlers and checks
+// (FP8-F-01, ADR-0017).
 type Workspaces struct {
 	store      *k8s.Store
 	auth       *auth.Service
@@ -51,9 +54,12 @@ func NewWorkspaces(store *k8s.Store, authn *auth.Service, hub *Hub, baseDomain s
 	return &Workspaces{store: store, auth: authn, hub: hub, baseDomain: baseDomain, log: log, now: time.Now}
 }
 
-// Register adds the routes; every one needs a session.
+// Register adds the routes; every one needs a session, those under /api/admin an admin.
 func (a *Workspaces) Register(mux *http.ServeMux) {
 	s := func(h http.HandlerFunc) http.Handler { return a.auth.RequireSession(h) }
+	admin := func(h http.HandlerFunc) http.Handler { return a.auth.RequireSession(auth.RequireAdmin(h)) }
+	// The owner of these routes comes from the path, and only after the admin check.
+	of := func(h http.HandlerFunc) http.Handler { return admin(a.asOwner(h)) }
 	mux.Handle("GET /api/templates", s(a.listTemplates))
 	mux.Handle("GET /api/workspaces", s(a.list))
 	mux.Handle("POST /api/workspaces", s(a.create))
@@ -66,6 +72,51 @@ func (a *Workspaces) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/volumes", s(a.listVolumes))
 	mux.Handle("DELETE /api/volumes/{name}", s(a.deleteVolume))
 	mux.Handle("GET /api/events", s(a.events))
+
+	mux.Handle("GET /api/admin/workspaces", admin(a.listAll))
+	mux.Handle("GET /api/admin/events", admin(a.adminEvents))
+	mux.Handle("GET /api/admin/users/{owner}/workspaces", of(a.list))
+	mux.Handle("GET /api/admin/users/{owner}/workspaces/{name}", of(a.get))
+	mux.Handle("PATCH /api/admin/users/{owner}/workspaces/{name}", of(a.update))
+	mux.Handle("POST /api/admin/users/{owner}/workspaces/{name}/restart", of(a.restart))
+	mux.Handle("DELETE /api/admin/users/{owner}/workspaces/{name}", of(a.delete))
+	mux.Handle("GET /api/admin/users/{owner}/workspaces/{name}/diagnostics", of(a.diagnostics))
+	mux.Handle("GET /api/admin/users/{owner}/workspaces/{name}/yaml", of(a.yaml))
+	mux.Handle("GET /api/admin/users/{owner}/volumes", of(a.listVolumes))
+	mux.Handle("DELETE /api/admin/users/{owner}/volumes/{name}", of(a.deleteVolume))
+}
+
+// ownerKey carries the owner of an admin route in the request context.
+type ownerKey struct{}
+
+// asOwner makes the user named in the path the owner of the request; it must run behind
+// RequireAdmin. The user need not exist: an admin can still clean up what a removed user left.
+func (a *Workspaces) asOwner(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("owner")
+		if naming.ValidateUsername(name) != nil {
+			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "there is no user named "+name)
+			return
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), ownerKey{}, name)))
+	}
+}
+
+// owner returns whose workspaces a request addresses: on the admin routes the user set by asOwner,
+// everywhere else the signed-in user. A path value alone never selects an owner (hard rule 5).
+func owner(r *http.Request) string {
+	if o, ok := r.Context().Value(ownerKey{}).(string); ok {
+		return o
+	}
+	return username(r)
+}
+
+// ownerHas starts a message about the owner's resources: "you have" or "alice has".
+func ownerHas(r *http.Request) string {
+	if o := owner(r); o != username(r) {
+		return o + " has"
+	}
+	return "you have"
 }
 
 // Resources are CPU, memory and storage as quantities, e.g. "2", "4Gi", "20Gi".
@@ -99,6 +150,7 @@ type ConditionResponse struct {
 
 // WorkspaceResponse is a workspace as the API shows it.
 type WorkspaceResponse struct {
+	Owner           string              `json:"owner"`
 	Name            string              `json:"name"`
 	Template        string              `json:"template"`
 	Image           string              `json:"image"`
@@ -119,7 +171,7 @@ type WorkspaceResponse struct {
 
 func (a *Workspaces) workspaceResponse(ws *idev1alpha1.Workspace) WorkspaceResponse {
 	r := WorkspaceResponse{
-		Name: ws.Name, Template: ws.Spec.Template, Image: ws.Spec.Image, Running: ws.Spec.Running,
+		Owner: ws.Spec.Owner, Name: ws.Name, Template: ws.Spec.Template, Image: ws.Spec.Image, Running: ws.Spec.Running,
 		Resources: Resources{
 			CPU: ws.Spec.Resources.CPU.String(), Memory: ws.Spec.Resources.Memory.String(), Storage: ws.Spec.Storage.String(),
 		},
@@ -175,10 +227,15 @@ func username(r *http.Request) string {
 	return p.User.Name
 }
 
-// audit logs a change with the acting user (NF-21).
+// audit logs a change with the acting user, and the owner when an admin acts on another user's
+// workspace (NF-21, FP8-F-06).
 func (a *Workspaces) audit(r *http.Request, msg, workspace string, kv ...any) {
-	args := append([]any{"audit", true, "user", username(r), "workspace", workspace}, kv...)
-	a.log.Info(msg, args...)
+	args := []any{"audit", true, "user", username(r)}
+	if o := owner(r); o != username(r) {
+		args = append(args, "owner", o)
+	}
+	args = append(args, "workspace", workspace)
+	a.log.Info(msg, append(args, kv...)...)
 }
 
 func (a *Workspaces) listTemplates(w http.ResponseWriter, r *http.Request) {
@@ -207,28 +264,56 @@ func (a *Workspaces) list(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// snapshot returns the signed-in user's workspaces, sorted by name.
+// snapshot returns the owner's workspaces, sorted by name.
 func (a *Workspaces) snapshot(r *http.Request) ([]WorkspaceResponse, error) {
-	list, err := a.store.ListWorkspaces(r.Context(), username(r))
+	list, err := a.store.ListWorkspaces(r.Context(), owner(r))
 	if err != nil {
 		return nil, err
 	}
+	return a.responses(list), nil
+}
+
+// snapshotAll returns the workspaces of all users, sorted by owner and name (FP8-F-02).
+func (a *Workspaces) snapshotAll(r *http.Request) ([]WorkspaceResponse, error) {
+	list, err := a.store.ListAllWorkspaces(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return a.responses(list), nil
+}
+
+func (a *Workspaces) responses(list []idev1alpha1.Workspace) []WorkspaceResponse {
 	out := make([]WorkspaceResponse, 0, len(list))
 	for i := range list {
 		out = append(out, a.workspaceResponse(&list[i]))
 	}
-	slices.SortFunc(out, func(x, y WorkspaceResponse) int { return strings.Compare(x.Name, y.Name) })
-	return out, nil
+	slices.SortFunc(out, func(x, y WorkspaceResponse) int {
+		if c := strings.Compare(x.Owner, y.Owner); c != 0 {
+			return c
+		}
+		return strings.Compare(x.Name, y.Name)
+	})
+	return out
 }
 
-// target reads the workspace named in the path from the user's namespace; it writes the error
+// listAll lists the workspaces of all users for admins (FP8-F-02).
+func (a *Workspaces) listAll(w http.ResponseWriter, r *http.Request) {
+	out, err := a.snapshotAll(r)
+	if err != nil {
+		httpx.WriteKubeError(w, a.log, "listing all workspaces", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// target reads the workspace named in the path from the owner's namespace; it writes the error
 // response itself. A workspace of another user is simply not found (FP5 acceptance criterion).
 func (a *Workspaces) target(w http.ResponseWriter, r *http.Request) (*idev1alpha1.Workspace, bool) {
 	name := r.PathValue("name")
-	ws, err := a.store.GetWorkspace(r.Context(), username(r), name)
+	ws, err := a.store.GetWorkspace(r.Context(), owner(r), name)
 	switch {
 	case errors.Is(err, k8s.ErrNotFound):
-		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "you have no workspace named "+name)
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, ownerHas(r)+" no workspace named "+name)
 		return nil, false
 	case err != nil:
 		httpx.WriteKubeError(w, a.log, "reading the workspace "+name, err)
@@ -331,7 +416,7 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dryRun := r.URL.Query().Get("dryRun") == annotationTrue
-	user := username(r)
+	user := owner(r)
 	what := "creating the workspace " + req.Name
 
 	ws, volume, err := a.newWorkspace(r, user, &req)
@@ -405,7 +490,7 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 		},
 	}
 	if _, err := a.store.GetWorkspace(r.Context(), user, req.Name); err == nil {
-		return nil, nil, conflictError{msg: "you already have a workspace named " + req.Name}
+		return nil, nil, conflictError{msg: "there is already a workspace named " + req.Name}
 	} else if !errors.Is(err, k8s.ErrNotFound) {
 		return nil, nil, err
 	}
@@ -650,7 +735,7 @@ func (a *Workspaces) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Workspaces) listVolumes(w http.ResponseWriter, r *http.Request) {
-	pvcs, err := a.store.RetainedVolumes(r.Context(), username(r))
+	pvcs, err := a.store.RetainedVolumes(r.Context(), owner(r))
 	if err != nil {
 		httpx.WriteKubeError(w, a.log, "listing your retained volumes", err)
 		return
@@ -668,10 +753,10 @@ func (a *Workspaces) listVolumes(w http.ResponseWriter, r *http.Request) {
 func (a *Workspaces) deleteVolume(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	what := "deleting the retained volume " + name
-	pvc, err := a.store.HomeVolume(r.Context(), username(r), name)
+	pvc, err := a.store.HomeVolume(r.Context(), owner(r), name)
 	if errors.Is(err, k8s.ErrNotFound) || (err == nil && !retained(pvc)) {
 		// A volume of a live workspace is not a retained volume (hard rule 8).
-		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "you have no retained volume named "+name)
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, ownerHas(r)+" no retained volume named "+name)
 		return
 	}
 	if err != nil {

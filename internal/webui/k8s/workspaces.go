@@ -59,6 +59,22 @@ func (s *Store) ListWorkspaces(ctx context.Context, username string) ([]idev1alp
 	return list.Items, nil
 }
 
+// ListAllWorkspaces returns the workspaces of all users from the cache, for admins (FP8-F-02).
+// Workspaces outside user namespaces are left out: the operator never runs them.
+func (s *Store) ListAllWorkspaces(ctx context.Context) ([]idev1alpha1.Workspace, error) {
+	list := &idev1alpha1.WorkspaceList{}
+	if err := s.Client.List(ctx, list); err != nil {
+		return nil, err
+	}
+	out := list.Items[:0]
+	for _, ws := range list.Items {
+		if _, ok := naming.UsernameFromNamespace(ws.Namespace); ok {
+			out = append(out, ws)
+		}
+	}
+	return out, nil
+}
+
 // CreateWorkspace creates a workspace; it returns an AlreadyExists error when the name is taken,
 // so an existing workspace is never changed by a create. With dryRun the API server validates and
 // defaults the workspace without storing it, and ws holds the result.

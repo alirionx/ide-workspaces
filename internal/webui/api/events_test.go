@@ -47,7 +47,12 @@ type stream struct {
 
 func openStream(t *testing.T, e *env, srv *httptest.Server, actor string) *stream {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/events", nil)
+	return openStreamAt(t, e, srv, actor, "/api/events")
+}
+
+func openStreamAt(t *testing.T, e *env, srv *httptest.Server, actor, path string) *stream {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +142,7 @@ func TestEventStream_FP5_F_10(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub.EventHandler().OnDelete(toolscache.DeletedFinalStateUnknown{Key: "ws-alice/api", Obj: gone})
-	if ev := alice.expect("delete"); ev.data != `{"name":"api"}` {
+	if ev := alice.expect("delete"); ev.data != `{"name":"api","owner":"alice"}` {
 		t.Fatalf("delete = %s", ev.data)
 	}
 
