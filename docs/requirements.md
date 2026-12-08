@@ -65,7 +65,7 @@ Teams want reproducible development environments that run in the browser, close 
 | Role | Can |
 | --- | --- |
 | User | Manage and enter their own workspaces; change their own password (local users) |
-| Admin | Additionally manage users (create local users, set roles, disable, reset passwords, delete) and enter any workspace. From FP-8: see and manage all workspaces and templates in the UI |
+| Admin | Additionally manage users (create local users, set roles, disable, reset passwords, delete) and enter any workspace. From FP-8: see and manage all workspaces, create workspaces for users, and manage templates in the UI |
 
 Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 
@@ -95,7 +95,7 @@ Browser ──HTTPS──▶ Envoy Gateway ─── app.<base domain> ───
                                                HTTPRoute                     Workspace
 ```
 
-The web UI writes only `WorkspaceUser` and `Workspace` resources (plus password Secrets); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
+The web UI writes only `WorkspaceUser`, `Workspace` and, from FP-8, `WorkspaceTemplate` resources (plus password Secrets); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
 
 | Component | Responsibility |
 | --- | --- |
@@ -203,7 +203,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 
 | ServiceAccount | Permissions |
 | --- | --- |
-| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read; Secrets: read and write in the password namespace only, and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); Secrets: read and write in the password namespace only, and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
 | Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
@@ -259,12 +259,13 @@ spec:
     cpu: "4"
     memory: 8Gi
     storage: 50Gi
+  deprecated: false            # FP-8: not offered for new workspaces; existing ones keep it
   env:
     - name: TZ
       value: Europe/Berlin
 ```
 
-In release 0.1.0 admins maintain templates with `kubectl` or through Helm values; the template UI follows in FP-8. Every user may use every template.
+Admins maintain templates through the Helm values, with `kubectl`, or from FP-8 in the UI; templates from the Helm values are read-only in the UI (ADR-0017). Every user may use every template that is not deprecated.
 
 ### Workspace (namespaced)
 
@@ -343,8 +344,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-4 | Users and authentication | FP-3 |
 | FP-5 | Workspace UI and API | FP-4 |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | FP-5 |
+| FP-8 | Administration in the UI | FP-6 |
 
-Further packs (FP-7 onwards) are in the outlook, section 8.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8 is specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -538,6 +540,47 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 - [x] The Playwright test passes in CI (job "End-to-end (kind, Playwright)" on `main` and on the tag `v0.1.0`, 2026-12-08).
 - [x] The chart passes `helm lint` and installs with the default values plus base domain and initial admin (`oci://ghcr.io/alirionx/charts/ide-workspaces` 0.1.0, 2026-12-08).
 
+### FP-8: Administration in the UI
+
+**Goal:** admins manage every workspace and the templates in the browser, without `kubectl` (US-09, US-10).
+
+- **FP8-F-01** MUST provide the admin API below. Every route checks the admin role in the backend; the owner comes from the path only on these routes and only after that check. All rules of FP-5 apply unchanged: template limits, naming, image rule, dry-run previews, data safety on delete (ADR-0017).
+- **FP8-F-02** MUST show admins a page "All workspaces": a table of the workspaces of all users with owner, name, phase, template, image, resources and age; filters by owner, phase and template, and a text search; live updates through an event stream of all namespaces (as FP5-F-10).
+- **FP8-F-03** MUST let admins start, stop, restart, resize, grow storage, change template and image, change settings, delete with or without data, and open diagnostics and the YAML view of any workspace, with the dialogs, previews and confirmations of FP-5.
+- **FP8-F-04** MUST let admins create a workspace for another user, choosing the owner in the create wizard; refused with a clear message while the user is disabled or their namespace does not exist yet.
+- **FP8-F-05** MUST let admins list and delete the retained volumes of any user, and reuse one when creating a workspace for that user.
+- **FP8-F-06** MUST log every admin change to another user's workspace or volume, and every template change, as an audit event with the acting admin, the owner and the change (NF-21).
+- **FP8-F-07** MUST provide a template administration: a list with the number of workspaces using each template; create and edit (display name, description, image, defaults, limits, environment variables) with validation (defaults within limits, a valid image reference, names as in section 5); deprecate and restore; delete only while no workspace uses the template.
+- **FP8-F-08** MUST show the templates of the Helm values read-only, marked as managed by Helm; the API refuses to change or delete them (409).
+- **FP8-F-09** MUST add `spec.deprecated` to `WorkspaceTemplate`: deprecated templates are not offered in the create wizard or for template switches and are refused there (422); existing workspaces keep running, stay changeable within the limits, and show a hint that their template is deprecated.
+- **FP8-F-10** SHOULD extend the end-to-end test: an admin sees and stops another user's workspace, and creates, deprecates and deletes a template.
+
+Changing a template's image marks the workspaces using it with "Update available" (FP2-F-07); lowered limits do not touch running workspaces, but their next change must fit.
+
+**REST API (admins only)**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/admin/workspaces` | Workspaces of all users, with owner |
+| GET | `/api/admin/events` | SSE stream of the changes of all workspaces |
+| GET, POST | `/api/admin/users/{owner}/workspaces` | The owner's workspaces; create one for the owner (with `dryRun`) |
+| GET, PATCH, DELETE | `/api/admin/users/{owner}/workspaces/{name}` | As `/api/workspaces/{name}`, for the owner |
+| POST, GET | `/api/admin/users/{owner}/workspaces/{name}/{restart,diagnostics,yaml}` | As for `/api/workspaces/{name}` |
+| GET, DELETE | `/api/admin/users/{owner}/volumes[/{name}]` | The owner's retained volumes |
+| GET, POST | `/api/admin/templates` | All templates with source and usage; create |
+| PATCH, DELETE | `/api/admin/templates/{name}` | Edit, deprecate, restore; delete while unused |
+
+`GET /api/templates` lists only templates that are not deprecated.
+
+**Acceptance criteria**
+
+- [ ] An admin sees the workspaces of two users on "All workspaces", filters them, and status changes appear without reload.
+- [ ] An admin stops, starts, resizes and deletes another user's workspace; each change appears in the audit log with the admin and the owner.
+- [ ] An admin creates a workspace for another user, who sees it on their dashboard and can open it.
+- [ ] An admin creates, edits, deprecates and deletes a template; a deprecated template is not offered for new workspaces; a template in use cannot be deleted.
+- [ ] Templates from the Helm values are read-only in the UI and the API.
+- [ ] A user gets 403 on every admin route; table-driven unit tests cover every admin handler.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -587,7 +630,7 @@ These requirements apply to all feature packs and are checked in every pack.
 ### Outlook after release 0.1.0
 
 - **FP-7: Idle shutdown.** The setting `idleTimeoutMinutes` (template maximum, per-workspace value in the settings), a heartbeat from code-server's activity file, `status.lastActivity`, and the operator stopping idle workspaces; requeue of running workspaces every five minutes. The idle setting appears in the UI only with this pack.
-- **FP-8: Administration in the UI.** All workspaces of all users with filters, and full management of any workspace: start, stop, restart, change resources and storage, delete, diagnostics and YAML view, each admin change with an audit event; template management (create, edit, deprecate) (2026-12-08).
+- **FP-8: Administration in the UI.** Specified in section 6.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
 - **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
 - **FP-11: Image management.** `ImageRepository` resource, Dockerfiles composed from Dev Container Features in linked GitHub or Gitea repositories, built by their CI, digests pinned in templates; as described in the concept draft, including its decisions of 2026-12-04 (GitHub App or PAT, Gitea token; commits directly to `main`; Gitea's package registry).
@@ -644,6 +687,10 @@ These requirements apply to all feature packs and are checked in every pack.
 | Order after 0.1.0 | FP-8 administration, then FP-12 Docker inside workspaces, then FP-14 backups; FP-7 idle shutdown in between as needed (2026-12-08) |
 | Docker inside workspaces | Sysbox `RuntimeClass`, opt-in per template; no privileged containers (FP-12, 2026-12-08) |
 | Backups of home volumes | Platform function in the UI with an S3 target per user, operator-run backup jobs and restore into a new workspace (FP-14, 2026-12-08) |
+| Admin view of workspaces | Own page "All workspaces" with a table and filters; actions reuse the dialogs of FP-5 (FP-8, 2026-12-08) |
+| Workspaces for other users | Admins may create workspaces for enabled users, choosing the owner in the wizard (FP-8, 2026-12-08) |
+| Templates from Helm and the UI | Templates of the Helm values are read-only in the UI; templates created in the UI are fully editable (FP-8, ADR-0017, 2026-12-08) |
+| Retiring templates | `spec.deprecated` hides a template for new workspaces; existing ones keep it; delete only while unused (FP-8, ADR-0017, 2026-12-08) |
 
 ### Open questions
 

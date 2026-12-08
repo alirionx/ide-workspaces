@@ -39,6 +39,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-4 | Users and authentication | done |
 | FP-5 | Workspace UI and API | done |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | done |
+| FP-8 | Administration in the UI (ADR-0017) | planned |
 
 Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-8 administration, FP-9 quotas, FP-10 port forwarding, FP-11 image management, …) in section 8 of the requirements.
 
@@ -69,7 +70,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 ## Hard rules
 
 1. **No database.** All state lives in custom resources (`ide.appscape.xyz/v1alpha1`) and Secrets. The web UI is stateless and runs with several replicas.
-2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace` and password Secrets; the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
+2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace`, `WorkspaceTemplate` (from FP-8, not those of the chart, ADR-0017) and password Secrets; the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
 3. **Pure builders.** Child resources are built by pure functions in `internal/builder` (CR in, objects out), covered by golden-file tests. Reconcilers apply them with server-side apply (field manager `ide-operator`).
 4. **Names come from `internal/naming` only.** Never format a namespace, host or resource name anywhere else.
 5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. Frontend hiding is only cosmetic.
