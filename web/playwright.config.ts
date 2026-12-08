@@ -22,6 +22,8 @@ export default defineConfig({
     baseURL: `https://app.${baseDomain}`,
     // The local CA of hack/kind is not in the browser's trust store.
     ignoreHTTPSErrors: true,
+    // A click that cannot land fails within half a minute, not at the end of the test.
+    actionTimeout: 30_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     launchOptions: {

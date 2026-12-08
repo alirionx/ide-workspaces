@@ -90,6 +90,8 @@ test('an admin manages templates and the workspaces of other users', async ({
     await page.getByTestId(`actions-${template}`).click();
     await page.getByTestId('deprecate').click();
     await expect(templateRow).toContainText('Deprecated');
+    // Reopening the menu while it still fades out can leave it flickering.
+    await expect(page.getByText('Edit', { exact: true })).toBeHidden();
 
     await page.getByTestId(`actions-${template}`).click();
     await page.getByTestId('delete').click();
