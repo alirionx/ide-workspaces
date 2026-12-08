@@ -25,6 +25,7 @@ import (
 	"time"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/webui/httpx"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 )
@@ -105,7 +106,11 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	addr := clientAddress(r)
-	userKey := strings.ToLower(strings.TrimSpace(req.Username))
+	// Failures count per username and client address, so nobody can lock a known user such as
+	// admin out from elsewhere; guessing from many addresses stays bounded by ipLimiter and the
+	// password policy (ADR-0011, FP6-F-05).
+	username := strings.ToLower(strings.TrimSpace(req.Username))
+	userKey := username + "|" + addr
 	if !s.ipLimiter.Add(addr, now) {
 		s.tooMany(w, s.ipLimiter.RetryAfter(addr, now))
 		return
@@ -115,10 +120,10 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, ok := s.checkPassword(r, userKey, req.Password)
+	user, ok := s.checkPassword(r, username, req.Password)
 	if !ok {
 		s.userLimiter.Add(userKey, now)
-		s.log.Info("Sign-in failed", "username", userKey, "client", addr)
+		s.log.Info("Sign-in failed", "username", logUsername(username), "client", addr)
 		httpx.WriteError(w, http.StatusUnauthorized, httpx.CodeUnauthenticated, msgBadCredentials)
 		return
 	}
@@ -256,4 +261,14 @@ func (s *Service) tooMany(w http.ResponseWriter, retryAfter time.Duration) {
 func (s *Service) internalError(w http.ResponseWriter, what string, err error) {
 	s.log.Error("Failed "+what, "error", err)
 	httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, "something went wrong while "+what+"; try again")
+}
+
+// logUsername returns the attempted username of a failed sign-in for the log, or a placeholder if
+// it is no valid username: users who type their password into the username field must not find it
+// in the log (NF-01, FP6-F-05).
+func logUsername(username string) string {
+	if naming.ValidateUsername(username) != nil {
+		return "(not a valid username)"
+	}
+	return username
 }

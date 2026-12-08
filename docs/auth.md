@@ -171,9 +171,13 @@ Disabling ends it at once, because the workspace stops.
 Each web UI replica counts sign-in attempts in memory:
 
 - 20 attempts per minute per client address;
-- 10 failures per 15 minutes per username.
+- 10 failures per 15 minutes per username and client address, so nobody can lock a user out from
+  elsewhere.
 
-With several replicas, the effective limits are multiplied by the replica count (ADR-0011).
+With several replicas, the effective limits are multiplied by the replica count. At most four
+password hashes run at once per replica; further sign-ins wait. The client address is the last
+`X-Forwarded-For` entry that Envoy appends; behind a load balancer that translates source
+addresses, set `externalTrafficPolicy: Local` on the Gateway's service (ADR-0011).
 
 ## Initial admin
 

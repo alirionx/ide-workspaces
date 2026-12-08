@@ -26,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -155,6 +157,22 @@ func TestAuthzRevokedCookie_FP4_F_11(t *testing.T) {
 	}
 }
 
+// TestSessionsOfRecreatedUser checks that sessions and cookies of a deleted user do not carry over
+// to a new user of the same name, and that a new user's own sessions stay valid under clock skew
+// (FP6-F-05).
+func TestSessionsOfRecreatedUser(t *testing.T) {
+	e := newEnv(t, nil, standardObjects()...)
+	u := e.user("alice")
+	u.CreationTimestamp = metav1.NewTime(testNow.Add(time.Hour))
+	if sessionValid(u, testNow.Unix()) {
+		t.Error("a session issued before the user was created is valid")
+	}
+	iat := e.svc.issuedAt(u)
+	if iat != u.CreationTimestamp.Unix() || !sessionValid(u, iat) {
+		t.Errorf("issuedAt = %d, want the creation time %d and a valid session", iat, u.CreationTimestamp.Unix())
+	}
+}
+
 // callbackRequest builds the check request of the callback on host.
 func callbackRequest(host, token, rd string) *http.Request {
 	q := url.Values{"token": {token}, "rd": {rd}}
@@ -163,7 +181,8 @@ func callbackRequest(host, token, rd string) *http.Request {
 
 func TestCallback_FP4_F_10(t *testing.T) {
 	seal := func(e *env, user, host string) string {
-		v, err := e.svc.codec.Seal(PurposeCallback, callbackToken{User: user, Host: host}, e.now.Add(CallbackTTL))
+		v, err := e.svc.codec.Seal(PurposeCallback, callbackToken{User: user, Host: host, IssuedAt: e.now.Unix()},
+			e.now.Add(CallbackTTL))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,6 +207,14 @@ func TestCallback_FP4_F_10(t *testing.T) {
 			token: func(e *env) string { return seal(e, "bob", backendHost) }, rd: "/", wantStatus: http.StatusForbidden},
 		{name: "user disabled after the token", host: backendHost,
 			token: func(e *env) string { return seal(e, "carol", backendHost) }, rd: "/", wantStatus: http.StatusForbidden},
+		{name: "sessions revoked after the token", host: backendHost,
+			token: func(e *env) string { return seal(e, "alice", backendHost) }, rd: "/",
+			setup: func(e *env) {
+				e.now = e.now.Add(500 * time.Millisecond)
+				if err := e.svc.revokeSessions(t.Context(), e.user("alice"), nil); err != nil {
+					t.Fatal(err)
+				}
+			}, wantStatus: http.StatusForbidden},
 		{name: "workspace cookie value as token", host: backendHost,
 			token: func(e *env) string { return e.workspaceCookie("alice", backendHost, testNow).Value },
 			rd:    "/", wantStatus: http.StatusForbidden},
@@ -264,6 +291,8 @@ func TestWorkspaceAuth_FP4_F_10(t *testing.T) {
 				return e.sessionCookie("root", testNow)
 			}, wantStatus: http.StatusFound, wantLogin: true},
 		{name: "other user", rd: "https://" + backendHost + "/",
+			cookie: func(e *env) *http.Cookie { return e.sessionCookie("bob", testNow) }, wantStatus: http.StatusForbidden},
+		{name: "other user's missing workspace is not revealed", rd: "https://alice-gone." + testBase + "/",
 			cookie: func(e *env) *http.Cookie { return e.sessionCookie("bob", testNow) }, wantStatus: http.StatusForbidden},
 		{name: "workspace missing", rd: "https://alice-gone." + testBase + "/",
 			cookie: func(e *env) *http.Cookie { return e.sessionCookie("alice", testNow) }, wantStatus: http.StatusNotFound},

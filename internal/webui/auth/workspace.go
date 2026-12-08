@@ -42,6 +42,9 @@ type workspaceCookie struct {
 type callbackToken struct {
 	User string `json:"u"`
 	Host string `json:"h"`
+	// IssuedAt lets "sign out everywhere" and password changes reach tokens issued just before
+	// (FP4-F-11, FP6-F-05).
+	IssuedAt int64 `json:"i"`
 }
 
 // mayEnter reports whether user may enter the workspace of owner: the owner or an admin, enabled
@@ -67,6 +70,11 @@ func (s *Service) handleWorkspaceAuth(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?"+url.Values{"next": {next}}.Encode(), http.StatusFound)
 		return
 	}
+	// The right comes first, so other users' workspace names cannot be probed (FP6-F-05).
+	if !mayEnter(p.User, target.Username) {
+		s.page(w, http.StatusForbidden, "No access", "You may not open the workspace "+target.Host+".")
+		return
+	}
 	if _, err := s.store.GetWorkspace(r.Context(), target.Username, target.Workspace); err != nil {
 		if errors.Is(err, k8s.ErrNotFound) {
 			s.page(w, http.StatusNotFound, "Workspace not found", "The workspace "+target.Host+" does not exist.")
@@ -76,11 +84,8 @@ func (s *Service) handleWorkspaceAuth(w http.ResponseWriter, r *http.Request) {
 		s.page(w, http.StatusInternalServerError, "Error", "The workspace could not be checked; try again.")
 		return
 	}
-	if !mayEnter(p.User, target.Username) {
-		s.page(w, http.StatusForbidden, "No access", "You may not open the workspace "+target.Host+".")
-		return
-	}
-	token, err := s.codec.Seal(PurposeCallback, callbackToken{User: p.User.Name, Host: target.Host}, s.now().Add(CallbackTTL))
+	token, err := s.codec.Seal(PurposeCallback,
+		callbackToken{User: p.User.Name, Host: target.Host, IssuedAt: s.issuedAt(p.User)}, s.now().Add(CallbackTTL))
 	if err != nil {
 		s.log.Error("Sealing a callback token", "error", err)
 		s.page(w, http.StatusInternalServerError, "Error", "Something went wrong; try again.")
@@ -164,7 +169,7 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request, host, o
 		return
 	}
 	user, err := s.store.GetUser(r.Context(), token.User)
-	if err != nil || user.Spec.Disabled || !mayEnter(user, owner) {
+	if err != nil || !sessionValid(user, token.IssuedAt) || !mayEnter(user, owner) {
 		http.Error(w, "no access to this workspace", http.StatusForbidden)
 		return
 	}

@@ -113,6 +113,12 @@ func TestLoginRateLimits_FP4_F_14(t *testing.T) {
 		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
 			t.Fatalf("status = %d, Retry-After = %q", rec.Code, rec.Header().Get("Retry-After"))
 		}
+		// Alice from another client address is not locked out (FP6-F-05).
+		other := e.appRequest(http.MethodPost, "/api/auth/login", LoginRequest{Username: "alice", Password: testPassword}, "")
+		other.Header.Set("X-Forwarded-For", "198.51.100.7")
+		if rec := e.serve(other); rec.Code != http.StatusOK {
+			t.Errorf("alice from another address = %d", rec.Code)
+		}
 		// Other users are not affected.
 		if rec := e.serve(e.appRequest(http.MethodPost, "/api/auth/login", LoginRequest{Username: "bob", Password: testPassword}, "")); rec.Code != http.StatusOK {
 			t.Errorf("bob = %d", rec.Code)

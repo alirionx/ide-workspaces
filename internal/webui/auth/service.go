@@ -149,20 +149,23 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 // errNoSession covers every reason a session cookie is not accepted.
 var errNoSession = errors.New("not signed in")
 
-// sessionValid reports whether a session or cookie issued at iat is still valid for the user:
-// the user is enabled and the value was issued after sessionsValidAfter (FP4-F-11).
+// sessionValid reports whether a session, cookie or callback token issued at iat is still valid
+// for the user: the user is enabled, and the value was issued after sessionsValidAfter (FP4-F-11)
+// and not before the user was created, so a value of a deleted user does not carry over to a new
+// user of the same name (FP6-F-05).
 func sessionValid(user *idev1alpha1.WorkspaceUser, iat int64) bool {
-	if user.Spec.Disabled {
+	if user.Spec.Disabled || iat < user.CreationTimestamp.Unix() {
 		return false
 	}
 	sva := user.Status.SessionsValidAfter
 	return sva == nil || iat >= sva.Unix()
 }
 
-// issuedAt returns the issue time of a new session or cookie: now, or sessionsValidAfter if that
-// lies ahead (it is rounded up to the next second when set, see revokeSessions).
+// issuedAt returns the issue time of a new session, cookie or callback token: now, or the user's
+// creation time or sessionsValidAfter if one of them lies ahead (clock skew to the API server;
+// sessionsValidAfter is rounded up to the next second when set, see revokeSessions).
 func (s *Service) issuedAt(user *idev1alpha1.WorkspaceUser) int64 {
-	iat := s.now().Unix()
+	iat := max(s.now().Unix(), user.CreationTimestamp.Unix())
 	if sva := user.Status.SessionsValidAfter; sva != nil && sva.Unix() > iat {
 		iat = sva.Unix()
 	}
