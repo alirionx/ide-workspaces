@@ -5,8 +5,15 @@ custom resource is one code-server with a terminal and its own persistent home, 
 own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources only, no database.
 
 > Status: in development towards release 0.1.0. See [docs/requirements.md](docs/requirements.md)
-> for the specification and the feature packs, [docs/adr/](docs/adr/README.md) for decisions, and
-> [docs/auth.md](docs/auth.md) for sign-in and workspace access.
+> for the specification and the feature packs, and [docs/adr/](docs/adr/README.md) for decisions.
+
+## Documentation
+
+| Document | For |
+| --- | --- |
+| [docs/install.md](docs/install.md) | Installing on a cluster, or trying it on kind |
+| [docs/architecture.md](docs/architecture.md) | Components, ownership and the main flows |
+| [docs/auth.md](docs/auth.md) | Sign-in and workspace access in detail |
 
 ## Repository layout
 

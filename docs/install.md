@@ -1,0 +1,372 @@
+# Installing ide-workspaces
+
+This guide installs ide-workspaces from its Helm chart on a Kubernetes cluster. You need cluster
+admin rights, a domain whose DNS you control, and about half an hour.
+
+The first part covers a real cluster with Let's Encrypt certificates and Cloudflare DNS. To try
+ide-workspaces on your laptop first, follow [Trying it on kind](#trying-it-on-kind) instead.
+
+How the pieces fit together is explained in [architecture.md](architecture.md); sign-in and
+workspace access are explained in [auth.md](auth.md).
+
+## What gets installed
+
+The chart `oci://ghcr.io/alirionx/charts/ide-workspaces` installs into one namespace, called the
+system namespace below (`ide-workspaces-system` in the examples):
+
+- the CRDs `WorkspaceUser`, `WorkspaceTemplate` and `Workspace`;
+- the operator (one active replica) and the web UI (two replicas with a PodDisruptionBudget);
+- a `Gateway` with the listeners `app` (`app.<base domain>`) and `workspaces` (`*.<base domain>`),
+  plus the Envoy Gateway policies for timeouts, access logs and the access check;
+- a wildcard `Certificate` for `*.<base domain>`, and optionally a Let's Encrypt `Issuer`;
+- the workspace template `base` with the matching workspace image.
+
+All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui` and
+`-devbox-base`); no pull secret is needed.
+
+Each user gets a namespace `ws-<username>`. The operator creates it together with a NetworkPolicy
+and a LimitRange. Each workspace in it consists of a PersistentVolumeClaim for the home directory,
+a Deployment, a Service and an HTTPRoute.
+
+## Prerequisites
+
+| What | Version or requirement | Why |
+| --- | --- | --- |
+| Kubernetes | v1.34 or newer | Minimum of Envoy Gateway v1.10; CRDs use CEL validation |
+| Network plugin | Must enforce NetworkPolicies (Cilium, Calico, kindnet ≥ kind v0.24, …) | Isolates workspaces from each other and from the cluster. Flannel alone does **not** enforce them |
+| StorageClass | A default StorageClass, or one named in `operator.storageClass`; `ReadWriteOnce` | One home volume per workspace. Users can grow it only if the class sets `allowVolumeExpansion: true` |
+| Load balancer | A `LoadBalancer` Service gets an external address | Envoy Gateway exposes the Gateway through one |
+| Envoy Gateway | v1.10.0 | Gateway API implementation, TLS, WebSockets, access check |
+| cert-manager | v1.20.5 | Wildcard certificate |
+| DNS | A domain you control; Cloudflare for the Let's Encrypt setup below | Wildcard record and DNS-01 challenge |
+| Helm, kubectl | Helm 3.8 or newer (OCI charts); tested with Helm 4 | Installation |
+
+The versions are the ones ide-workspaces is tested with (`versions.yaml` in the repository).
+
+### Choosing a base domain
+
+All hosts live one level below the base domain:
+
+- `app.<base domain>` serves the web UI;
+- `<username>-<workspace>.<base domain>` serves each workspace, for example
+  `alice-backend.ide.example.org`.
+
+A wildcard certificate covers exactly one level, so pick a dedicated base domain such as
+`ide.example.org` and do not put other services under it.
+
+## 1. Install Envoy Gateway
+
+```bash
+helm upgrade --install envoy-gateway oci://docker.io/envoyproxy/gateway-helm \
+  --version v1.10.0 --namespace envoy-gateway-system --create-namespace --wait
+```
+
+Create a GatewayClass for it. The chart refers to it by name (`gateway.className`):
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy-gateway
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+EOF
+kubectl wait gatewayclass/envoy-gateway --for=condition=Accepted --timeout 2m
+```
+
+The Envoy proxy pods run in `envoy-gateway-system`. If you run Envoy Gateway in its
+GatewayNamespace mode, the proxies run in the system namespace instead; then set
+`gateway.envoyNamespace` to it. The NetworkPolicy of every user namespace admits only the proxy
+pods from that namespace.
+
+## 2. Install cert-manager
+
+```bash
+helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+  --version v1.20.5 --namespace cert-manager --create-namespace \
+  --set crds.enabled=true --wait
+```
+
+## 3. Prepare Cloudflare
+
+The chart can create a Let's Encrypt issuer that proves domain ownership with a DNS-01 challenge
+through the Cloudflare API.
+
+1. In the Cloudflare dashboard, create an API token (*My Profile → API Tokens → Create Token*)
+   with the permissions **Zone → DNS → Edit** and **Zone → Zone → Read**. Under *Zone Resources*,
+   limit it to the zone of your base domain.
+2. Store the token in the system namespace:
+
+   ```bash
+   kubectl create namespace ide-workspaces-system
+   kubectl -n ide-workspaces-system create secret generic cloudflare-api-token \
+     --from-literal=api-token='<token>'
+   ```
+
+The DNS record follows in step 6, once the Gateway has an address.
+
+**Another DNS provider or an existing issuer:** if cert-manager already has a `ClusterIssuer` that
+can issue a certificate for `*.<base domain>`, skip this step. Instead, set `tls.issuerRef.name`
+(and `tls.issuerRef.kind`) in the values and leave `tls.letsEncrypt.enabled` off.
+
+## 4. Register an OIDC client (optional)
+
+Users can be local, with a password managed in ide-workspaces, or come from an OpenID Connect
+provider such as Keycloak, Authentik, Entra ID or Google. Skip this step for local users only.
+
+At the provider, create a **confidential** client for the authorization code flow:
+
+| Setting | Value |
+| --- | --- |
+| Redirect URI | `https://app.<base domain>/auth/oidc/callback` (the only one) |
+| Scopes | `openid`, `email`, `profile`; also `groups` (or your groups claim) if you limit sign-up to groups |
+| PKCE | S256; ide-workspaces always sends a code challenge |
+| Email | The provider must send `email` and `email_verified`; unverified addresses cannot sign up |
+
+Store the client secret in the system namespace:
+
+```bash
+kubectl -n ide-workspaces-system create secret generic ide-workspaces-oidc \
+  --from-literal=client-secret='<client secret>'
+```
+
+A new user of the provider signs up on the first sign-in and confirms a username. Without
+`webui.oidc.allowedDomains` and `webui.oidc.allowedGroups`, **every** user of the provider can
+sign up. Restrict it to your email domains or groups.
+
+If the provider uses a private CA, put the CA certificate (PEM) into a Secret and name it in
+`webui.oidc.caSecret`.
+
+## 5. Install the chart
+
+Write a values file, `ide-workspaces-values.yaml`:
+
+```yaml
+baseDomain: ide.example.org
+
+gateway:
+  className: envoy-gateway
+
+tls:
+  letsEncrypt:
+    enabled: true
+    email: admin@example.org          # Let's Encrypt account contact
+    # Use the staging directory for a first try, as it has no rate limits; its certificates
+    # are not trusted by browsers:
+    # server: https://acme-staging-v02.api.letsencrypt.org/directory
+
+webui:
+  initialAdmin:
+    email: admin@example.org
+  # Only with step 4:
+  oidc:
+    issuer: https://login.example.org/realms/main
+    clientId: ide-workspaces
+    clientSecret:
+      name: ide-workspaces-oidc
+    displayName: Example SSO          # text of the sign-in button
+    allowedDomains: [example.org]
+
+operator:
+  # Empty uses the default StorageClass.
+  storageClass: ""
+```
+
+Every value is described in the chart's `values.yaml`, and `values.schema.json` rejects unknown or
+mistyped keys. Settings worth reviewing:
+
+- `operator.egressBlockedCIDRs`: address ranges workspaces must not reach. The defaults cover the
+  private ranges, which usually hold the pod, service and node networks. Add yours if they lie
+  outside them. The API server is always blocked.
+- `workspaceTemplates`: the templates users choose from (see [Templates](#templates)).
+- `gateway.workspaces.maxStreamDuration`: open editors and terminals reconnect, and pass the access
+  check again, after this time (default 12 h).
+
+Install:
+
+```bash
+helm upgrade --install ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
+  --version 0.1.0 --namespace ide-workspaces-system --create-namespace \
+  -f ide-workspaces-values.yaml --wait
+```
+
+The chart is also attached as `ide-workspaces-0.1.0.tgz` to the GitHub release. `helm install`
+accepts that file instead of the `oci://` reference.
+
+## 6. Point DNS to the Gateway
+
+Read the Gateway's external address:
+
+```bash
+kubectl -n ide-workspaces-system get gateway ide-workspaces \
+  -o jsonpath='{.status.addresses[*].value}{"\n"}'
+```
+
+In Cloudflare, create one wildcard record for the base domain:
+
+| Type | Name | Content | Proxy status |
+| --- | --- | --- | --- |
+| `A` (or `CNAME` for a hostname) | `*.ide` (for `ide.example.org` in the zone `example.org`) | the address above | **DNS only** (grey cloud) |
+
+The record must not be proxied. Cloudflare's free certificates do not cover a wildcard two levels
+deep, and the Gateway terminates TLS itself.
+
+Then wait for the certificate. cert-manager creates the DNS-01 challenge records by itself. This
+takes one to three minutes:
+
+```bash
+kubectl -n ide-workspaces-system get certificate ide-workspaces-tls -w
+```
+
+## 7. Sign in as the initial admin
+
+On its first start, the web UI creates the local admin `admin` with a generated password:
+
+```bash
+kubectl -n ide-workspaces-system get secret ide-workspaces-initial-admin \
+  -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+Open `https://app.<base domain>` and sign in with the username `admin` and this password. You must
+choose a new password, at least 12 characters, right away. The Secret then still holds the old one.
+To set the first password yourself, create a Secret with the key `password` before installing and
+name it in `webui.initialAdmin.existingSecret`.
+
+Under **Users**, the admin creates local users or adjusts users who signed up through OIDC.
+
+## 8. Check the installation
+
+```bash
+kubectl -n ide-workspaces-system get pods,gateway,certificate
+```
+
+- Both web UI pods and the operator are `Running`, the Gateway is `Programmed`, and the
+  certificate is `Ready`.
+- Create a workspace in the UI with the template **Base** and open it. The first start pulls the
+  workspace image and takes a minute or two.
+- If a workspace stays in *Starting* or shows a problem, open **Diagnostics** on its card. It
+  shows the events and the start logs.
+
+## Templates
+
+Templates decide which image a workspace runs, with default and maximum CPU, memory and storage.
+The chart installs the templates under `workspaceTemplates`; by default, that is `base` with the
+workspace image of the release:
+
+```yaml
+workspaceTemplates:
+  base:
+    displayName: Base
+    description: Debian with code-server, git and curl
+    image:
+      repository: ghcr.io/alirionx/ide-workspaces-devbox-base
+      tag: ""                         # the chart's appVersion
+    defaults: { cpu: "1", memory: 2Gi, storage: 10Gi }
+    limits: { cpu: "4", memory: 8Gi, storage: 50Gi }
+  python:
+    displayName: Python
+    image:
+      repository: registry.example.org/devbox-python
+      tag: "1.2.0"
+      digest: sha256:…                # optional, pins the image
+    defaults: { cpu: "1", memory: 2Gi, storage: 10Gi }
+    limits: { cpu: "4", memory: 8Gi, storage: 50Gi }
+```
+
+- Helm owns these templates, so change them in the values, not with `kubectl`, or the next upgrade
+  reverts the change. `base: null` removes the default.
+- Templates you create with `kubectl` (see `config/samples` in the repository) are not touched by
+  Helm.
+- An image of your own should build on `ide-workspaces-devbox-base`, which runs code-server as user
+  `coder` (UID 1000). The workspace runs without privileges, and only `/home/coder` persists. Pods
+  in user namespaces get no pull secrets, so the registry must be reachable without credentials.
+- When a template gets a new image, running workspaces keep theirs. Their cards show **Update
+  available**, and the user decides when to switch.
+
+## Upgrading
+
+1. Read the release notes of the new version.
+2. **Apply the CRDs first.** Helm installs the CRDs from the chart's `crds/` directory only on the
+   first install and never upgrades them:
+
+   ```bash
+   helm pull oci://ghcr.io/alirionx/charts/ide-workspaces --version <new version> --untar
+   kubectl apply --server-side -f ide-workspaces/crds/
+   ```
+
+3. Upgrade the release with the same values file:
+
+   ```bash
+   helm upgrade ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
+     --version <new version> -n ide-workspaces-system -f ide-workspaces-values.yaml --wait
+   ```
+
+What an upgrade does:
+
+- The web UI rolls over one replica at a time. Users stay signed in, because sessions live in
+  cookies sealed with the key in the Secret `ide-workspaces-keys`. Keep that Secret.
+- Running workspaces keep running. Only a new default template image shows **Update available** on
+  their cards.
+- Home volumes are never deleted or shrunk by an upgrade.
+
+## Uninstalling
+
+`helm uninstall ide-workspaces -n ide-workspaces-system` removes the web UI, the operator and the
+Gateway. It leaves these in place: the CRDs, every `WorkspaceUser` and `Workspace`, the user
+namespaces with their pods, and the home volumes. Workspaces are then unreachable, but no data is
+lost.
+
+To remove everything, delete it in this order while the operator still runs:
+
+1. the workspaces, with **Also delete data** in the UI;
+2. the retained volumes;
+3. the users;
+4. only then the release and, if you want, the CRDs.
+
+Deleting the CRDs deletes every remaining resource of these kinds.
+
+## Trying it on kind
+
+The repository creates a local cluster with everything from steps 1 to 3 already in place:
+
+- kind with a NetworkPolicy-enforcing CNI;
+- Envoy Gateway and cert-manager;
+- a local CA instead of Let's Encrypt;
+- the base domain `ide-workspace.127.0.0.1.nip.io`, which resolves to your own machine.
+
+You need Docker, kind v0.33 or newer, kubectl, Helm and free ports 80 and 443 on `127.0.0.1`.
+
+```bash
+git clone https://github.com/alirionx/ide-workspaces.git && cd ide-workspaces
+make kind-up
+export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig
+
+helm upgrade --install ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
+  --version 0.1.0 --namespace ide-workspaces-system --create-namespace \
+  -f hack/kind/values.yaml --wait
+```
+
+Then:
+
+1. Trust the local CA in your browser. `make kind-up` writes it to
+   `.kube/kind-ide-workspaces-ca.crt`; import it as a certificate authority. Without this, the
+   browser warns on every workspace host.
+2. Read the initial password as in [step 7](#7-sign-in-as-the-initial-admin) and open
+   `https://app.ide-workspace.127.0.0.1.nip.io`.
+3. Create and open a workspace. It is served at
+   `https://admin-<name>.ide-workspace.127.0.0.1.nip.io`.
+
+`make kind-down` deletes the cluster again. For development with locally built images, use
+`make kind-deploy` instead of `helm install` (see the README).
+
+## Troubleshooting
+
+| Symptom | Look at |
+| --- | --- |
+| Certificate stays not ready | `kubectl -n ide-workspaces-system describe certificate,certificaterequest,order,challenge`: usually the token's permissions or zone, or a proxied DNS record |
+| `app.<base domain>` does not resolve or times out | The wildcard record and the Gateway address (`kubectl get gateway -A`); a load balancer that never got an address |
+| Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
+| A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
+| A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
+| A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` |
