@@ -105,6 +105,18 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 		return nil
 	}
 
+	// FP6-F-05: workspaces run only in namespaces the operator manages, never in a foreign
+	// namespace that happens to carry a user namespace's name. The user reconciler creates the
+	// namespace; until then, retry with backoff.
+	ns := &corev1.Namespace{}
+	if err := r.Get(ctx, types.NamespacedName{Name: ws.Namespace}, ns); client.IgnoreNotFound(err) != nil {
+		return err
+	} else if err != nil || !managedByOperator(ns) {
+		r.fail(ws, idev1alpha1.ConditionOwnerActive, idev1alpha1.ReasonNamespaceConflict,
+			fmt.Sprintf("namespace %s is not managed by ide-workspaces", ws.Namespace))
+		return fmt.Errorf("namespace %s is not managed by ide-workspaces", ws.Namespace)
+	}
+
 	ws.Status.Host = naming.WorkspaceHost(ws.Spec.Owner, ws.Name, r.Gateway.BaseDomain)
 	ws.Status.URL = naming.WorkspaceURL(ws.Spec.Owner, ws.Name, r.Gateway.BaseDomain)
 

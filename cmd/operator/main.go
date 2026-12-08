@@ -152,6 +152,7 @@ func main() {
 
 	if err := (&controller.WorkspaceUserReconciler{
 		Client:     mgr.GetClient(),
+		APIReader:  mgr.GetAPIReader(),
 		LimitRange: limitRange,
 		Network: builder.NetworkPolicyInput{
 			Gateway:        gateway,

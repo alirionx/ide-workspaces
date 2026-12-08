@@ -130,3 +130,60 @@ func removeFinalizers(t *testing.T, obj client.Object) {
 		return k8s.Update(context.Background(), obj)
 	})
 }
+
+// TestForeignNamespace checks that the operator never takes over a namespace somebody else
+// created under a user namespace's name, runs no workspace in it and never deletes it (FP6-F-05).
+func TestForeignNamespace(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+	create(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ws-foreign", Labels: map[string]string{"team": "x"}}})
+	user := newUser("foreign")
+	create(t, user)
+	eventually(t, "NamespaceConflict", func() error {
+		if err := get(user, "", "foreign"); err != nil {
+			return err
+		}
+		c := meta.FindStatusCondition(user.Status.Conditions, idev1alpha1.ConditionNamespaceReady)
+		if c == nil || c.Status != metav1.ConditionFalse || c.Reason != idev1alpha1.ReasonNamespaceConflict {
+			return fmt.Errorf("NamespaceReady is %+v", c)
+		}
+		return nil
+	})
+	ns := &corev1.Namespace{}
+	if err := get(ns, "", "ws-foreign"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ns.Labels[naming.LabelManagedBy]; ok || ns.Labels["team"] != "x" {
+		t.Errorf("the foreign namespace was changed: labels %v", ns.Labels)
+	}
+	if err := get(&corev1.LimitRange{}, "ws-foreign", naming.LimitRangeName); err == nil {
+		t.Error("a LimitRange was created in the foreign namespace")
+	}
+
+	ws := newWorkspace("foreign", "app", "none")
+	create(t, ws)
+	waitCondition(t, ws, idev1alpha1.ConditionOwnerActive, metav1.ConditionFalse, idev1alpha1.ReasonNamespaceConflict)
+	if _, err := deploymentOf(ws); err == nil {
+		t.Error("a Deployment was created in the foreign namespace")
+	}
+	if err := get(&corev1.PersistentVolumeClaim{}, "ws-foreign", naming.HomePVCName("app")); err == nil {
+		t.Error("a home volume was created in the foreign namespace")
+	}
+	if err := k8s.Delete(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting the user leaves the foreign namespace alone.
+	if err := k8s.Delete(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "user gone", func() error {
+		if err := get(user, "", "foreign"); client.IgnoreNotFound(err) != nil || err == nil {
+			return fmt.Errorf("user still exists (%v)", err)
+		}
+		return nil
+	})
+	if err := get(ns, "", "ws-foreign"); err != nil || !ns.DeletionTimestamp.IsZero() {
+		t.Errorf("the foreign namespace was deleted: %v", err)
+	}
+}

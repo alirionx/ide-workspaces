@@ -47,6 +47,15 @@ import (
 // deletion also triggers a reconcile through the watch.
 const namespaceGoneRequeue = 10 * time.Second
 
+// namespaceConflictRequeue is how often a user whose namespace name is taken by a foreign namespace
+// checks again; the operator does not watch foreign namespaces.
+const namespaceConflictRequeue = 5 * time.Minute
+
+// managedByOperator reports whether the operator created a namespace (or another object).
+func managedByOperator(obj client.Object) bool {
+	return obj.GetLabels()[naming.LabelManagedBy] == naming.ManagedByOperator
+}
+
 // The API server's own Service; its EndpointSlices hold the API server addresses (FP3-F-06).
 const (
 	apiServerNamespace = "default"
@@ -58,6 +67,9 @@ const (
 // (FP2-F-02).
 type WorkspaceUserReconciler struct {
 	client.Client
+	// APIReader reads past the cache, which holds only namespaces the operator manages, to find a
+	// foreign namespace of the user's name; optional (then Client is used).
+	APIReader  client.Reader
 	LimitRange builder.LimitRangeOptions
 	// Network holds the settings of the NetworkPolicy; the reconciler adds the API server
 	// addresses, which it looks up on every reconcile.
@@ -91,7 +103,16 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	nsName := naming.Namespace(user.Name)
 	ns := &corev1.Namespace{}
 	err := r.Get(ctx, types.NamespacedName{Name: nsName}, ns)
+	if apierrors.IsNotFound(err) && r.APIReader != nil {
+		err = r.APIReader.Get(ctx, types.NamespacedName{Name: nsName}, ns)
+	}
 	switch {
+	case err == nil && !managedByOperator(ns):
+		// FP6-F-05: never take over a namespace somebody else created, nor delete it later.
+		setCondition(&user.Status.Conditions, user.Generation, idev1alpha1.ConditionNamespaceReady,
+			metav1.ConditionFalse, idev1alpha1.ReasonNamespaceConflict,
+			fmt.Sprintf("namespace %s exists and is not managed by ide-workspaces; delete or rename it, or choose another username", nsName))
+		return ctrl.Result{RequeueAfter: namespaceConflictRequeue}, r.patchStatus(ctx, orig, user)
 	case err == nil && !ns.DeletionTimestamp.IsZero():
 		// A namespace of an earlier user with this name is still terminating.
 		setCondition(&user.Status.Conditions, user.Generation, idev1alpha1.ConditionNamespaceReady,
@@ -181,7 +202,7 @@ func (r *WorkspaceUserReconciler) reconcileDelete(ctx context.Context, user *ide
 	if err != nil && !apierrors.IsNotFound(err) {
 		return ctrl.Result{}, err
 	}
-	if err == nil {
+	if err == nil && managedByOperator(ns) {
 		if ns.DeletionTimestamp.IsZero() {
 			log.FromContext(ctx).Info("Deleting user namespace", "namespace", nsName)
 			if err := r.Delete(ctx, ns); client.IgnoreNotFound(err) != nil {

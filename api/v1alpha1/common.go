@@ -93,6 +93,9 @@ const (
 	// Reasons of NamespaceReady.
 	ReasonNamespaceReady       = "NamespaceReady"
 	ReasonNamespaceTerminating = "NamespaceTerminating"
+	// ReasonNamespaceConflict: a namespace of this name exists that the operator did not create;
+	// the operator leaves it alone (FP6-F-05).
+	ReasonNamespaceConflict = "NamespaceConflict"
 
 	// Reasons of DeletionBlocked.
 	ReasonWorkspacesExist      = "WorkspacesExist"

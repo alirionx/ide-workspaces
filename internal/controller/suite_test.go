@@ -115,7 +115,8 @@ func run(m *testing.M) int {
 		return 1
 	}
 	if err := (&WorkspaceUserReconciler{
-		Client: mgr.GetClient(),
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
 		LimitRange: builder.LimitRangeOptions{
 			DefaultCPU: resource.MustParse("500m"), DefaultMemory: resource.MustParse("512Mi"),
 		},
