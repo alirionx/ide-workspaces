@@ -12,6 +12,8 @@ IMG_DEVBOX ?= $(REGISTRY)/ide-workspaces-devbox-base:$(VERSION)
 YEAR ?= $(shell date +%Y)
 CONTAINER_TOOL ?= docker
 KIND_CLUSTER ?= ide-workspaces
+# The end-to-end test creates and removes its own users in this cluster only.
+E2E_KUBECONFIG ?= $(CURDIR)/.kube/kind-ide-workspaces.kubeconfig
 
 LDFLAGS := -s -w \
 	-X github.com/alirionx/ide-workspaces/internal/version.Version=$(VERSION) \
@@ -60,6 +62,12 @@ test-go: manifests generate fmt vet setup-envtest ## Run the Go tests, including
 .PHONY: test-web
 test-web: web-install ## Run the frontend tests (Vitest).
 	cd web && pnpm test
+
+.PHONY: test-e2e
+test-e2e: web-install ## Run the Playwright end-to-end test against the kind cluster (after kind-deploy).
+	go build -o bin/e2e-users ./hack/e2e-users
+	cd web && KUBECONFIG=$(E2E_KUBECONFIG) pnpm exec playwright install chromium && \
+		KUBECONFIG=$(E2E_KUBECONFIG) pnpm test:e2e
 
 .PHONY: lint
 lint: lint-go lint-web lint-helm ## Run all linters.

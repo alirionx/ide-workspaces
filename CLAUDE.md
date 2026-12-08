@@ -97,6 +97,7 @@ make run-operator         # operator against the current kubeconfig
 make docker-build         # operator and web UI images
 make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA, CoreDNS rewrite
 make kind-deploy          # build images, load them into kind, install the chart
+make test-e2e             # Playwright main flow against kind (after kind-deploy); own e2e users only
 make dex-up               # Dex with test users at https://app.<base>/dex; switches the web UI to OIDC
 make install              # apply the CRDs to the current cluster
 make secrets-scan         # gitleaks over history and working tree; run before handing commits over
@@ -105,7 +106,7 @@ export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster
 
 Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (after `make kind-deploy`); trust `.kube/kind-ide-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
 
-Planned: `make test-e2e` (Playwright, FP-6).
+The end-to-end test creates its own local users (label `ide.appscape.xyz/e2e`) with `hack/e2e-users` and removes only those, including their namespaces.
 
 ## Conventions
 
