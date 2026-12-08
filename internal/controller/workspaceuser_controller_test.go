@@ -136,7 +136,7 @@ func removeFinalizers(t *testing.T, obj client.Object) {
 func TestForeignNamespace(t *testing.T) {
 	requireEnvtest(t)
 	ctx := context.Background()
-	create(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ws-foreign", Labels: map[string]string{"team": "x"}}})
+	create(t, &corev1.Namespace{Name: "ws-foreign", Labels: map[string]string{"team": "x"}})
 	user := newUser("foreign")
 	create(t, user)
 	eventually(t, "NamespaceConflict", func() error {
