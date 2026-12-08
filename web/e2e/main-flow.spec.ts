@@ -11,8 +11,16 @@ const startTimeout = 5 * 60_000;
 
 async function signIn(page: Page, user: Credentials): Promise<void> {
   await page.goto('/login');
-  await page.getByLabel('Username').fill(user.username);
-  await page.getByLabel('Password', { exact: true }).fill(user.password);
+  const username = page.getByLabel('Username');
+  const password = page.getByLabel('Password', { exact: true });
+  // Vuetify sets the autofocus once the field becomes visible, which can be after Playwright
+  // focused the password field: the password then ends up in the username. Wait for it first.
+  await expect(username).toBeFocused();
+  await username.fill(user.username);
+  await password.fill(user.password);
+  await expect(username).toHaveValue(user.username);
+  // Only "not empty": a failing expectation would print the password into the CI log.
+  await expect(password).not.toHaveValue('');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 }
