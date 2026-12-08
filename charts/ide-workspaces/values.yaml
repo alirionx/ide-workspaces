@@ -174,8 +174,9 @@ tls:
 
 # Workspace templates installed with the chart (FP6-F-01), keyed by template name; users pick one
 # when they create a workspace. Helm owns these templates: change them here, not with kubectl, or
-# the next upgrade reverts the change. Remove the default with `base: null`. Templates for other
-# images are added the same way or with kubectl (see config/samples).
+# the next upgrade reverts the change; the web UI shows them read-only (ADR-0017). Remove the
+# default with `base: null`. Templates for other images are added the same way, with kubectl (see
+# config/samples) or in the web UI's template administration.
 workspaceTemplates:
   base:
     displayName: Base
@@ -191,3 +192,5 @@ workspaceTemplates:
     limits: { cpu: "4", memory: 8Gi, storage: 50Gi }
     # Environment variables of the workspace container; default none.
     env: []
+    # Hides the template for new workspaces; existing ones keep it (FP8-F-09). Default false.
+    deprecated: false

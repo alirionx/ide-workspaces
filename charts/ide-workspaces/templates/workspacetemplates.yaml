@@ -28,5 +28,8 @@ spec:
   env:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- if $t.deprecated }}
+  deprecated: true
+  {{- end }}
 {{- end }}
 {{- end }}

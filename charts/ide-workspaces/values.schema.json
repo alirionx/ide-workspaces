@@ -254,7 +254,8 @@
                     "value": { "type": "string" }
                   }
                 }
-              }
+              },
+              "deprecated": { "type": "boolean" }
             }
           }
         ]

@@ -313,6 +313,8 @@ workspaceTemplates:
   in user namespaces get no pull secrets, so the registry must be reachable without credentials.
 - When a template gets a new image, running workspaces keep theirs. Their cards show **Update
   available**, and the user decides when to switch.
+- `deprecated: true` retires a template: it is no longer offered for new workspaces or template
+  switches, while workspaces that use it keep running unchanged.
 
 ## Upgrading
 

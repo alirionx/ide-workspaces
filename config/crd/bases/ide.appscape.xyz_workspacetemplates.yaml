@@ -24,6 +24,9 @@ spec:
       name: Image
       priority: 1
       type: string
+    - jsonPath: .spec.deprecated
+      name: Deprecated
+      type: boolean
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -89,6 +92,11 @@ spec:
                   rule: quantity(string(self.memory)).isGreaterThan(quantity('0'))
                 - message: storage must be greater than 0
                   rule: quantity(string(self.storage)).isGreaterThan(quantity('0'))
+              deprecated:
+                description: |-
+                  deprecated hides the template for new workspaces and template switches; workspaces that
+                  already use it keep it (FP8-F-09).
+                type: boolean
               description:
                 description: description tells users what the image contains.
                 maxLength: 1000

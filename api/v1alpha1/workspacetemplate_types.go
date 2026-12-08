@@ -54,6 +54,11 @@ type WorkspaceTemplateSpec struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=64
 	Env []EnvVar `json:"env,omitempty"`
+
+	// deprecated hides the template for new workspaces and template switches; workspaces that
+	// already use it keep it (FP8-F-09).
+	// +optional
+	Deprecated bool `json:"deprecated,omitempty"`
 }
 
 // TemplateResources are CPU, memory and storage of a template.
@@ -93,6 +98,7 @@ type EnvVar struct {
 // +kubebuilder:resource:scope=Cluster,shortName=wstemplate
 // +kubebuilder:printcolumn:name="Display Name",type=string,JSONPath=`.spec.displayName`
 // +kubebuilder:printcolumn:name="Image",type=string,JSONPath=`.spec.image`,priority=1
+// +kubebuilder:printcolumn:name="Deprecated",type=boolean,JSONPath=`.spec.deprecated`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="quantity(string(self.spec.defaults.cpu)).compareTo(quantity(string(self.spec.limits.cpu))) <= 0",message="defaults.cpu must not exceed limits.cpu"
 // +kubebuilder:validation:XValidation:rule="quantity(string(self.spec.defaults.memory)).compareTo(quantity(string(self.spec.limits.memory))) <= 0",message="defaults.memory must not exceed limits.memory"

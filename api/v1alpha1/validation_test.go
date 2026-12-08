@@ -307,3 +307,59 @@ func TestWorkspaceUserUpdates_FP1_F_02(t *testing.T) {
 		t.Fatalf("changing role and disabled: %v", err)
 	}
 }
+
+// TestTemplateDeprecated_FP8_F_09 stores spec.deprecated, leaves it false when unset, and refuses
+// anything but a boolean.
+func TestTemplateDeprecated_FP8_F_09(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+
+	template := func(name string, deprecated any) *unstructured.Unstructured {
+		spec := map[string]any{
+			"displayName": name, "image": "img",
+			"defaults": map[string]any{"cpu": "1", "memory": "1Gi", "storage": "1Gi"},
+			"limits":   map[string]any{"cpu": "2", "memory": "2Gi", "storage": "2Gi"},
+		}
+		if deprecated != nil {
+			spec["deprecated"] = deprecated
+		}
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": idev1alpha1.GroupVersion.String(),
+			"kind":       "WorkspaceTemplate",
+			"metadata":   map[string]any{"name": name},
+			"spec":       spec,
+		}}
+	}
+
+	for _, tt := range []struct {
+		name       string
+		deprecated any
+		want       bool
+	}{
+		{name: "deprecated-unset", deprecated: nil, want: false},
+		{name: "deprecated-true", deprecated: true, want: true},
+		{name: "deprecated-false", deprecated: false, want: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			obj := template(tt.name, tt.deprecated)
+			if err := k8s.Create(ctx, obj); err != nil {
+				t.Fatalf("creating template: %v", err)
+			}
+			t.Cleanup(func() { _ = k8s.Delete(ctx, obj) })
+			got := &idev1alpha1.WorkspaceTemplate{}
+			if err := k8s.Get(ctx, client.ObjectKeyFromObject(obj), got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Spec.Deprecated != tt.want {
+				t.Fatalf("spec.deprecated = %v, want %v", got.Spec.Deprecated, tt.want)
+			}
+		})
+	}
+
+	t.Run("not-a-boolean", func(t *testing.T) {
+		err := k8s.Create(ctx, template("deprecated-string", "yes"))
+		if err == nil || !strings.Contains(err.Error(), "spec.deprecated") {
+			t.Fatalf("expected a refusal of spec.deprecated, got %v", err)
+		}
+	})
+}
