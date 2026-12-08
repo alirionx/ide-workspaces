@@ -46,6 +46,8 @@ Couplings to keep:
   below 5. `dompurify` is overridden in `web/pnpm-workspace.yaml` until `monaco-editor` ships a
   fixed version; drop the override then.
 - `go.mod`'s `toolchain` and `GO_IMAGE` in the `Dockerfile` name the same Go version.
+- `sigs.k8s.io/gateway-api` in `go.mod` stays on the Gateway API minor of the pinned Envoy Gateway
+  (see its `note` in `versions.yaml`); the CRDs in the cluster come from Envoy Gateway, not from us.
 - A new code-server version changes the workspace image: check `--auth none`, `--bind-addr`,
   `/healthz` and the settings the image seeds (the `note` in `versions.yaml`).
 

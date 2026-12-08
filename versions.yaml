@@ -87,11 +87,11 @@ cluster:
       BackendTrafficPolicy may target an HTTPRoute; requestTimeout 0s on the route of
       /api/events keeps a server-sent event stream open past 15 seconds.
   cert-manager:
-    version: v1.20.5
+    version: v1.21.3
     source:
       datasource: github-releases
       package: cert-manager/cert-manager
-    verified: 2026-12-05
+    verified: 2026-12-08
     note: >-
       Helm chart oci://quay.io/jetstack/charts/cert-manager, installed with crds.enabled=true.
       FP-3, checked against the installed CRDs: Certificate spec.dnsNames, secretName, issuerRef,
@@ -116,15 +116,17 @@ cluster:
 # ---- Workspace image (FP-2) ----------------------------------------------------------------------
 workspace:
   code-server:
-    version: v4.146.0
+    version: v4.149.0
     source:
       datasource: github-releases
       package: coder/code-server
-    verified: 2026-12-04
+    verified: 2026-12-08
     note: >-
       Installed from the official release .deb into images/devbox-base (FP-2). Checked in the built
       image: --auth none, --bind-addr, --disable-telemetry and --disable-update-check exist;
       GET /healthz answers 200 with status and lastHeartbeat (also used by FP-7 idle shutdown).
+      v4.149.0 taken one day after its release, against the three-day rule, because it fixes a
+      CRITICAL finding in its bundled cross-spawn (decision of 2026-12-08, release 0.1.0).
 
 # ---- Build and development tools -----------------------------------------------------------------
 tools:

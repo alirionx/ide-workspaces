@@ -39,7 +39,7 @@ a Deployment, a Service and an HTTPRoute.
 | StorageClass | A default StorageClass, or one named in `operator.storageClass`; `ReadWriteOnce` | One home volume per workspace. Users can grow it only if the class sets `allowVolumeExpansion: true` |
 | Load balancer | A `LoadBalancer` Service gets an external address | Envoy Gateway exposes the Gateway through one |
 | Envoy Gateway | v1.10.0 | Gateway API implementation, TLS, WebSockets, access check |
-| cert-manager | v1.20.5 | Wildcard certificate |
+| cert-manager | v1.21.3 | Wildcard certificate |
 | DNS | A domain you control; Cloudflare for the Let's Encrypt setup below | Wildcard record and DNS-01 challenge |
 | Helm, kubectl | Helm 3.8 or newer (OCI charts); tested with Helm 4 | Installation |
 
@@ -86,7 +86,7 @@ pods from that namespace.
 
 ```bash
 helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
-  --version v1.20.5 --namespace cert-manager --create-namespace \
+  --version v1.21.3 --namespace cert-manager --create-namespace \
   --set crds.enabled=true --wait
 ```
 

@@ -51,7 +51,7 @@ severity high or medium is fixed or decided:
 | 20 | info | NF-03 | Behind a load balancer that translates source addresses, all clients share one sign-in limit | Documented: `externalTrafficPolicy: Local` (ADR-0011, install guide) |
 | 21 | info | NF-05 | A callback URL works in any browser for 60 seconds | Documented in ADR-0011; only the owner can pass on their own URL |
 | 22 | info | images | Base images pinned by tag, not digest; the code-server package is downloaded without a checksum | Open, see below |
-| 24 | medium | images | code-server's bundled Node packages `tar`, `undici` and `ws` have HIGH findings (Trivy) | Open upstream: update code-server when a release fixes them (`make image-scan` before every release) |
+| 24 | medium | images | code-server's bundled Node packages `tar`, `undici` and `ws` have HIGH findings (Trivy); 4.149.0 fixed the CRITICAL one in `cross-spawn` | Open upstream: update code-server when a release fixes them (`make image-scan` before every release); named in the release notes |
 | 23 | info | NF-03 | Timing difference of a few milliseconds between local and unknown users; no limit on SSE streams per user | Open, see below |
 
 ## Scans
@@ -62,7 +62,7 @@ severity high or medium is fixed or decided:
 | govulncheck, after the fixes | 0 reachable vulnerabilities (1 in an imported package, not called) |
 | `pnpm audit --prod`, after the fixes | no known vulnerabilities |
 | `pnpm audit` (dev dependencies) | moderate findings in `glob`/`minimatch` below `@vue/test-utils`; test tooling only, not shipped |
-| Trivy 0.77.0 (`make image-scan`), HIGH and CRITICAL with a fix | operator and web UI: none. devbox-base: a Debian `libzstd1` fix (gone since the image runs `apt-get upgrade`, ADR-0016) and 28 findings in code-server 4.146.0's bundled Node packages (`cross-spawn`, `tar`, `undici`, `ws`); code-server 4.149.0 fixes `cross-spawn` only |
+| Trivy 0.77.0 (`make image-scan`), HIGH and CRITICAL with a fix | operator and web UI: none. devbox-base: a Debian `libzstd1` fix (gone since the image runs `apt-get upgrade`, ADR-0016) and 28 findings in code-server 4.146.0's bundled Node packages (`cross-spawn`, `tar`, `undici`, `ws`). With code-server 4.149.0 (release 0.1.0) 27 HIGH findings remain in `tar`, `undici` and `ws`, no CRITICAL |
 
 ## Open items for later packs
 
