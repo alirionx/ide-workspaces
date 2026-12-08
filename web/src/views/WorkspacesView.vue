@@ -88,6 +88,16 @@ async function run(ws: Workspace, action: 'start' | 'stop' | 'restart'): Promise
   }
 }
 
+function created(ws: Workspace): void {
+  store.upsert(ws);
+  notice.value = `Created ${ws.name}; it is starting.`;
+}
+
+function changed(ws: Workspace): void {
+  store.upsert(ws);
+  notice.value = `Changed ${ws.name}.`;
+}
+
 function deleted(name: string, deleteData: boolean): void {
   notice.value = deleteData
     ? `Deleting ${name} with its data.`
@@ -201,16 +211,12 @@ function formatDate(value?: string): string {
     </v-list>
   </template>
 
-  <CreateWorkspaceDialog
-    v-model="createOpen"
-    :reuse="reuse"
-    @created="(ws) => (notice = `Created ${ws.name}; it is starting.`)"
-  />
+  <CreateWorkspaceDialog v-model="createOpen" :reuse="reuse" @created="created" />
   <ChangeWorkspaceDialog
     v-model="changeOpen"
     :workspace="selected"
     :mode="changeMode"
-    @changed="(ws) => (notice = `Changed ${ws.name}.`)"
+    @changed="changed"
   />
   <DeleteWorkspaceDialog v-model="deleteOpen" :workspace="selected" @deleted="deleted" />
   <DiagnosticsDialog v-model="diagnosticsOpen" :workspace="selected" />

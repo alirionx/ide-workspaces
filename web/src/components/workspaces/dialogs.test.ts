@@ -26,6 +26,7 @@ const base = {
   image: 'ghcr.io/org/devbox:2',
   defaults: { cpu: '1', memory: '2Gi', storage: '10Gi' },
   limits: { cpu: '4', memory: '8Gi', storage: '50Gi' },
+  deprecated: false,
 };
 
 const q = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -121,6 +122,67 @@ describe('CreateWorkspaceDialog (FP5-F-03, FP5-F-09)', () => {
     await flushPromises();
     expect(q('preview-error')?.textContent).toContain('exceeds the limit');
     expect(q('next')?.classList).toContain('v-btn--disabled');
+  });
+});
+
+describe('CreateWorkspaceDialog for admins (FP8-F-04, FP8-F-09)', () => {
+  const user = (username: string, over: Record<string, unknown> = {}) => ({
+    username,
+    role: 'user',
+    authType: 'local',
+    disabled: false,
+    mustChangePassword: false,
+    namespaceReady: true,
+    createdAt: '2026-12-01T10:00:00Z',
+    ...over,
+  });
+
+  it('creates for the chosen owner and hides deprecated templates', async () => {
+    vi.useFakeTimers();
+    const fetch = mockRoutes({
+      'GET /api/templates': [
+        200,
+        [{ ...base, name: 'old', displayName: 'Old', deprecated: true }, base],
+      ],
+      'GET /api/users': [
+        200,
+        [user('bob'), user('eve', { disabled: true }), user('new', { namespaceReady: false })],
+      ],
+      'POST /api/admin/users/bob/workspaces?dryRun=true': [
+        200,
+        { workspace: workspace('web', { owner: 'bob' }), after: 'owner: bob' },
+      ],
+      'POST /api/admin/users/bob/workspaces': [201, workspace('web', { owner: 'bob' })],
+    });
+    const wrapper = open(CreateWorkspaceDialog, { chooseOwner: true });
+    await wrapper.setProps({ modelValue: true });
+    await flushPromises();
+
+    const items = q('template-list')?.querySelectorAll<HTMLElement>('.v-list-item') ?? [];
+    expect([...items].map((i) => i.textContent)).toEqual([expect.stringContaining('Base')]);
+    // No template before an owner is chosen.
+    expect(items[0]?.classList).toContain('v-list-item--disabled');
+
+    const owner = wrapper.findComponent({ name: 'VAutocomplete' });
+    expect(owner.props('items')).toEqual(['bob']);
+    owner.vm.$emit('update:modelValue', 'bob');
+    await flushPromises();
+    q('template-list')?.querySelector<HTMLElement>('.v-list-item')?.click();
+    await flushPromises();
+    await type('field-name', 'web');
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(bodyOf(fetch, 'POST', '/api/admin/users/bob/workspaces?dryRun=true')).toMatchObject({
+      name: 'web',
+      template: 'base',
+    });
+
+    q('next')?.click();
+    await flushPromises();
+    q('create')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'POST', '/api/admin/users/bob/workspaces')).toMatchObject({ name: 'web' });
+    expect(wrapper.emitted('created')?.[0]).toEqual([expect.objectContaining({ owner: 'bob' })]);
   });
 });
 

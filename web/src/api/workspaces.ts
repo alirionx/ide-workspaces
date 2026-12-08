@@ -1,4 +1,4 @@
-// Workspace API of the signed-in user (FP-5).
+// Workspace API of the signed-in user (FP-5), and of any user for admins (FP-8).
 import { getJSON, request } from './client';
 
 export interface Resources {
@@ -14,6 +14,8 @@ export interface Template {
   image: string;
   defaults: Resources;
   limits: Resources;
+  // Refused for new workspaces and template switches (FP8-F-09).
+  deprecated: boolean;
 }
 
 export type Phase = 'Pending' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Failed';
@@ -26,6 +28,7 @@ export interface Condition {
 }
 
 export interface Workspace {
+  owner: string;
   name: string;
   template: string;
   image: string;
@@ -36,6 +39,8 @@ export interface Workspace {
   host: string;
   url: string;
   updateAvailable: boolean;
+  // The workspace's template is deprecated (FP8-F-09).
+  templateDeprecated: boolean;
   deleting: boolean;
   conditions: Condition[];
   createdAt: string;
@@ -105,29 +110,44 @@ export interface YamlDocument {
   yaml: string;
 }
 
-const path = (name: string) => `/api/workspaces/${encodeURIComponent(name)}`;
 const dryRun = (preview: boolean) => (preview ? '?dryRun=true' : '');
+
+// workspacesApiFor returns the workspace API of the signed-in user, or with an owner that of the
+// owner through the admin routes (FP8-F-01); the server checks the admin role.
+export function workspacesApiFor(owner?: string) {
+  const base = owner ? `/api/admin/users/${encodeURIComponent(owner)}` : '/api';
+  const path = (name: string) => `${base}/workspaces/${encodeURIComponent(name)}`;
+  return {
+    list: () => getJSON<Workspace[]>(`${base}/workspaces`),
+    get: (name: string) => getJSON<Workspace>(path(name)),
+    preview: (req: CreateWorkspaceRequest) =>
+      request<Preview>('POST', `${base}/workspaces${dryRun(true)}`, req),
+    create: (req: CreateWorkspaceRequest) => request<Workspace>('POST', `${base}/workspaces`, req),
+    previewUpdate: (name: string, req: UpdateWorkspaceRequest) =>
+      request<Preview>('PATCH', `${path(name)}${dryRun(true)}`, req),
+    update: (name: string, req: UpdateWorkspaceRequest) =>
+      request<Workspace>('PATCH', path(name), req),
+    restart: (name: string) => request<Workspace>('POST', `${path(name)}/restart`),
+    remove: (name: string, deleteData: boolean) =>
+      request<void>('DELETE', `${path(name)}${deleteData ? '?deleteData=true' : ''}`),
+    diagnostics: (name: string) => getJSON<Diagnostics>(`${path(name)}/diagnostics`),
+    yaml: (name: string) => getJSON<YamlDocument[]>(`${path(name)}/yaml`),
+    volumes: () => getJSON<Volume[]>(`${base}/volumes`),
+    removeVolume: (name: string) =>
+      request<void>('DELETE', `${base}/volumes/${encodeURIComponent(name)}`),
+  };
+}
 
 export const workspacesApi = {
   templates: () => getJSON<Template[]>('/api/templates'),
-  list: () => getJSON<Workspace[]>('/api/workspaces'),
-  get: (name: string) => getJSON<Workspace>(path(name)),
-  preview: (req: CreateWorkspaceRequest) =>
-    request<Preview>('POST', `/api/workspaces${dryRun(true)}`, req),
-  create: (req: CreateWorkspaceRequest) => request<Workspace>('POST', '/api/workspaces', req),
-  previewUpdate: (name: string, req: UpdateWorkspaceRequest) =>
-    request<Preview>('PATCH', `${path(name)}${dryRun(true)}`, req),
-  update: (name: string, req: UpdateWorkspaceRequest) =>
-    request<Workspace>('PATCH', path(name), req),
-  restart: (name: string) => request<Workspace>('POST', `${path(name)}/restart`),
-  remove: (name: string, deleteData: boolean) =>
-    request<void>('DELETE', `${path(name)}${deleteData ? '?deleteData=true' : ''}`),
-  diagnostics: (name: string) => getJSON<Diagnostics>(`${path(name)}/diagnostics`),
-  yaml: (name: string) => getJSON<YamlDocument[]>(`${path(name)}/yaml`),
-  volumes: () => getJSON<Volume[]>('/api/volumes'),
-  removeVolume: (name: string) =>
-    request<void>('DELETE', `/api/volumes/${encodeURIComponent(name)}`),
+  ...workspacesApiFor(),
 };
 
-// The server-sent events of GET /api/events (FP5-F-10).
+// The workspaces of all users, for admins (FP8-F-02).
+export const adminWorkspacesApi = {
+  list: () => getJSON<Workspace[]>('/api/admin/workspaces'),
+};
+
+// The server-sent events of GET /api/events (FP5-F-10) and GET /api/admin/events (FP8-F-02).
 export const eventsPath = '/api/events';
+export const adminEventsPath = '/api/admin/events';

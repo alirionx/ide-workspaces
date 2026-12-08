@@ -7,6 +7,7 @@ import {
   mdiLogoutVariant,
   mdiMonitorDashboard,
   mdiThemeLightDark,
+  mdiViewList,
 } from '@mdi/js';
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -56,6 +57,12 @@ async function signOut(everywhere: boolean): Promise<void> {
           :prepend-icon="mdiMonitorDashboard"
           title="Workspaces"
           exact
+        />
+        <v-list-item
+          v-if="auth.isAdmin"
+          :to="{ name: 'all-workspaces' }"
+          :prepend-icon="mdiViewList"
+          title="All workspaces"
         />
         <v-list-item
           v-if="auth.isAdmin"

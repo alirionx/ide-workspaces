@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { usersApi } from '../../api/users';
 import {
-  workspacesApi,
+  workspacesApiFor,
   type Preview,
   type Resources,
   type Template,
@@ -15,10 +16,15 @@ const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
 // The create wizard (FP5-F-03): template, then name, resources and Git repository with a live check
 // through the server's dry run (host preview, retained volume), then the resulting Workspace.
+// Admins may create the workspace for another user (FP8-F-04).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{
   // Reuse the retained volume of this name (FP5-F-09).
   reuse?: string;
+  // Create for this user through the admin routes (FP8-F-04, FP8-F-05).
+  owner?: string;
+  // Let the admin choose the owner among the enabled users (FP8-F-04).
+  chooseOwner?: boolean;
 }>();
 const emit = defineEmits<{ created: [ws: Workspace] }>();
 
@@ -28,6 +34,8 @@ const store = useWorkspacesStore();
 const previewDelay = 400;
 
 const step = ref(1);
+const chosenOwner = ref<string | null>(null);
+const owners = ref<string[]>([]);
 const template = ref<Template | null>(null);
 const name = ref('');
 const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
@@ -54,6 +62,11 @@ const request = computed(() => ({
   adoptVolume: adoptVolume.value,
 }));
 
+const api = computed(() => workspacesApiFor(chosenOwner.value ?? undefined));
+// Deprecated templates are not offered (FP8-F-09).
+const offered = computed(() => store.templates.filter((t) => !t.deprecated));
+const ownerMissing = computed(() => !!props.chooseOwner && !chosenOwner.value);
+
 const canContinue = computed(
   () => preview.value !== null && !checking.value && previewError.value === null,
 );
@@ -61,6 +74,7 @@ const canContinue = computed(
 watch(open, async (value) => {
   if (!value) return;
   step.value = 1;
+  chosenOwner.value = props.owner ?? null;
   template.value = null;
   name.value = props.reuse ?? '';
   gitRepo.value = '';
@@ -68,6 +82,11 @@ watch(open, async (value) => {
   preview.value = previewError.value = error.value = loadError.value = null;
   try {
     await store.loadTemplates();
+    if (props.chooseOwner) {
+      owners.value = (await usersApi.list())
+        .filter((u) => !u.disabled && u.namespaceReady)
+        .map((u) => u.username);
+    }
   } catch (e) {
     loadError.value = e;
   }
@@ -93,7 +112,7 @@ async function check(): Promise<void> {
   const mine = ++sequence;
   checking.value = true;
   try {
-    const result = await workspacesApi.preview(request.value);
+    const result = await api.value.preview(request.value);
     if (mine === sequence) preview.value = result;
   } catch (e) {
     if (mine === sequence) previewError.value = e;
@@ -106,8 +125,7 @@ async function create(): Promise<void> {
   busy.value = true;
   error.value = null;
   try {
-    const ws = await workspacesApi.create(request.value);
-    store.upsert(ws);
+    const ws = await api.value.create(request.value);
     emit('created', ws);
     open.value = false;
   } catch (e) {
@@ -129,13 +147,24 @@ function formatDate(value?: string): string {
         <ErrorAlert :error="loadError" class="mb-3" />
 
         <template v-if="step === 1">
+          <v-autocomplete
+            v-if="chooseOwner"
+            v-model="chosenOwner"
+            :items="owners"
+            label="Owner"
+            hint="The user the workspace is created for; only enabled users whose namespace is ready. No default."
+            persistent-hint
+            class="mb-4"
+            data-testid="field-owner"
+          />
           <p class="text-body-2 mb-3">Choose a template: it sets the image and the limits.</p>
           <v-list lines="three" density="comfortable" data-testid="template-list">
             <v-list-item
-              v-for="t in store.templates"
+              v-for="t in offered"
               :key="t.name"
               :title="t.displayName"
               :subtitle="t.description || t.image"
+              :disabled="ownerMissing"
               border
               rounded
               class="mb-2"
@@ -148,13 +177,16 @@ function formatDate(value?: string): string {
               </template>
             </v-list-item>
           </v-list>
-          <v-alert v-if="store.templates.length === 0 && !loadError" type="info" variant="tonal">
+          <v-alert v-if="offered.length === 0 && !loadError" type="info" variant="tonal">
             There are no templates yet; ask an admin to add one.
           </v-alert>
         </template>
 
         <template v-else-if="step === 2 && template">
           <p class="text-body-2 mb-4">
+            <template v-if="chosenOwner && chosenOwner !== props.owner"
+              >For <strong>{{ chosenOwner }}</strong> ·
+            </template>
             Template <strong>{{ template.displayName }}</strong>
             <v-btn variant="text" size="small" @click="step = 1">Change</v-btn>
           </p>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { mdiRefresh } from '@mdi/js';
 import { ref, watch } from 'vue';
-import { workspacesApi, type Diagnostics, type Workspace } from '../../api/workspaces';
+import { workspacesApiFor, type Diagnostics, type Workspace } from '../../api/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
 
 // Events of the workspace's resources and the last lines of its containers' logs (FP5-F-08).
 const open = defineModel<boolean>({ required: true });
-const props = defineProps<{ workspace: Workspace | null }>();
+const props = defineProps<{ workspace: Workspace | null; owner?: string }>();
 
 const data = ref<Diagnostics | null>(null);
 const loading = ref(false);
@@ -17,7 +17,7 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    data.value = await workspacesApi.diagnostics(props.workspace.name);
+    data.value = await workspacesApiFor(props.owner).diagnostics(props.workspace.name);
   } catch (e) {
     error.value = e;
   } finally {

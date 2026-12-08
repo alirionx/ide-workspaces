@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { workspacesApi, type Workspace } from '../../api/workspaces';
+import { workspacesApiFor, type Workspace } from '../../api/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
 
 // Deletes a workspace; its home volume is kept unless "also delete data" is chosen, which needs the
 // name typed in (FP5-F-09, hard rule 8).
 const open = defineModel<boolean>({ required: true });
-const props = defineProps<{ workspace: Workspace | null }>();
+const props = defineProps<{ workspace: Workspace | null; owner?: string }>();
 const emit = defineEmits<{ deleted: [name: string, deleteData: boolean] }>();
 
 const deleteData = ref(false);
@@ -28,7 +28,7 @@ async function remove(): Promise<void> {
   busy.value = true;
   error.value = null;
   try {
-    await workspacesApi.remove(props.workspace.name, deleteData.value);
+    await workspacesApiFor(props.owner).remove(props.workspace.name, deleteData.value);
     emit('deleted', props.workspace.name, deleteData.value);
     open.value = false;
   } catch (e) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import {
-  workspacesApi,
+  workspacesApiFor,
   type Preview,
   type Resources,
   type UpdateWorkspaceRequest,
@@ -18,7 +18,8 @@ export type ChangeMode = 'resources' | 'image' | 'template' | 'settings';
 // Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
 // (NF-09). Resize (FP5-F-06), image update and template switch (FP5-F-05), settings (FP5-F-07).
 const open = defineModel<boolean>({ required: true });
-const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode }>();
+// owner: change another user's workspace through the admin routes (FP8-F-03).
+const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode; owner?: string }>();
 const emit = defineEmits<{ changed: [ws: Workspace] }>();
 
 const store = useWorkspacesStore();
@@ -40,6 +41,7 @@ const busy = ref(false);
 const error = ref<unknown>(null);
 
 const ws = computed(() => props.workspace);
+const api = computed(() => workspacesApiFor(props.owner));
 const currentTemplate = computed(() =>
   ws.value ? store.templateByName.get(ws.value.template) : undefined,
 );
@@ -48,7 +50,10 @@ const targetTemplate = computed(() =>
     props.mode === 'template' ? templateName.value : (ws.value?.template ?? ''),
   ),
 );
-const otherTemplates = computed(() => store.templates.filter((t) => t.name !== ws.value?.template));
+// Deprecated templates are not offered for a switch (FP8-F-09).
+const otherTemplates = computed(() =>
+  store.templates.filter((t) => t.name !== ws.value?.template && !t.deprecated),
+);
 
 watch(open, async (value) => {
   if (!value || !ws.value) return;
@@ -60,8 +65,7 @@ watch(open, async (value) => {
   try {
     await store.loadTemplates();
     if (props.mode === 'resources' || props.mode === 'template') {
-      storageExpandable.value =
-        (await workspacesApi.get(ws.value.name)).storageExpandable !== false;
+      storageExpandable.value = (await api.value.get(ws.value.name)).storageExpandable !== false;
     }
   } catch (e) {
     error.value = e;
@@ -103,7 +107,7 @@ async function review(): Promise<void> {
   busy.value = true;
   error.value = null;
   try {
-    preview.value = await workspacesApi.previewUpdate(ws.value.name, body.value);
+    preview.value = await api.value.previewUpdate(ws.value.name, body.value);
   } catch (e) {
     error.value = e;
   } finally {
@@ -116,8 +120,7 @@ async function apply(): Promise<void> {
   busy.value = true;
   error.value = null;
   try {
-    const result = await workspacesApi.update(ws.value.name, body.value);
-    store.upsert(result);
+    const result = await api.value.update(ws.value.name, body.value);
     emit('changed', result);
     open.value = false;
   } catch (e) {

@@ -47,6 +47,7 @@ export function mockRoutes(routes: Record<string, Route>) {
 
 export function workspace(name: string, over: Partial<Workspace> = {}): Workspace {
   return {
+    owner: 'alice',
     name,
     template: 'base',
     image: 'ghcr.io/org/devbox:2',
@@ -56,6 +57,7 @@ export function workspace(name: string, over: Partial<Workspace> = {}): Workspac
     host: `alice-${name}.ide.test`,
     url: `https://alice-${name}.ide.test`,
     updateAvailable: false,
+    templateDeprecated: false,
     deleting: false,
     conditions: [],
     createdAt: '2026-12-07T09:00:00Z',

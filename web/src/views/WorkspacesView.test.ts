@@ -12,6 +12,7 @@ const template = {
   image: 'ghcr.io/org/devbox:2',
   defaults: { cpu: '1', memory: '2Gi', storage: '10Gi' },
   limits: { cpu: '4', memory: '8Gi', storage: '50Gi' },
+  deprecated: false,
 };
 
 function byTestId(id: string): HTMLElement {

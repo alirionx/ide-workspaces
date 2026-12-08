@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
-import { workspacesApi, type Workspace, type YamlDocument } from '../../api/workspaces';
+import { workspacesApiFor, type Workspace, type YamlDocument } from '../../api/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
 // Read-only YAML of the Workspace, its home volume and its pods (FP5-F-11, ADR-0013).
 const open = defineModel<boolean>({ required: true });
-const props = defineProps<{ workspace: Workspace | null }>();
+const props = defineProps<{ workspace: Workspace | null; owner?: string }>();
 
 const docs = ref<YamlDocument[]>([]);
 const tab = ref(0);
@@ -20,7 +20,7 @@ watch(open, async (value) => {
   tab.value = 0;
   error.value = null;
   try {
-    docs.value = await workspacesApi.yaml(props.workspace.name);
+    docs.value = await workspacesApiFor(props.owner).yaml(props.workspace.name);
   } catch (e) {
     error.value = e;
   }

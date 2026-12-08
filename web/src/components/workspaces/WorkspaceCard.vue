@@ -1,22 +1,10 @@
 <script setup lang="ts">
-import {
-  mdiApplicationCogOutline,
-  mdiArrowUpBoldCircleOutline,
-  mdiCodeBraces,
-  mdiCog,
-  mdiDelete,
-  mdiDotsVertical,
-  mdiOpenInNew,
-  mdiPlay,
-  mdiRestart,
-  mdiStethoscope,
-  mdiStop,
-  mdiSwapHorizontal,
-} from '@mdi/js';
+import { mdiArrowUpBoldCircleOutline, mdiOpenInNew, mdiPlay, mdiStop } from '@mdi/js';
 import { computed } from 'vue';
 import type { Workspace } from '../../api/workspaces';
 import { phaseInfo, problem, shortImage } from './phase';
 import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
+import WorkspaceMenu from './WorkspaceMenu.vue';
 
 // One workspace on the dashboard (FP5-F-02) with its actions (FP5-F-04 to FP5-F-09, FP5-F-11).
 const props = defineProps<{ workspace: Workspace; templateName?: string; busy?: boolean }>();
@@ -63,6 +51,18 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
       <div class="text-body-2">
         <div>
           Template: <strong>{{ templateName || workspace.template }}</strong>
+          <v-chip
+            v-if="workspace.templateDeprecated"
+            size="x-small"
+            label
+            color="warning"
+            variant="tonal"
+            class="ml-1"
+            title="Not offered for new workspaces; switch to another template when convenient."
+            data-testid="template-deprecated"
+          >
+            deprecated
+          </v-chip>
         </div>
         <div>
           Image: <code :title="workspace.image">{{ shortImage(workspace.image) }}</code>
@@ -118,65 +118,14 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
         Stop
       </v-btn>
       <v-spacer />
-      <v-menu>
-        <template #activator="{ props: menu }">
-          <v-btn
-            v-bind="menu"
-            :icon="mdiDotsVertical"
-            variant="text"
-            :aria-label="`More actions for ${workspace.name}`"
-            data-testid="more"
-          />
-        </template>
-        <v-list density="compact">
-          <v-list-item
-            :prepend-icon="mdiRestart"
-            title="Restart"
-            :disabled="!workspace.running || workspace.deleting"
-            @click="emit('restart')"
-          />
-          <v-list-item
-            :prepend-icon="mdiApplicationCogOutline"
-            title="Change resources"
-            :disabled="workspace.deleting"
-            @click="emit('change', 'resources')"
-          />
-          <v-list-item
-            v-if="workspace.updateAvailable"
-            :prepend-icon="mdiArrowUpBoldCircleOutline"
-            title="Update the image"
-            :disabled="workspace.deleting"
-            @click="emit('change', 'image')"
-          />
-          <v-list-item
-            :prepend-icon="mdiSwapHorizontal"
-            title="Switch the template"
-            :disabled="workspace.deleting"
-            @click="emit('change', 'template')"
-          />
-          <v-list-item
-            :prepend-icon="mdiCog"
-            title="Settings"
-            :disabled="workspace.deleting"
-            @click="emit('change', 'settings')"
-          />
-          <v-divider />
-          <v-list-item
-            :prepend-icon="mdiStethoscope"
-            title="Diagnostics"
-            @click="emit('diagnostics')"
-          />
-          <v-list-item :prepend-icon="mdiCodeBraces" title="YAML" @click="emit('yaml')" />
-          <v-divider />
-          <v-list-item
-            :prepend-icon="mdiDelete"
-            title="Delete"
-            base-color="error"
-            :disabled="workspace.deleting"
-            @click="emit('delete')"
-          />
-        </v-list>
-      </v-menu>
+      <WorkspaceMenu
+        :workspace="workspace"
+        @restart="emit('restart')"
+        @change="(mode) => emit('change', mode)"
+        @diagnostics="emit('diagnostics')"
+        @yaml="emit('yaml')"
+        @delete="emit('delete')"
+      />
     </v-card-actions>
   </v-card>
 </template>
