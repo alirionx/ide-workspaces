@@ -150,6 +150,9 @@ func TestAdminManageWorkspace_FP8_F_03_F_06(t *testing.T) {
 	if p := decodeBody[PreviewResponse](t, rec); p.Before == "" || !strings.Contains(p.After, "cpu: \"2\"") {
 		t.Errorf("preview = %+v", p)
 	}
+	if rec := e.do("root", http.MethodPatch, base+"api", UpdateWorkspaceRequest{CPU: new("2")}); rec.Code != http.StatusOK {
+		t.Fatalf("resize: %d %s", rec.Code, rec.Body)
+	}
 	if rec := e.do("root", http.MethodPost, base+"api/restart", nil); rec.Code != http.StatusOK {
 		t.Fatalf("restart: %d %s", rec.Code, rec.Body)
 	}
@@ -179,6 +182,7 @@ func TestAdminManageWorkspace_FP8_F_03_F_06(t *testing.T) {
 	}
 	want := []string{
 		"Workspace changed by root for alice: backend",
+		"Workspace changed by root for alice: api",
 		"Workspace restarted by root for alice: api",
 		"Workspace deleted by root for alice: api",
 		"Retained volume deleted by root for eve: old",
@@ -186,6 +190,10 @@ func TestAdminManageWorkspace_FP8_F_03_F_06(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("audit =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The audit event carries the change itself, the resources included.
+	if resize := audit[1]; resize[fieldCPU] != "2" || resize[fieldMemory] == nil || resize[fieldStorage] == nil {
+		t.Errorf("resize audit = %v", resize)
 	}
 }
 

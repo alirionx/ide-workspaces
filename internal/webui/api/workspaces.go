@@ -718,7 +718,8 @@ func (a *Workspaces) apply(w http.ResponseWriter, r *http.Request, ws, d *idev1a
 	}
 	if !dryRun {
 		a.audit(r, auditMsg, ws.Name, "running", result.Spec.Running, "template", result.Spec.Template,
-			"image", result.Spec.Image)
+			"image", result.Spec.Image, fieldCPU, result.Spec.Resources.CPU.String(),
+			fieldMemory, result.Spec.Resources.Memory.String(), fieldStorage, result.Spec.Storage.String())
 		httpx.WriteJSON(w, http.StatusOK, a.workspaceResponse(r.Context(), result))
 		return
 	}
