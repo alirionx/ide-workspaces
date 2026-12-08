@@ -44,6 +44,21 @@ const (
 	argonKeyLen  = 32
 )
 
+// maxConcurrentHashes bounds the argon2id computations running at once in one replica. Each one
+// takes argonMemory (19 MiB), and sign-in hashes even for unknown users, so without a bound a
+// burst of parallel sign-ins could exceed the web UI's memory limit and end the process, and
+// /authz with it (FP6-F-05, NF-03). Further callers wait for a free slot.
+const maxConcurrentHashes = 4
+
+var hashSlots = make(chan struct{}, maxConcurrentHashes)
+
+// idKey runs argon2.IDKey in one of the hashSlots.
+func idKey(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return argon2.IDKey(password, salt, passes, memory, threads, keyLen)
+}
+
 // ErrPasswordPolicy is wrapped by every error of CheckPasswordPolicy.
 var ErrPasswordPolicy = errors.New("password does not meet the policy")
 
@@ -66,7 +81,7 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key := idKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
@@ -99,6 +114,6 @@ func VerifyPassword(hash, password string) bool {
 	if err != nil || len(want) == 0 || len(want) > 128 {
 		return false
 	}
-	got := argon2.IDKey([]byte(password), salt, passes, memory, threads, uint32(len(want))) //nolint:gosec // bounded above
+	got := idKey([]byte(password), salt, passes, memory, threads, uint32(len(want))) //nolint:gosec // bounded above
 	return subtle.ConstantTimeCompare(got, want) == 1
 }

@@ -147,6 +147,37 @@ func TestPassword_FP4_F_01(t *testing.T) {
 	}
 }
 
+// TestPasswordHashingBounded checks that argon2id runs in at most maxConcurrentHashes slots, so
+// parallel sign-ins cannot exhaust the memory limit (FP6-F-05).
+func TestPasswordHashingBounded(t *testing.T) {
+	hash, err := HashPassword("correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range maxConcurrentHashes {
+		hashSlots <- struct{}{}
+	}
+	done := make(chan bool)
+	go func() { done <- VerifyPassword(hash, "correct horse battery") }()
+	select {
+	case <-done:
+		t.Fatal("VerifyPassword ran although every hash slot was taken")
+	case <-time.After(100 * time.Millisecond):
+	}
+	<-hashSlots
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Error("VerifyPassword = false, want true")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("VerifyPassword did not run after a slot was freed")
+	}
+	for range maxConcurrentHashes - 1 {
+		<-hashSlots
+	}
+}
+
 func TestPasswordPolicy_FP4_F_01(t *testing.T) {
 	tests := []struct {
 		password string
