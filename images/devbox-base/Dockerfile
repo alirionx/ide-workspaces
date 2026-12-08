@@ -14,9 +14,12 @@ LABEL org.opencontainers.image.source="https://github.com/alirionx/ide-workspace
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# hadolint ignore=DL3008
+# Security updates of the base image's packages come in with every build (apt-get upgrade), not
+# only with a new base image (make image-scan, FP6-F-05).
+# hadolint ignore=DL3005,DL3008
 RUN test -n "${CODE_SERVER_VERSION}" || { echo "CODE_SERVER_VERSION is required" >&2; exit 1; } \
     && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
          bash-completion ca-certificates curl git less locales openssh-client procps tini \
     && arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
