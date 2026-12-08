@@ -585,13 +585,13 @@ These requirements apply to all feature packs and are checked in every pack.
 ### Outlook after release 0.1.0
 
 - **FP-7: Idle shutdown.** The setting `idleTimeoutMinutes` (template maximum, per-workspace value in the settings), a heartbeat from code-server's activity file, `status.lastActivity`, and the operator stopping idle workspaces; requeue of running workspaces every five minutes. The idle setting appears in the UI only with this pack.
-- **FP-8: Administration in the UI.** All workspaces of all users with filters, stop and delete any workspace; template management (create, edit, deprecate).
+- **FP-8: Administration in the UI.** All workspaces of all users with filters, and full management of any workspace: start, stop, restart, change resources and storage, delete, diagnostics and YAML view, each admin change with an audit event; template management (create, edit, deprecate) (2026-12-08).
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
 - **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
 - **FP-11: Image management.** `ImageRepository` resource, Dockerfiles composed from Dev Container Features in linked GitHub or Gitea repositories, built by their CI, digests pinned in templates; as described in the concept draft, including its decisions of 2026-12-04 (GitHub App or PAT, Gitea token; commits directly to `main`; Gitea's package registry).
-- **FP-12: Developer extras.** Dotfiles, Docker inside workspaces (Sysbox or a rootless DinD sidecar), devcontainer support.
+- **FP-12: Developer extras.** Dotfiles, Docker inside workspaces, devcontainer support. Docker runs through the Sysbox runtime as a `RuntimeClass`, opt-in per template; no privileged containers (hard rule 7, NF-02). Sysbox on RKE2 is verified on the test cluster first (2026-12-08).
 - **FP-13: Private Git repositories** for the first clone (credentials per user).
-- **FP-14: Backups** of home volumes (VolumeSnapshots or Velero).
+- **FP-14: Backups** of home volumes to S3, as a platform function in the UI: an S3 target per user (credentials in a Secret), backup jobs run by the operator on demand or on a schedule, restore into a new workspace. No interim solution with tools in the image (2026-12-08).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -635,13 +635,16 @@ These requirements apply to all feature packs and are checked in every pack.
 | Release distribution | Images and the chart are public on GHCR; the chart is pushed as an OCI artifact to `oci://ghcr.io/alirionx/charts/ide-workspaces` and attached as `.tgz` to the GitHub release; a `v*` tag pushed by the user publishes them (FP6-F-06, 2026-12-08) |
 | End-to-end tests in CI | The Playwright test on kind runs on pushes to `main` and on version tags, not on pull requests (FP6-F-03, 2026-12-08) |
 | Test cluster for 0.1.0 | kind only; a real cluster follows after the release (2026-12-08) |
+| Order after 0.1.0 | FP-8 administration, then FP-12 Docker inside workspaces, then FP-14 backups; FP-7 idle shutdown in between as needed (2026-12-08) |
+| Docker inside workspaces | Sysbox `RuntimeClass`, opt-in per template; no privileged containers (FP-12, 2026-12-08) |
+| Backups of home volumes | Platform function in the UI with an S3 target per user, operator-run backup jobs and restore into a new workspace (FP-14, 2026-12-08) |
 
 ### Open questions
 
 - [ ] Which OIDC provider in production (Keycloak, Authentik, Google, Entra ID)? Not blocking: any OIDC provider works.
 - [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0. A QA run on an RKE2 test cluster at Infomaniak (OpenStack, Calico, Cinder CSI with volume expansion) passed on 2026-12-08: end-to-end test, network isolation and online volume growth; it is not part of CI.
-- [ ] Docker inside workspaces (FP-12)?
-- [ ] Backups of home volumes (FP-14) before the first productive use?
+- [x] Docker inside workspaces (FP-12)? Yes, with Sysbox, see the decisions (2026-12-08).
+- [x] Backups of home volumes (FP-14) before the first productive use? As a platform function with S3 after FP-8 and FP-12, see the decisions (2026-12-08).
 - [ ] Per-user limits (FP-9)?
 
 ### Notes for Claude Code and other coding agents
