@@ -45,6 +45,22 @@ For the SPA with hot reload run `make run-webui` and, in a second terminal, `cd 
 
 `make help` lists all targets.
 
+## Releases
+
+A version tag `vX.Y.Z` publishes a release ([ci.yml](.github/workflows/ci.yml), FP6-F-06): after
+the tests and the end-to-end test, the images `ghcr.io/alirionx/ide-workspaces-{operator,webui,devbox-base}:X.Y.Z`,
+the chart `oci://ghcr.io/alirionx/charts/ide-workspaces` and a GitHub release with the packaged
+chart, its checksum and the release notes.
+
+1. Run the release checks of [docs/maintenance.md](docs/maintenance.md#before-every-release):
+   versions report, `make vulncheck`, `make image-scan`, `make secrets-scan`.
+2. Set `version` and `appVersion` in `charts/ide-workspaces/Chart.yaml` to `X.Y.Z` and write
+   `docs/release-notes/X.Y.Z.md` (changes, upgrade notes, known issues). Commit both.
+3. Push the commit, then the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. CI refuses a tag
+   that does not match `Chart.yaml` or has no release notes, before anything is published.
+4. The first release of a new GHCR package (the chart) is private: set it to public once in the
+   package settings.
+
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).

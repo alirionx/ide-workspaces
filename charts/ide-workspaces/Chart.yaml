@@ -2,9 +2,10 @@ apiVersion: v2
 name: ide-workspaces
 description: Lightweight, self-hosted browser-based development environments on Kubernetes
 type: application
-# Chart and app version are set at release time (FP6-F-06).
-version: 0.0.0-dev
-appVersion: dev
+# Chart and app version: both set to the release version before tagging vX.Y.Z; CI refuses a tag
+# that does not match (FP6-F-06, README "Releases"). appVersion is the default image tag.
+version: 0.1.0
+appVersion: 0.1.0
 home: https://github.com/alirionx/ide-workspaces
 sources:
   - https://github.com/alirionx/ide-workspaces

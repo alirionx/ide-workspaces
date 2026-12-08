@@ -638,6 +638,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Product name and repository | ide-workspaces (renamed from iac-workspaces on 2026-12-04, before any release), public repository (since 2026-12-08) [github.com/alirionx/ide-workspaces](https://github.com/alirionx/ide-workspaces), Go module `github.com/alirionx/ide-workspaces`, images under `ghcr.io/alirionx/ide-workspaces-*`, chart `ide-workspaces` (2026-12-04) |
 | Local base domain | `ide-workspace.127.0.0.1.nip.io` in kind (FP0-F-07) |
 | Release distribution | Images and the chart are public on GHCR; the chart is pushed as an OCI artifact to `oci://ghcr.io/alirionx/charts/ide-workspaces` and attached as `.tgz` to the GitHub release; a `v*` tag pushed by the user publishes them (FP6-F-06, 2026-12-08) |
+| Release versioning | `version` and `appVersion` in `Chart.yaml` are set to the release version and committed before the tag; CI refuses a tag that does not match or lacks `docs/release-notes/<version>.md`, and publishes only after the end-to-end test (FP6-F-06, 2026-12-08) |
 | End-to-end tests in CI | The Playwright test on kind runs on pushes to `main` and on version tags, not on pull requests (FP6-F-03, 2026-12-08) |
 | Test cluster for 0.1.0 | kind only; a real cluster follows after the release (2026-12-08) |
 | Order after 0.1.0 | FP-8 administration, then FP-12 Docker inside workspaces, then FP-14 backups; FP-7 idle shutdown in between as needed (2026-12-08) |
