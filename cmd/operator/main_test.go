@@ -33,6 +33,8 @@ func TestParseCIDRs_FP3_F_06(t *testing.T) {
 		{in: "", want: 0},
 		{in: "10.0.0.0", wantErr: true},
 		{in: "10.0.0.0/8,not-a-cidr", wantErr: true},
+		{in: "0.0.0.0/0", wantErr: true},
+		{in: "10.0.0.0/8,::/0", wantErr: true},
 	}
 	for _, tt := range tests {
 		got, err := parseCIDRs(tt.in)

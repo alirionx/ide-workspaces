@@ -113,9 +113,15 @@ webui:
     caSecret:
       name: ""
       key: ca.crt
-  # Origins besides https://app.<baseDomain> that may send writes, such as a development server;
-  # default empty.
+  # HTTPS origins besides https://app.<baseDomain> that may send writes, such as a development
+  # server (https://host[:port], no path); default empty. A local dev server on plain HTTP uses the
+  # binary's --extra-origins flag instead.
   extraOrigins: []
+  # A NetworkPolicy that lets only the Gateway's Envoy proxies reach the web UI, so no other pod
+  # can call /authz or bypass the sign-in limits with a forged X-Forwarded-For (FP6-F-05). Needs a
+  # CNI that enforces NetworkPolicies; default true.
+  networkPolicy:
+    enabled: true
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }

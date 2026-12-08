@@ -85,7 +85,11 @@
         },
         "egressBlockedCIDRs": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$" }
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$",
+            "not": { "pattern": "/0$" }
+          }
         },
         "resources": { "$ref": "#/definitions/containerResources" },
         "nodeSelector": { "$ref": "#/definitions/nodeSelector" },
@@ -113,6 +117,13 @@
           "properties": {
             "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
             "authzPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
           }
         },
         "passwordNamespace": {
@@ -154,7 +165,7 @@
         },
         "extraOrigins": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^https?://" }
+          "items": { "type": "string", "pattern": "^https://[^/]+$" }
         },
         "resources": { "$ref": "#/definitions/containerResources" },
         "nodeSelector": { "$ref": "#/definitions/nodeSelector" },
@@ -175,7 +186,9 @@
             "idleTimeout": { "$ref": "#/definitions/duration" },
             "streamIdleTimeout": { "$ref": "#/definitions/duration" },
             "requestTimeout": { "$ref": "#/definitions/duration" },
-            "maxStreamDuration": { "$ref": "#/definitions/duration" }
+            "maxStreamDuration": {
+              "allOf": [{ "$ref": "#/definitions/duration" }, { "not": { "pattern": "^(0+(\\.0+)?(ms|s|m|h))+$" } }]
+            }
           }
         }
       }

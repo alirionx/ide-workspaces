@@ -242,6 +242,11 @@ func parseCIDRs(list string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.Bits() == 0 {
+			// A NetworkPolicy exception cannot hold a whole address family; it would be dropped
+			// silently and leave the range open (FP6-F-05).
+			return nil, fmt.Errorf("%s blocks a whole address family; workspaces would have no egress at all, list narrower ranges", p)
+		}
 		out = append(out, p)
 	}
 	return out, nil

@@ -278,3 +278,32 @@ spec:
       backendRefs:
         - name: {{ $name }}
           port: {{ .Values.webui.service.authzPort }}
+{{- if .Values.webui.networkPolicy.enabled }}
+---
+# Only the Envoy proxies of this release's Gateway reach the app port and /authz (ADR-0010): no
+# other pod can ask /authz or forge the client address of the sign-in limits (FP6-F-05).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ide-workspaces.selectorLabels" $ctx | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.gateway.envoyNamespace }}
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: {{ .Release.Name }}
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace }}
+      ports:
+        - port: http
+        - port: authz
+{{- end }}
