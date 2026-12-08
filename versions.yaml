@@ -95,7 +95,9 @@ cluster:
       Helm chart oci://quay.io/jetstack/charts/cert-manager, installed with crds.enabled=true.
       FP-3, checked against the installed CRDs: Certificate spec.dnsNames, secretName, issuerRef,
       privateKey; Issuer spec.acme server, email, privateKeySecretRef and
-      solvers[].dns01.cloudflare.apiTokenSecretRef.
+      solvers[].dns01.cloudflare.apiTokenSecretRef. FP-6 QA (2026-12-08): the chart also works
+      with cert-manager v1.21.3 and a CA ClusterIssuer on RKE2 v1.37.2 (Calico, Cinder CSI,
+      OpenStack load balancer, Gateway API CRDs v1.6.3 from RKE2).
   dex:
     version: v2.46.1
     source:

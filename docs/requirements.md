@@ -639,7 +639,7 @@ These requirements apply to all feature packs and are checked in every pack.
 ### Open questions
 
 - [ ] Which OIDC provider in production (Keycloak, Authentik, Google, Entra ID)? Not blocking: any OIDC provider works.
-- [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0, which is tested on kind only (2026-12-08).
+- [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0. A QA run on an RKE2 test cluster at Infomaniak (OpenStack, Calico, Cinder CSI with volume expansion) passed on 2026-12-08: end-to-end test, network isolation and online volume growth; it is not part of CI.
 - [ ] Docker inside workspaces (FP-12)?
 - [ ] Backups of home volumes (FP-14) before the first productive use?
 - [ ] Per-user limits (FP-9)?

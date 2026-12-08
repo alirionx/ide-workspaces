@@ -212,6 +212,12 @@ In Cloudflare, create one wildcard record for the base domain:
 The record must not be proxied. Cloudflare's free certificates do not cover a wildcard two levels
 deep, and the Gateway terminates TLS itself.
 
+**No domain at hand, for a test?** [nip.io](https://nip.io) resolves every name that contains an
+IP address to that address. Install with any placeholder base domain, read the Gateway's address
+as above, and upgrade with `baseDomain: ide.<address>.nip.io`, for example
+`ide.203.0.113.10.nip.io`. Let's Encrypt does not issue certificates for nip.io, so use your own
+CA issuer (`tls.issuerRef`) and trust that CA in the browser.
+
 Then wait for the certificate. cert-manager creates the DNS-01 challenge records by itself. This
 takes one to three minutes:
 
