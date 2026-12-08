@@ -1,5 +1,6 @@
 # CI of ide-workspaces (FP0-F-06): lint and tests on every push and pull request; images are
-# pushed to GHCR only from main and from version tags.
+# pushed to GHCR only from main and from version tags, after the end-to-end test. A tag vX.Y.Z
+# also publishes the release (FP6-F-06): the chart as OCI artifact and on the GitHub release.
 name: CI
 
 on:
@@ -72,6 +73,21 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Lint
         run: make lint-helm
+      # A version tag must match Chart.yaml, or nothing is built or published (FP6-F-06).
+      - name: Tag matches Chart.yaml
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          chart="$(awk '/^version:/ {print $2}' charts/ide-workspaces/Chart.yaml)"
+          app="$(awk '/^appVersion:/ {print $2}' charts/ide-workspaces/Chart.yaml)"
+          if [ "$chart" != "$version" ] || [ "$app" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Chart.yaml (version $chart, appVersion $app)"
+            exit 1
+          fi
+          if [ ! -f "docs/release-notes/$version.md" ]; then
+            echo "::error::docs/release-notes/$version.md is missing"
+            exit 1
+          fi
 
   # The main flow on kind with Playwright (FP6-F-03): only on main and version tags, as it takes
   # several minutes (decision of 2026-12-08).
@@ -214,3 +230,56 @@ jobs:
             CODE_SERVER_VERSION=${{ steps.versions.outputs.code-server }}
           cache-from: type=gha,scope=devbox-base
           cache-to: type=gha,mode=max,scope=devbox-base
+
+  # The release of a version tag, once its images are on GHCR (FP6-F-06): the chart as OCI artifact
+  # at ghcr.io/<owner>/charts/ide-workspaces and as .tgz with checksum on the GitHub release, with
+  # the notes of docs/release-notes/<version>.md.
+  release:
+    name: Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [images, devbox]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Package the chart
+        id: package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          helm package charts/ide-workspaces --destination dist
+          file="dist/ide-workspaces-${version}.tgz"
+          test -f "$file"
+          (cd dist && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      # A new GHCR package starts private: set it to public once in the package settings.
+      - name: Push the chart to GHCR (OCI)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ steps.package.outputs.file }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm push "$FILE" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+          FILE: ${{ steps.package.outputs.file }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            cat "docs/release-notes/${VERSION}.md"
+            echo
+            echo "## Artifacts"
+            echo
+            echo "- Chart: \`oci://ghcr.io/${owner}/charts/ide-workspaces\` version \`${VERSION}\`, also attached as \`$(basename "$FILE")\` with its SHA-256 checksum"
+            echo "- Images: \`ghcr.io/${owner}/ide-workspaces-operator:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-webui:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-devbox-base:${VERSION}\`"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" "$FILE" "$FILE.sha256" \
+            --title "ide-workspaces ${VERSION}" --notes-file notes.md --verify-tag
