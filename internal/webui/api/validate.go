@@ -29,6 +29,19 @@ import (
 // maxGitRepoLength matches the CRD's limit of spec.gitRepo.
 const maxGitRepoLength = 2048
 
+// Field names of resources in messages and requests.
+const (
+	fieldCPU     = "cpu"
+	fieldMemory  = "memory"
+	fieldStorage = "storage"
+)
+
+// Keys of audit events (NF-21): logKeyAudit marks the line, logKeyUser names a user.
+const (
+	logKeyAudit = "audit"
+	logKeyUser  = "user"
+)
+
 // invalidError is a value the API refuses with 422 before writing (FP5-F-12).
 type invalidError struct{ msg string }
 
@@ -53,7 +66,7 @@ func parseQuantity(field, value string, fallback resource.Quantity) (resource.Qu
 	return q, nil
 }
 
-var examples = map[string]string{"cpu": `"2" or "500m"`, "memory": `"4Gi"`, "storage": `"20Gi"`}
+var examples = map[string]string{fieldCPU: `"2" or "500m"`, fieldMemory: `"4Gi"`, fieldStorage: `"20Gi"`}
 
 // checkLimits checks the resources of a workspace against the limits of its template (FP5-F-12).
 func checkLimits(t *idev1alpha1.WorkspaceTemplate, res idev1alpha1.WorkspaceResources, storage resource.Quantity) error {
@@ -62,9 +75,9 @@ func checkLimits(t *idev1alpha1.WorkspaceTemplate, res idev1alpha1.WorkspaceReso
 		field        string
 		value, limit resource.Quantity
 	}{
-		{"cpu", res.CPU, limits.CPU},
-		{"memory", res.Memory, limits.Memory},
-		{"storage", storage, limits.Storage},
+		{fieldCPU, res.CPU, limits.CPU},
+		{fieldMemory, res.Memory, limits.Memory},
+		{fieldStorage, storage, limits.Storage},
 	} {
 		if c.value.Cmp(c.limit) > 0 {
 			return invalidf("%s %s exceeds the limit %s of the template %s", c.field, c.value.String(), c.limit.String(), t.Name)

@@ -50,6 +50,23 @@ func (s *Store) GetTemplate(ctx context.Context, name string) (*idev1alpha1.Work
 	return t, nil
 }
 
+// CreateTemplate creates a workspace template (FP8-F-07); it returns an AlreadyExists error when
+// the name is taken.
+func (s *Store) CreateTemplate(ctx context.Context, t *idev1alpha1.WorkspaceTemplate) error {
+	return s.Client.Create(ctx, t, client.FieldOwner(FieldManager))
+}
+
+// UpdateTemplate writes a changed workspace template; a template changed in the meantime gives a
+// Conflict error.
+func (s *Store) UpdateTemplate(ctx context.Context, t *idev1alpha1.WorkspaceTemplate) error {
+	return s.Client.Update(ctx, t, client.FieldOwner(FieldManager))
+}
+
+// DeleteTemplate deletes a workspace template.
+func (s *Store) DeleteTemplate(ctx context.Context, t *idev1alpha1.WorkspaceTemplate) error {
+	return client.IgnoreNotFound(s.Client.Delete(ctx, t))
+}
+
 // ListWorkspaces returns the workspaces of a user from the cache.
 func (s *Store) ListWorkspaces(ctx context.Context, username string) ([]idev1alpha1.Workspace, error) {
 	list := &idev1alpha1.WorkspaceList{}

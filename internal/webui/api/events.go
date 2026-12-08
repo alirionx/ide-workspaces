@@ -246,6 +246,6 @@ func (a *Workspaces) sendChange(r *http.Request, ref workspaceRef, send func(str
 	case err != nil:
 		return err
 	default:
-		return send("upsert", a.workspaceResponse(ws))
+		return send("upsert", a.workspaceResponse(r.Context(), ws))
 	}
 }

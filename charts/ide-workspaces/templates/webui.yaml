@@ -33,9 +33,10 @@ rules:
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["workspaces"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Template administration (FP8-F-07); the chart's own templates are refused in code (ADR-0017).
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["workspacetemplates"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Home volumes: retained ones are listed and deleted (ADR-0005); delete is checked in code.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]

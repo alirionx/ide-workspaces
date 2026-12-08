@@ -94,6 +94,31 @@ func TestValidateWorkspaceName_FP1_F_03(t *testing.T) {
 	}
 }
 
+func TestValidateTemplateName_FP8_F_07(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+		valid bool
+	}{
+		{"simple", "base", true},
+		{"leading digit", "2go", true},
+		{"dashes", "python-3-12", true},
+		{"maximum length", strings.Repeat("a", 63), true},
+		{"too long", strings.Repeat("a", 64), false},
+		{"empty", "", false},
+		{"leading dash", "-base", false},
+		{"trailing dash", "base-", false},
+		{"upper case", "Base", false},
+		{"dot", "python.3", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := ValidateTemplateName(tt.input); (err == nil) != tt.valid {
+				t.Fatalf("ValidateTemplateName(%q) = %v, want valid=%v", tt.input, err, tt.valid)
+			}
+		})
+	}
+}
+
 func TestProposeUsername_FP4_F_04(t *testing.T) {
 	tests := []struct {
 		email string

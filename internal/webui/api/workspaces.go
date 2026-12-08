@@ -75,6 +75,10 @@ func (a *Workspaces) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/events", s(a.events))
 
 	mux.Handle("GET /api/admin/workspaces", admin(a.listAll))
+	mux.Handle("GET /api/admin/templates", admin(a.listAdminTemplates))
+	mux.Handle("POST /api/admin/templates", admin(a.createTemplate))
+	mux.Handle("PATCH /api/admin/templates/{name}", admin(a.updateTemplate))
+	mux.Handle("DELETE /api/admin/templates/{name}", admin(a.deleteTemplate))
 	mux.Handle("GET /api/admin/events", admin(a.adminEvents))
 	mux.Handle("GET /api/admin/users/{owner}/workspaces", of(a.list))
 	mux.Handle("POST /api/admin/users/{owner}/workspaces", of(a.create))
@@ -152,26 +156,29 @@ type ConditionResponse struct {
 
 // WorkspaceResponse is a workspace as the API shows it.
 type WorkspaceResponse struct {
-	Owner           string              `json:"owner"`
-	Name            string              `json:"name"`
-	Template        string              `json:"template"`
-	Image           string              `json:"image"`
-	Running         bool                `json:"running"`
-	Resources       Resources           `json:"resources"`
-	GitRepo         string              `json:"gitRepo,omitempty"`
-	Phase           string              `json:"phase"`
-	Host            string              `json:"host"`
-	URL             string              `json:"url"`
-	UpdateAvailable bool                `json:"updateAvailable"`
-	Deleting        bool                `json:"deleting"`
-	Conditions      []ConditionResponse `json:"conditions"`
-	CreatedAt       time.Time           `json:"createdAt"`
+	Owner           string    `json:"owner"`
+	Name            string    `json:"name"`
+	Template        string    `json:"template"`
+	Image           string    `json:"image"`
+	Running         bool      `json:"running"`
+	Resources       Resources `json:"resources"`
+	GitRepo         string    `json:"gitRepo,omitempty"`
+	Phase           string    `json:"phase"`
+	Host            string    `json:"host"`
+	URL             string    `json:"url"`
+	UpdateAvailable bool      `json:"updateAvailable"`
+	// TemplateDeprecated is set while the workspace's template is deprecated (FP8-F-09).
+	TemplateDeprecated bool                `json:"templateDeprecated"`
+	Deleting           bool                `json:"deleting"`
+	Conditions         []ConditionResponse `json:"conditions"`
+	CreatedAt          time.Time           `json:"createdAt"`
 	// StorageExpandable is set by GET /api/workspaces/{name} only: false when the StorageClass of
 	// the home volume does not allow growing it (FP5-F-06).
 	StorageExpandable *bool `json:"storageExpandable,omitempty"`
 }
 
-func (a *Workspaces) workspaceResponse(ws *idev1alpha1.Workspace) WorkspaceResponse {
+// workspaceResponse shows a workspace; its template is read from the cache.
+func (a *Workspaces) workspaceResponse(ctx context.Context, ws *idev1alpha1.Workspace) WorkspaceResponse {
 	r := WorkspaceResponse{
 		Owner: ws.Spec.Owner, Name: ws.Name, Template: ws.Spec.Template, Image: ws.Spec.Image, Running: ws.Spec.Running,
 		Resources: Resources{
@@ -185,6 +192,9 @@ func (a *Workspaces) workspaceResponse(ws *idev1alpha1.Workspace) WorkspaceRespo
 	}
 	if r.Phase == "" {
 		r.Phase = string(idev1alpha1.PhasePending)
+	}
+	if t, err := a.store.GetTemplate(ctx, ws.Spec.Template); err == nil {
+		r.TemplateDeprecated = t.Spec.Deprecated
 	}
 	for _, c := range ws.Status.Conditions {
 		r.Conditions = append(r.Conditions, ConditionResponse{
@@ -232,7 +242,7 @@ func username(r *http.Request) string {
 // audit logs a change with the acting user, and the owner when an admin acts on another user's
 // workspace (NF-21, FP8-F-06).
 func (a *Workspaces) audit(r *http.Request, msg, workspace string, kv ...any) {
-	args := []any{"audit", true, "user", username(r)}
+	args := []any{logKeyAudit, true, logKeyUser, username(r)}
 	if o := owner(r); o != username(r) {
 		args = append(args, "owner", o)
 	}
@@ -247,11 +257,11 @@ func (a *Workspaces) listTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]TemplateResponse, 0, len(templates))
-	for _, t := range templates {
-		out = append(out, TemplateResponse{
-			Name: t.Name, DisplayName: t.Spec.DisplayName, Description: t.Spec.Description, Image: t.Spec.Image,
-			Defaults: templateResources(t.Spec.Defaults), Limits: templateResources(t.Spec.Limits),
-		})
+	for i := range templates {
+		// Deprecated templates are not offered for new workspaces (FP8-F-09).
+		if !templates[i].Spec.Deprecated {
+			out = append(out, templateResponse(&templates[i]))
+		}
 	}
 	slices.SortFunc(out, func(x, y TemplateResponse) int { return strings.Compare(x.DisplayName, y.DisplayName) })
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -272,7 +282,7 @@ func (a *Workspaces) snapshot(r *http.Request) ([]WorkspaceResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.responses(list), nil
+	return a.responses(r.Context(), list), nil
 }
 
 // snapshotAll returns the workspaces of all users, sorted by owner and name (FP8-F-02).
@@ -281,13 +291,13 @@ func (a *Workspaces) snapshotAll(r *http.Request) ([]WorkspaceResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.responses(list), nil
+	return a.responses(r.Context(), list), nil
 }
 
-func (a *Workspaces) responses(list []idev1alpha1.Workspace) []WorkspaceResponse {
+func (a *Workspaces) responses(ctx context.Context, list []idev1alpha1.Workspace) []WorkspaceResponse {
 	out := make([]WorkspaceResponse, 0, len(list))
 	for i := range list {
-		out = append(out, a.workspaceResponse(&list[i]))
+		out = append(out, a.workspaceResponse(ctx, &list[i]))
 	}
 	slices.SortFunc(out, func(x, y WorkspaceResponse) int {
 		if c := strings.Compare(x.Owner, y.Owner); c != 0 {
@@ -329,7 +339,7 @@ func (a *Workspaces) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp := a.workspaceResponse(ws)
+	resp := a.workspaceResponse(r.Context(), ws)
 	if pvc, err := a.store.HomeVolume(r.Context(), ws.Spec.Owner, ws.Name); err == nil {
 		expandable, err := a.store.VolumeExpandable(r.Context(), pvc)
 		if err != nil && !errors.Is(err, k8s.ErrNotFound) {
@@ -450,7 +460,7 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 			a.writeError(w, what, err)
 			return
 		}
-		resp := PreviewResponse{Workspace: a.workspaceResponse(ws), After: after}
+		resp := PreviewResponse{Workspace: a.workspaceResponse(r.Context(), ws), After: after}
 		if volume != nil {
 			v := volumeResponse(volume)
 			resp.RetainedVolume = &v
@@ -459,7 +469,7 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, "Workspace created", ws.Name, "template", ws.Spec.Template, "adoptVolume", req.AdoptVolume)
-	httpx.WriteJSON(w, http.StatusCreated, a.workspaceResponse(ws))
+	httpx.WriteJSON(w, http.StatusCreated, a.workspaceResponse(r.Context(), ws))
 }
 
 // checkNewOwner refuses a workspace that an admin creates for a user who does not exist, is
@@ -497,14 +507,17 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 	if err != nil {
 		return nil, nil, err
 	}
+	if t.Spec.Deprecated {
+		return nil, nil, deprecatedError(t)
+	}
 	var res idev1alpha1.WorkspaceResources
-	if res.CPU, err = parseQuantity("cpu", req.CPU, t.Spec.Defaults.CPU); err != nil {
+	if res.CPU, err = parseQuantity(fieldCPU, req.CPU, t.Spec.Defaults.CPU); err != nil {
 		return nil, nil, err
 	}
-	if res.Memory, err = parseQuantity("memory", req.Memory, t.Spec.Defaults.Memory); err != nil {
+	if res.Memory, err = parseQuantity(fieldMemory, req.Memory, t.Spec.Defaults.Memory); err != nil {
 		return nil, nil, err
 	}
-	storage, err := parseQuantity("storage", req.Storage, t.Spec.Defaults.Storage)
+	storage, err := parseQuantity(fieldStorage, req.Storage, t.Spec.Defaults.Storage)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -546,6 +559,11 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 		}
 	}
 	return ws, pvc, nil
+}
+
+// deprecatedError refuses a deprecated template for a new workspace or a switch (FP8-F-09).
+func deprecatedError(t *idev1alpha1.WorkspaceTemplate) error {
+	return invalidf("the template %s is deprecated; choose another template", t.Name)
 }
 
 // conflictError is a state that refuses a write with 409.
@@ -623,6 +641,9 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 		}
 		return nil, err
 	}
+	if templateChange && t.Spec.Deprecated {
+		return nil, deprecatedError(t)
+	}
 	// The image rule (FP5-F-12): the current image of the template, or the image the workspace has.
 	switch {
 	case templateChange:
@@ -637,13 +658,13 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 		spec.Image = *req.Image
 	}
 
-	if spec.Resources.CPU, err = parseQuantity("cpu", deref(req.CPU), ws.Spec.Resources.CPU); err != nil {
+	if spec.Resources.CPU, err = parseQuantity(fieldCPU, deref(req.CPU), ws.Spec.Resources.CPU); err != nil {
 		return nil, err
 	}
-	if spec.Resources.Memory, err = parseQuantity("memory", deref(req.Memory), ws.Spec.Resources.Memory); err != nil {
+	if spec.Resources.Memory, err = parseQuantity(fieldMemory, deref(req.Memory), ws.Spec.Resources.Memory); err != nil {
 		return nil, err
 	}
-	if spec.Storage, err = parseQuantity("storage", deref(req.Storage), ws.Spec.Storage); err != nil {
+	if spec.Storage, err = parseQuantity(fieldStorage, deref(req.Storage), ws.Spec.Storage); err != nil {
 		return nil, err
 	}
 	if spec.Storage.Cmp(ws.Spec.Storage) < 0 {
@@ -698,7 +719,7 @@ func (a *Workspaces) apply(w http.ResponseWriter, r *http.Request, ws, d *idev1a
 	if !dryRun {
 		a.audit(r, auditMsg, ws.Name, "running", result.Spec.Running, "template", result.Spec.Template,
 			"image", result.Spec.Image)
-		httpx.WriteJSON(w, http.StatusOK, a.workspaceResponse(result))
+		httpx.WriteJSON(w, http.StatusOK, a.workspaceResponse(r.Context(), result))
 		return
 	}
 	before, err := manifestYAML(ws, false)
@@ -711,7 +732,7 @@ func (a *Workspaces) apply(w http.ResponseWriter, r *http.Request, ws, d *idev1a
 		a.writeError(w, what, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, PreviewResponse{Workspace: a.workspaceResponse(result), Before: before, After: after})
+	httpx.WriteJSON(w, http.StatusOK, PreviewResponse{Workspace: a.workspaceResponse(r.Context(), result), Before: before, After: after})
 }
 
 // restart restarts a running workspace's pod (FP5-F-04); the operator copies the annotation into

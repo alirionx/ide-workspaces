@@ -353,7 +353,7 @@ func (u *Users) isSelf(r *http.Request, user *idev1alpha1.WorkspaceUser) bool {
 // audit logs an admin action with the acting admin.
 func (u *Users) audit(r *http.Request, msg, target string, kv ...any) {
 	p, _ := auth.PrincipalFrom(r.Context())
-	args := append([]any{"audit", true, "admin", p.User.Name, "user", target}, kv...)
+	args := append([]any{logKeyAudit, true, "admin", p.User.Name, logKeyUser, target}, kv...)
 	u.log.Info(msg, args...)
 }
 

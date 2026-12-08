@@ -36,6 +36,9 @@ const (
 	// WorkspaceNamePattern allows 1-36 lowercase letters, digits and dashes, starting with a
 	// letter and ending with a letter or digit.
 	WorkspaceNamePattern = `^[a-z]([a-z0-9-]{0,34}[a-z0-9])?$`
+	// TemplateNamePattern allows a DNS label of 1-63 lowercase letters, digits and dashes,
+	// starting and ending with a letter or digit, as the chart's values schema does (FP8-F-07).
+	TemplateNamePattern = `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`
 
 	MinUsernameLength      = 2
 	MaxUsernameLength      = 20
@@ -86,6 +89,7 @@ const (
 var (
 	usernameRE      = regexp.MustCompile(UsernamePattern)
 	workspaceNameRE = regexp.MustCompile(WorkspaceNamePattern)
+	templateNameRE  = regexp.MustCompile(TemplateNamePattern)
 
 	reservedUsernames = []string{"api", "app", "auth", "system", "www"}
 )
@@ -139,6 +143,15 @@ func ValidateWorkspaceName(name string) error {
 	if !workspaceNameRE.MatchString(name) {
 		return fmt.Errorf("%w: workspace name %q must be 1-%d lowercase letters, digits or dashes, "+
 			"starting with a letter and ending with a letter or digit", ErrInvalidName, name, MaxWorkspaceNameLength)
+	}
+	return nil
+}
+
+// ValidateTemplateName checks the name of a new workspace template (FP8-F-07).
+func ValidateTemplateName(name string) error {
+	if !templateNameRE.MatchString(name) {
+		return fmt.Errorf("%w: template name %q must be 1-63 lowercase letters, digits or dashes, "+
+			"starting and ending with a letter or digit", ErrInvalidName, name)
 	}
 	return nil
 }

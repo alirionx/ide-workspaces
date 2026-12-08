@@ -73,7 +73,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace`, `WorkspaceTemplate` (from FP-8, not those of the chart, ADR-0017) and password Secrets; the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
 3. **Pure builders.** Child resources are built by pure functions in `internal/builder` (CR in, objects out), covered by golden-file tests. Reconcilers apply them with server-side apply (field manager `ide-operator`).
 4. **Names come from `internal/naming` only.** Never format a namespace, host or resource name anywhere else.
-5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. Frontend hiding is only cosmetic.
+5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. The single exception are the admin routes under `/api/admin/users/{owner}`, where the owner comes from the path only after the admin check (ADR-0017). Frontend hiding is only cosmetic.
 6. **Host-only cookies.** Never set a cookie with a `Domain` attribute; app and workspace sessions follow ADR-0002.
 7. **Workspaces stay locked down.** Workspace pods run as UID 1000 without privileges, capabilities or ServiceAccount token; code-server (`--auth none`) is reachable only through the Gateway with extAuth.
 8. **Data safety.** Never delete a home volume without the explicit `delete-data` choice; never shrink storage.
