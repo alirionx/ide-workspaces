@@ -512,11 +512,11 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Acceptance criteria**
 
-- [ ] In the browser a user creates a workspace (with preview), opens it, stops, starts and restarts it.
-- [ ] Resize, image update and template switch work with diff preview and keep `/home/coder`.
-- [ ] Deleting with and without data behaves as in FP-2; retained volumes are listed, deleted or reused.
-- [ ] Status changes appear without reload.
-- [ ] A failing image (e.g. a wrong tag) shows the events in the diagnostics.
+- [x] In the browser a user creates a workspace (with preview), opens it, stops, starts and restarts it.
+- [x] Resize, image update and template switch work with diff preview and keep `/home/coder`.
+- [x] Deleting with and without data behaves as in FP-2; retained volumes are listed, deleted or reused.
+- [x] Status changes appear without reload.
+- [x] A failing image (e.g. a wrong tag) shows the events in the diagnostics.
 - [x] Through the API, a user can neither read nor change another user's workspaces (404), and cannot exceed template limits or set a foreign image (422).
 
 ### FP-6: Release 0.1.0
