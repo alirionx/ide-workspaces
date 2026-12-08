@@ -552,7 +552,7 @@ After release 0.1.0 the packs follow the order in the decisions (section 8): FP-
 - **FP8-F-06** MUST log every admin change to another user's workspace or volume, and every template change, as an audit event with the acting admin, the owner and the change (NF-21).
 - **FP8-F-07** MUST provide a template administration: a list with the number of workspaces using each template; create and edit (display name, description, image, defaults, limits, environment variables) with validation (defaults within limits, a valid image reference, names as in section 5); deprecate and restore; delete only while no workspace uses the template.
 - **FP8-F-08** MUST show the templates of the Helm values read-only, marked as managed by Helm; the API refuses to change or delete them (409).
-- **FP8-F-09** MUST add `spec.deprecated` to `WorkspaceTemplate`: deprecated templates are not offered in the create wizard or for template switches and are refused there (422); existing workspaces keep running, stay changeable within the limits, and show a hint that their template is deprecated.
+- **FP8-F-09** MUST add `spec.deprecated` to `WorkspaceTemplate`: deprecated templates are not offered in the create wizard or for template switches (the template list marks them) and are refused there (422); existing workspaces keep running, stay changeable within the limits, and show a hint that their template is deprecated.
 - **FP8-F-10** SHOULD extend the end-to-end test: an admin sees and stops another user's workspace, and creates, deprecates and deletes a template.
 
 Changing a template's image marks the workspaces using it with "Update available" (FP2-F-07); lowered limits do not touch running workspaces, but their next change must fit.
@@ -570,7 +570,7 @@ Changing a template's image marks the workspaces using it with "Update available
 | GET, POST | `/api/admin/templates` | All templates with source and usage; create |
 | PATCH, DELETE | `/api/admin/templates/{name}` | Edit, deprecate, restore; delete while unused |
 
-`GET /api/templates` lists only templates that are not deprecated.
+`GET /api/templates` marks deprecated templates; the create wizard and the template switch hide them, and the API refuses them there (422). They stay listed because the workspaces using them need their limits.
 
 **Acceptance criteria**
 

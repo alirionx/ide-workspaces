@@ -63,8 +63,7 @@ type EnvVar struct {
 // AdminTemplateResponse is a template as the template administration shows it (FP8-F-07).
 type AdminTemplateResponse struct {
 	TemplateResponse
-	Env        []EnvVar `json:"env"`
-	Deprecated bool     `json:"deprecated"`
+	Env []EnvVar `json:"env"`
 	// ManagedByHelm marks a template of the chart's values: read-only here (FP8-F-08).
 	ManagedByHelm bool `json:"managedByHelm"`
 	// Workspaces is the number of workspaces that use the template.
@@ -95,6 +94,7 @@ func templateResponse(t *idev1alpha1.WorkspaceTemplate) TemplateResponse {
 	return TemplateResponse{
 		Name: t.Name, DisplayName: t.Spec.DisplayName, Description: t.Spec.Description, Image: t.Spec.Image,
 		Defaults: templateResources(t.Spec.Defaults), Limits: templateResources(t.Spec.Limits),
+		Deprecated: t.Spec.Deprecated,
 	}
 }
 
@@ -121,7 +121,7 @@ func (a *Workspaces) adminTemplateResponse(t *idev1alpha1.WorkspaceTemplate, usa
 		env = append(env, EnvVar{Name: e.Name, Value: e.Value})
 	}
 	return AdminTemplateResponse{
-		TemplateResponse: templateResponse(t), Env: env, Deprecated: t.Spec.Deprecated,
+		TemplateResponse: templateResponse(t), Env: env,
 		ManagedByHelm: helmManaged(t), Workspaces: usage[t.Name], CreatedAt: t.CreationTimestamp.UTC(),
 	}
 }

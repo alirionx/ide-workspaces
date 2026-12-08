@@ -144,6 +144,9 @@ type TemplateResponse struct {
 	Image       string    `json:"image"`
 	Defaults    Resources `json:"defaults"`
 	Limits      Resources `json:"limits"`
+	// Deprecated templates are refused for new workspaces and switches (FP8-F-09); they stay
+	// listed, as the workspaces using them need their limits.
+	Deprecated bool `json:"deprecated"`
 }
 
 // ConditionResponse is a status condition of a workspace.
@@ -258,10 +261,7 @@ func (a *Workspaces) listTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]TemplateResponse, 0, len(templates))
 	for i := range templates {
-		// Deprecated templates are not offered for new workspaces (FP8-F-09).
-		if !templates[i].Spec.Deprecated {
-			out = append(out, templateResponse(&templates[i]))
-		}
+		out = append(out, templateResponse(&templates[i]))
 	}
 	slices.SortFunc(out, func(x, y TemplateResponse) int { return strings.Compare(x.DisplayName, y.DisplayName) })
 	httpx.WriteJSON(w, http.StatusOK, out)

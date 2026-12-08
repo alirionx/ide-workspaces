@@ -139,9 +139,10 @@ func TestDeprecateTemplate_FP8_F_09(t *testing.T) {
 	if rec := e.do("root", http.MethodPatch, "/api/admin/templates/python", TemplateRequest{Deprecated: new(true)}); rec.Code != http.StatusOK {
 		t.Fatalf("deprecate python: %d %s", rec.Code, rec.Body)
 	}
+	// Users still see it, marked, for the limits of the workspaces using it.
 	for _, tm := range decodeBody[[]TemplateResponse](t, e.do("alice", http.MethodGet, "/api/templates", nil)) {
-		if tm.Name == "python" {
-			t.Error("users are offered the deprecated template")
+		if tm.Deprecated != (tm.Name == "python") {
+			t.Errorf("template %s deprecated = %v", tm.Name, tm.Deprecated)
 		}
 	}
 	if rec := e.do("alice", http.MethodPost, "/api/workspaces", CreateWorkspaceRequest{Name: "py", Template: "python"}); rec.Code != http.StatusUnprocessableEntity ||

@@ -31,6 +31,8 @@ carry the label `app.kubernetes.io/managed-by: Helm`; the API refuses to change 
 
 **Deprecation.** `WorkspaceTemplate` gets `spec.deprecated`. A deprecated template is not offered
 for new workspaces or template switches and is refused there (422); existing workspaces keep it.
+`GET /api/templates` still lists it, marked as deprecated: the dialogs of the workspaces using it
+need its limits, and hiding it in the UI is cosmetic anyway.
 A template is deleted only while no workspace refers to it; the check reads the informer cache.
 A workspace created in the same moment can still refer to a deleted template. That is harmless:
 a `Workspace` carries its image and resources itself (FP2-F-06), and its owner can switch to
