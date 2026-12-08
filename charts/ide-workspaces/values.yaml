@@ -5,8 +5,8 @@
 # pointing to the Gateway's load balancer (DNS only, not proxied by Cloudflare).
 baseDomain: ""
 
-# Pull secrets for all pods, e.g. for the private GHCR packages (FP0-F-09):
-#   imagePullSecrets: [{ name: ghcr-pull }]
+# Pull secrets for the operator and web UI pods, for a private registry (FP0-F-09); the GHCR
+# packages of ide-workspaces are public. Example: imagePullSecrets: [{ name: registry-pull }]
 imagePullSecrets: []
 
 operator:
@@ -53,8 +53,14 @@ webui:
     # Defaults to the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
-  # The web UI is stateless and runs with several replicas (NF-25).
+  # The web UI is stateless and runs with several replicas (NF-25), spread over the nodes when
+  # possible; default 2.
   replicas: 2
+  # Keeps this many web UI pods running while nodes are drained (FP6-F-01); created only with more
+  # than one replica. Default 1.
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
   service:
     # Port of the app; the Gateway's app route points to it.
     port: 80
@@ -150,3 +156,23 @@ tls:
     cloudflareApiTokenSecret:
       name: cloudflare-api-token
       key: api-token
+
+# Workspace templates installed with the chart (FP6-F-01), keyed by template name; users pick one
+# when they create a workspace. Helm owns these templates: change them here, not with kubectl, or
+# the next upgrade reverts the change. Remove the default with `base: null`. Templates for other
+# images are added the same way or with kubectl (see config/samples).
+workspaceTemplates:
+  base:
+    displayName: Base
+    description: Debian with code-server, git and curl
+    image:
+      repository: ghcr.io/alirionx/ide-workspaces-devbox-base
+      # Defaults to the chart's appVersion, the image built with this release.
+      tag: ""
+      # Optional digest (sha256:…) that pins the image; default empty.
+      digest: ""
+    # Values of a new workspace; users may choose up to the limits.
+    defaults: { cpu: "1", memory: 2Gi, storage: 10Gi }
+    limits: { cpu: "4", memory: 8Gi, storage: 50Gi }
+    # Environment variables of the workspace container; default none.
+    env: []

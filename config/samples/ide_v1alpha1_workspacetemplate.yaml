@@ -1,4 +1,5 @@
-# A template maintained by admins with kubectl or Helm values.
+# A template maintained by admins with kubectl or Helm values. The chart installs this template
+# from its values (workspaceTemplates.base); apply this sample only to clusters without the chart.
 apiVersion: ide.appscape.xyz/v1alpha1
 kind: WorkspaceTemplate
 metadata:

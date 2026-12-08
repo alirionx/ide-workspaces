@@ -10,8 +10,10 @@ metadata:
   labels:
     {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 ---
-# The web UI reads users and workspaces cluster-wide and writes only WorkspaceUsers (hard rule 2).
-# Home volumes are listed to refuse deleting a user who still has data (FP4-F-12).
+# The web UI writes only WorkspaceUsers and Workspaces (hard rule 2) and reads what the dashboard,
+# diagnostics and YAML view show; no rights on Namespaces, NetworkPolicies, Deployments or Routes
+# (section 4 of docs/requirements.md). Home volumes are also listed to refuse deleting a user who
+# still has data (FP4-F-12).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -195,6 +197,32 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      # Replicas on different nodes when possible, so a node failure keeps the UI and /authz up.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "ide-workspaces.selectorLabels" $ctx | nindent 14 }}
+{{- with .Values.webui.podDisruptionBudget }}
+{{- if and .enabled (gt (int $.Values.webui.replicas) 1) }}
+---
+# Keeps the web UI, and with it every workspace's access check, up during node drains (FP6-F-01).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  minAvailable: {{ .minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "ide-workspaces.selectorLabels" $ctx | nindent 6 }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

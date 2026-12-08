@@ -1,0 +1,32 @@
+{{- /* Workspace templates from the values (FP6-F-01); a null entry removes a default one. */}}
+{{- range $name, $t := .Values.workspaceTemplates }}
+{{- if $t }}
+{{- $ctx := dict "root" $ "component" "templates" }}
+{{- $image := include "ide-workspaces.image" (dict "root" $ "image" $t.image) }}
+---
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+spec:
+  displayName: {{ required (printf "workspaceTemplates.%s.displayName is required" $name) $t.displayName | quote }}
+  {{- with $t.description }}
+  description: {{ . | quote }}
+  {{- end }}
+  image: {{ if $t.image.digest }}{{ printf "%s@%s" $image $t.image.digest | quote }}{{ else }}{{ $image | quote }}{{ end }}
+  defaults:
+    cpu: {{ $t.defaults.cpu | toString | quote }}
+    memory: {{ $t.defaults.memory | toString | quote }}
+    storage: {{ $t.defaults.storage | toString | quote }}
+  limits:
+    cpu: {{ $t.limits.cpu | toString | quote }}
+    memory: {{ $t.limits.memory | toString | quote }}
+    storage: {{ $t.limits.storage | toString | quote }}
+  {{- with $t.env }}
+  env:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

@@ -182,7 +182,7 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 - **HTTP/1.1:** both HTTPS listeners share the wildcard certificate; Envoy Gateway then restricts ALPN to HTTP/1.1, which prevents HTTP/2 connection coalescing across hosts. HTTP/2 stays off on them (ADR-0009).
 - **Access logs:** a Gateway-level `EnvoyProxy` writes a JSON access log with the path without the query string (`%PATH(NQ)%`) for both listeners, so callback tokens and OIDC codes never reach a log (ADR-0007, ADR-0009).
 - **DNS (Cloudflare):** one wildcard record `*.<base domain>` pointing to the gateway's load balancer, DNS only (grey cloud): Cloudflare's free Universal SSL does not cover second-level wildcards when proxied.
-- **TLS:** a cert-manager `ClusterIssuer` for Let's Encrypt with the Cloudflare DNS-01 solver (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
+- **TLS:** a cert-manager issuer for Let's Encrypt with the Cloudflare DNS-01 solver (an existing `ClusterIssuer`, or a namespaced `Issuer` created by the chart, ADR-0009) (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
 - **NetworkPolicy per user namespace** (`workspace-isolation`): ingress only from the Envoy proxy pods of the Gateway to port 8080; egress to CoreDNS on port 53 and to the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges. The operator blocks the API server's addresses from the EndpointSlices of `default/kubernetes` as well, also public ones (ADR-0009).
 
 ### Authentication and authorization
@@ -523,7 +523,7 @@ Further packs (FP-7 onwards) are in the outlook, section 8.
 
 **Goal:** the platform installs on a real cluster from the chart and the documentation.
 
-- **FP6-F-01** MUST complete the Helm chart: CRDs, both deployments (web UI with at least two replicas and a PodDisruptionBudget), least-privilege RBAC as in section 4, Gateway, Envoy Gateway policies, Certificate, optional ClusterIssuer, initial admin, OIDC settings, sample templates, and a `values.schema.json`.
+- **FP6-F-01** MUST complete the Helm chart: CRDs, both deployments (web UI with at least two replicas and a PodDisruptionBudget), least-privilege RBAC as in section 4, Gateway, Envoy Gateway policies, Certificate, optional Let's Encrypt `Issuer` (ADR-0009), initial admin, OIDC settings, sample templates (`workspaceTemplates`), and a `values.schema.json`.
 - **FP6-F-02** MUST provide `docs/install.md`: prerequisites (Kubernetes version, Envoy Gateway, cert-manager, StorageClass, NetworkPolicy-capable CNI), Cloudflare DNS and API token, OIDC client setup, initial admin, upgrade notes.
 - **FP6-F-03** MUST provide a Playwright end-to-end test of the main flow on kind (sign-in, create, open, stop, start, delete; 403 for a second user), run in CI.
 - **FP6-F-04** MUST provide `docs/architecture.md` explaining the flows (reconcile, sign-in, workspace access).
