@@ -26,6 +26,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
@@ -76,6 +77,7 @@ func (a *Workspaces) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/admin/workspaces", admin(a.listAll))
 	mux.Handle("GET /api/admin/events", admin(a.adminEvents))
 	mux.Handle("GET /api/admin/users/{owner}/workspaces", of(a.list))
+	mux.Handle("POST /api/admin/users/{owner}/workspaces", of(a.create))
 	mux.Handle("GET /api/admin/users/{owner}/workspaces/{name}", of(a.get))
 	mux.Handle("PATCH /api/admin/users/{owner}/workspaces/{name}", of(a.update))
 	mux.Handle("POST /api/admin/users/{owner}/workspaces/{name}/restart", of(a.restart))
@@ -342,12 +344,15 @@ func (a *Workspaces) get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// writeError answers a refused value with 422, a conflicting state with 409 and everything else
-// as a Kubernetes error.
+// writeError answers a missing user with 404, a refused value with 422, a conflicting state with
+// 409 and everything else as a Kubernetes error.
 func (a *Workspaces) writeError(w http.ResponseWriter, what string, err error) {
 	var invalid invalidError
 	var conflict conflictError
+	var missing notFoundError
 	switch {
+	case errors.As(err, &missing):
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, missing.msg)
 	case errors.As(err, &invalid):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, invalid.msg)
 	case errors.As(err, &conflict):
@@ -418,6 +423,12 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 	dryRun := r.URL.Query().Get("dryRun") == annotationTrue
 	user := owner(r)
 	what := "creating the workspace " + req.Name
+	if user != username(r) {
+		if err := a.checkNewOwner(r, user); err != nil {
+			a.writeError(w, what, err)
+			return
+		}
+	}
 
 	ws, volume, err := a.newWorkspace(r, user, &req)
 	if err != nil {
@@ -450,6 +461,28 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 	a.audit(r, "Workspace created", ws.Name, "template", ws.Spec.Template, "adoptVolume", req.AdoptVolume)
 	httpx.WriteJSON(w, http.StatusCreated, a.workspaceResponse(ws))
 }
+
+// checkNewOwner refuses a workspace that an admin creates for a user who does not exist, is
+// disabled, or has no namespace yet (FP8-F-04).
+func (a *Workspaces) checkNewOwner(r *http.Request, name string) error {
+	u, err := a.store.GetUser(r.Context(), name)
+	switch {
+	case errors.Is(err, k8s.ErrNotFound):
+		return notFoundError{msg: "there is no user named " + name}
+	case err != nil:
+		return err
+	case u.Spec.Disabled:
+		return conflictError{msg: name + " is disabled; enable the user first"}
+	case !meta.IsStatusConditionTrue(u.Status.Conditions, idev1alpha1.ConditionNamespaceReady):
+		return conflictError{msg: "the namespace of " + name + " is not ready yet; try again in a moment"}
+	}
+	return nil
+}
+
+// notFoundError refuses a write with 404.
+type notFoundError struct{ msg string }
+
+func (e notFoundError) Error() string { return e.msg }
 
 // newWorkspace validates a create request and returns the workspace to create and a retained
 // volume of the same name, if any.

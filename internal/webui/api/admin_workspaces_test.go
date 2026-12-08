@@ -24,6 +24,9 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
@@ -232,5 +235,111 @@ func TestAdminEventStream_FP8_F_02(t *testing.T) {
 		if ev.name == "signout" {
 			t.Fatal("a former admin was signed out")
 		}
+	}
+}
+
+// namespaceReady marks the namespaces of users as ready, as the operator does.
+func namespaceReady(t *testing.T, e *env, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if err := e.store.PatchUserStatus(t.Context(), e.user(name), func(st *idev1alpha1.WorkspaceUserStatus) {
+			meta.SetStatusCondition(&st.Conditions, metav1.Condition{
+				Type: idev1alpha1.ConditionNamespaceReady, Status: metav1.ConditionTrue, Reason: "Ready",
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestAdminCreateWorkspace_FP8_F_04_F_05: an admin creates a workspace for an enabled user with a
+// ready namespace, with the checks of FP-5, and can reuse the user's retained volume.
+func TestAdminCreateWorkspace_FP8_F_04_F_05(t *testing.T) {
+	e, _ := newWorkspaceEnv(t)
+	namespaceReady(t, e, "bob", "eve", "alice")
+	if err := e.store.PatchUser(t.Context(), e.user("alice"), func(u *idev1alpha1.WorkspaceUser) {
+		u.Spec.Disabled = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := func(name string) CreateWorkspaceRequest {
+		return CreateWorkspaceRequest{Name: name, Template: "python", CPU: "1"}
+	}
+
+	for _, tt := range []struct {
+		name, actor, owner string
+		body               CreateWorkspaceRequest
+		want               int
+		msg                string
+	}{
+		{"not an admin", "bob", "bob", req("web"), http.StatusForbidden, "only admins"},
+		{"unknown user", "root", "gone", req("web"), http.StatusNotFound, "there is no user named gone"},
+		{"disabled user", "root", "alice", req("web"), http.StatusConflict, "alice is disabled"},
+		// An admin creating for themselves is the owner: no owner checks, as on /api/workspaces.
+		{"admin for themselves", "root", "root", req("web"), http.StatusCreated, ""},
+		{"above the limit", "root", "bob", CreateWorkspaceRequest{Name: "web", Template: "python", CPU: "3"},
+			http.StatusUnprocessableEntity, "cpu"},
+		{"retained volume not chosen", "root", "eve", req("old"), http.StatusConflict, "was kept"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := e.do(tt.actor, http.MethodPost, "/api/admin/users/"+tt.owner+"/workspaces", tt.body)
+			if rec.Code != tt.want || !strings.Contains(rec.Body.String(), tt.msg) {
+				t.Fatalf("status = %d, want %d with %q: %s", rec.Code, tt.want, tt.msg, rec.Body)
+			}
+		})
+	}
+
+	// A user whose namespace is not ready yet.
+	if err := e.store.PatchUserStatus(t.Context(), e.user("bob"), func(st *idev1alpha1.WorkspaceUserStatus) {
+		st.Conditions = nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do("root", http.MethodPost, "/api/admin/users/bob/workspaces", req("web")); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), "not ready yet") {
+		t.Fatalf("namespace not ready: %d %s", rec.Code, rec.Body)
+	}
+	namespaceReady(t, e, "bob")
+
+	// The preview stores nothing; the create does, in bob's namespace and owned by bob.
+	rec := e.do("root", http.MethodPost, "/api/admin/users/bob/workspaces?dryRun=true", req("web"))
+	if p := decodeBody[PreviewResponse](t, rec); p.Workspace.Owner != "bob" || !strings.Contains(p.After, "owner: bob") {
+		t.Fatalf("preview = %d %+v", rec.Code, p)
+	}
+	if _, err := e.store.GetWorkspace(t.Context(), "bob", "web"); err == nil {
+		t.Fatal("the dry run stored the workspace")
+	}
+	rec = e.do("root", http.MethodPost, "/api/admin/users/bob/workspaces", req("web"))
+	if got := decodeBody[WorkspaceResponse](t, rec); rec.Code != http.StatusCreated || got.Owner != "bob" ||
+		got.URL != "https://bob-web."+testBase {
+		t.Fatalf("create = %d %+v", rec.Code, got)
+	}
+	ws := e.workspace("bob", "web")
+	if ws.Spec.Owner != "bob" || ws.Spec.Image != pythonImage || ws.Spec.Resources.CPU.String() != "1" {
+		t.Errorf("workspace = %+v", ws.Spec)
+	}
+	if rec := e.do("root", http.MethodPost, "/api/admin/users/bob/workspaces", req("web")); rec.Code != http.StatusConflict {
+		t.Errorf("second create: %d %s", rec.Code, rec.Body)
+	}
+
+	// eve's retained volume is reused on request (FP8-F-05).
+	body := req("old")
+	body.AdoptVolume = true
+	if rec := e.do("root", http.MethodPost, "/api/admin/users/eve/workspaces", body); rec.Code != http.StatusCreated {
+		t.Fatalf("adopt: %d %s", rec.Code, rec.Body)
+	}
+	if old := e.workspace("eve", "old"); old.Annotations[idev1alpha1.AnnotationAdoptVolume] != "true" ||
+		old.Spec.Storage.String() != "30Gi" {
+		t.Errorf("adopted workspace = %+v %+v", old.Annotations, old.Spec.Storage)
+	}
+
+	created := 0
+	for _, m := range auditLines(t, e) {
+		if m["msg"] == "Workspace created" && m["user"] == "root" && m["owner"] != nil {
+			created++
+		}
+	}
+	if created != 2 {
+		t.Errorf("%d audited creates for other users, want 2", created)
 	}
 }
