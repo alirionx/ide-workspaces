@@ -3,7 +3,7 @@
 #
 # Usage: hack/kind/deploy.sh <operator image> <webui image> [<devbox image>]
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-require kind helm kubectl
+require kind helm kubectl curl
 
 operator_image="${1:?operator image}"
 webui_image="${2:?webui image}"
@@ -45,3 +45,18 @@ h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --set webui.image.repository="${webui_image%:*}" --set-string webui.image.tag="${webui_image##*:}" \
   --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
   "${template_args[@]}" "${oidc_args[@]}" --wait --timeout 3m
+
+# Helm waits for the pods only. The Gateway needs the certificate and Envoy its listeners before
+# https://app.<base domain> answers; wait for that, so the end-to-end test can start right away.
+log "Waiting for the certificate, the Gateway and the app"
+k -n "${SYSTEM_NAMESPACE}" wait certificate --all --for=condition=Ready --timeout=3m >/dev/null
+k -n "${SYSTEM_NAMESPACE}" wait gateway ide-workspaces --for=condition=Programmed --timeout=3m >/dev/null
+ca_file="$(dirname "${KIND_KUBECONFIG}")/kind-${KIND_CLUSTER}-ca.crt"
+for _ in $(seq 60); do
+  if curl -fsS -o /dev/null --max-time 5 --cacert "${ca_file}" "https://app.${LOCAL_BASE_DOMAIN}/healthz"; then
+    log "https://app.${LOCAL_BASE_DOMAIN} is ready"
+    exit 0
+  fi
+  sleep 2
+done
+die "https://app.${LOCAL_BASE_DOMAIN} did not answer within two minutes"
