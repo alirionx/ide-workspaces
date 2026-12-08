@@ -101,6 +101,10 @@ make test-e2e             # Playwright main flow against kind (after kind-deploy
 make dex-up               # Dex with test users at https://app.<base>/dex; switches the web UI to OIDC
 make install              # apply the CRDs to the current cluster
 make secrets-scan         # gitleaks over history and working tree; run before handing commits over
+make versions-report      # newer versions of all dependencies (Renovate in Docker, read-only) -> docs/versions-report.md
+make deps-update          # Go patch and npm in-range updates; the rest by hand (docs/maintenance.md, ADR-0016)
+make vulncheck            # govulncheck and pnpm audit --prod
+make image-scan           # Trivy over the locally built images (after docker-build docker-build-devbox)
 export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
 ```
 

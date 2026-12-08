@@ -22,7 +22,7 @@ severity high or medium is fixed or decided:
 | NF-03 CSRF, Origin, CSP, sign-in limits | pass | CSRF token (constant-time) plus exact `Origin` on every write; CSP, `nosniff`, `no-referrer` and now HSTS on every app response; sign-in limits per address and per username and address, with at most four concurrent hashes |
 | NF-04 Least-privilege RBAC | pass with accepted risks | Web UI Secrets split off into their own namespace (ADR-0014); cluster-wide operator and PVC grants accepted (ADR-0015); the RBAC table in section 4 now lists every grant |
 | NF-05 Authorization in the backend | pass | User and namespace from the session only; admin routes check the current role; template limits, image and storage rules enforced in the API; sessions bound to the user's creation |
-| NF-06 Renovate and gitleaks | pass | `renovate.json` covers Go, npm, Dockerfiles, GitHub Actions and `versions.yaml`, effective once the Renovate GitHub App is enabled for the repository; gitleaks finds nothing in 50 commits and the working tree |
+| NF-06 Dependencies and gitleaks | pass | Local scripts instead of the Renovate app (ADR-0016): `make versions-report`, `deps-update`, `vulncheck`, `image-scan`, run before every release (`docs/maintenance.md`); gitleaks finds nothing in the history and the working tree |
 | NF-07 code-server only through the Gateway with extAuth | pass with accepted risks | ClusterIP service; ingress only from the Gateway's Envoy pods; extAuth on the whole `workspaces` listener with `failOpen: false`; `app` listener only for the release namespace; risks of ADR-0015 items 2 to 4 |
 
 ## Findings
@@ -51,6 +51,7 @@ severity high or medium is fixed or decided:
 | 20 | info | NF-03 | Behind a load balancer that translates source addresses, all clients share one sign-in limit | Documented: `externalTrafficPolicy: Local` (ADR-0011, install guide) |
 | 21 | info | NF-05 | A callback URL works in any browser for 60 seconds | Documented in ADR-0011; only the owner can pass on their own URL |
 | 22 | info | images | Base images pinned by tag, not digest; the code-server package is downloaded without a checksum | Open, see below |
+| 24 | medium | images | code-server's bundled Node packages `tar`, `undici` and `ws` have HIGH findings (Trivy) | Open upstream: update code-server when a release fixes them (`make image-scan` before every release) |
 | 23 | info | NF-03 | Timing difference of a few milliseconds between local and unknown users; no limit on SSE streams per user | Open, see below |
 
 ## Scans
@@ -61,12 +62,13 @@ severity high or medium is fixed or decided:
 | govulncheck, after the fixes | 0 reachable vulnerabilities (1 in an imported package, not called) |
 | `pnpm audit --prod`, after the fixes | no known vulnerabilities |
 | `pnpm audit` (dev dependencies) | moderate findings in `glob`/`minimatch` below `@vue/test-utils`; test tooling only, not shipped |
+| Trivy 0.77.0 (`make image-scan`), HIGH and CRITICAL with a fix | operator and web UI: none. devbox-base: a Debian `libzstd1` fix (gone since the image runs `apt-get upgrade`, ADR-0016) and 28 findings in code-server 4.146.0's bundled Node packages (`cross-spawn`, `tar`, `undici`, `ws`); code-server 4.149.0 fixes `cross-spawn` only |
 
 ## Open items for later packs
 
 - Admission policies for the operator's and web UI's service accounts and for the user namespace
   labels; node addresses in the egress block list; an operator check of the SecurityPolicy
   (ADR-0015).
-- Digests for base images (Renovate can pin them), a checksum for the code-server package, a
-  container image scan in CI, and govulncheck in CI.
+- Digests for base images, a checksum for the code-server package.
+- code-server's bundled Node packages (finding 24).
 - Constant-time sign-in for local and unknown users, a limit on event streams per user.
