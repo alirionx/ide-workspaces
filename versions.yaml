@@ -78,7 +78,7 @@ cluster:
       timeout.http.requestTimeout 0s lifts Envoy's 15s route timeout; listeners sharing a
       certificate get OverlappingTLSConfig and ALPN http/1.1; proxy pods carry the labels
       gateway.envoyproxy.io/owning-gateway-name and -namespace. The Go module
-      sigs.k8s.io/gateway-api (go.mod) is pinned to the bundled Gateway API version.
+      sigs.k8s.io/gateway-api (go.mod) stays on the bundled Gateway API minor (v1.6, patches ok).
       FP-4, checked against the installed CRDs and on kind (ADR-0010): SecurityPolicy
       targetRefs[].sectionName selects a listener; extAuth.http.path and backendRefs,
       extAuth.failOpen, extAuth.headersToExtAuth (cookie and upgrade reach /authz only when
