@@ -44,7 +44,11 @@ jobs:
       - uses: actions/setup-node@{{ .SetupNodeVersion }}
         with:
           node-version: "22"
+      # The docker driver builds and pushes in the Docker daemon, which trusts the registry CAs
+      # configured for it (/etc/docker/certs.d), also those of a self-hosted Gitea.
       - uses: docker/setup-buildx-action@{{ .SetupBuildxVersion }}
+        with:
+          driver: docker
       - name: Log in to the registry
         env:
 {{- if .GitHub }}

@@ -79,7 +79,9 @@ type ImageRepos struct {
 	digests     DigestResolver
 	// baseImage is the default base image of new images: the devbox base of the release.
 	baseImage string
-	runs      runsCache
+	// http is the client for providers and registries; nil uses their defaults.
+	http *http.Client
+	runs runsCache
 }
 
 // NewImageRepos returns the image management API; baseImage is the default base image of new
@@ -90,6 +92,19 @@ func NewImageRepos(store *k8s.Store, authn *auth.Service, baseImage string, log 
 		newProvider: gitprovider.New, digests: &registry.Client{},
 		runs: runsCache{entries: map[string]runsEntry{}},
 	}
+}
+
+// WithHTTPClient sets the client for providers and registries, e.g. one that trusts the CA of a
+// self-hosted Gitea (--image-ca-file).
+func (a *ImageRepos) WithHTTPClient(c *http.Client) *ImageRepos {
+	a.http = c
+	a.digests = &registry.Client{HTTP: c}
+	return a
+}
+
+// providerConfig is the client configuration of a repository with a token.
+func (a *ImageRepos) providerConfig(repo *idev1alpha1.ImageRepository, token string) gitprovider.Config {
+	return gitprovider.Config{Provider: repo.Spec.Provider, URL: repo.Spec.URL, Branch: repo.Spec.Branch, Token: token, HTTP: a.http}
 }
 
 // Register adds the routes; every one needs an admin or image maintainer (FP11-F-01).
@@ -254,7 +269,7 @@ func (a *ImageRepos) provider(ctx context.Context, repo *idev1alpha1.ImageReposi
 	if err != nil {
 		return nil, err
 	}
-	return a.newProvider(gitprovider.Config{Provider: repo.Spec.Provider, URL: repo.Spec.URL, Branch: repo.Spec.Branch, Token: token})
+	return a.newProvider(a.providerConfig(repo, token))
 }
 
 // get returns a repository with a live access check.
@@ -389,7 +404,7 @@ func (a *ImageRepos) link(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	setPullSecretRef(repo, &req)
-	p, err := a.newProvider(gitprovider.Config{Provider: repo.Spec.Provider, URL: repo.Spec.URL, Branch: repo.Spec.Branch, Token: *req.Token})
+	p, err := a.newProvider(a.providerConfig(repo, *req.Token))
 	if err != nil {
 		a.writeError(w, what, invalidf("%s", err.Error()))
 		return
@@ -533,7 +548,7 @@ func (a *ImageRepos) update(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteKubeError(w, a.log, what, err)
 		return
 	}
-	p, err := a.newProvider(gitprovider.Config{Provider: repo.Spec.Provider, URL: repo.Spec.URL, Branch: repo.Spec.Branch, Token: token})
+	p, err := a.newProvider(a.providerConfig(repo, token))
 	if err != nil {
 		a.writeError(w, what, invalidf("%s", err.Error()))
 		return

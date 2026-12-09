@@ -1,6 +1,8 @@
 {{- $ctx := dict "root" . "component" "webui" }}
 {{- $name := include "ide-workspaces.name" $ctx }}
 {{- $oidc := .Values.webui.oidc }}
+{{- $oidcCA := and $oidc.issuer $oidc.caSecret.name }}
+{{- $imageCA := .Values.imageManagement.caSecret }}
 {{- $admin := .Values.webui.initialAdmin }}
 {{- $adminSecret := $admin.existingSecret | default (printf "%s-initial-admin" .Release.Name) }}
 {{- $passwordNS := include "ide-workspaces.passwordNamespace" . }}
@@ -147,6 +149,9 @@ spec:
             - --password-namespace={{ $passwordNS }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
             - --image-base={{ include "ide-workspaces.image" (dict "root" . "image" .Values.imageManagement.baseImage) }}
+            {{- if $imageCA.name }}
+            - --image-ca-file=/etc/ide-workspaces/image-ca/{{ $imageCA.key }}
+            {{- end }}
             {{- with .Values.webui.extraOrigins }}
             - --extra-origins={{ join "," . }}
             {{- end }}
@@ -187,20 +192,37 @@ spec:
             {{- include "ide-workspaces.containerSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.webui.resources | nindent 12 }}
-          {{- if and $oidc.issuer $oidc.caSecret.name }}
+          {{- if or $oidcCA $imageCA.name }}
           volumeMounts:
+            {{- if $oidcCA }}
             - name: oidc-ca
               mountPath: /etc/ide-workspaces/oidc-ca
               readOnly: true
+            {{- end }}
+            {{- if $imageCA.name }}
+            - name: image-ca
+              mountPath: /etc/ide-workspaces/image-ca
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if and $oidc.issuer $oidc.caSecret.name }}
+      {{- if or $oidcCA $imageCA.name }}
       volumes:
+        {{- if $oidcCA }}
         - name: oidc-ca
           secret:
             secretName: {{ $oidc.caSecret.name }}
             items:
               - key: {{ $oidc.caSecret.key }}
                 path: {{ $oidc.caSecret.key }}
+        {{- end }}
+        {{- if $imageCA.name }}
+        - name: image-ca
+          secret:
+            secretName: {{ $imageCA.name }}
+            items:
+              - key: {{ $imageCA.key }}
+                path: {{ $imageCA.key }}
+        {{- end }}
       {{- end }}
       {{- with .Values.webui.nodeSelector }}
       nodeSelector:

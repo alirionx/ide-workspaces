@@ -418,6 +418,9 @@
             }
           }
         },
+        "caSecret": {
+          "$ref": "#/definitions/secretKeyRef"
+        },
         "pullSecretNamespace": {
           "type": "object",
           "additionalProperties": false,

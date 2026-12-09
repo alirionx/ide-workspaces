@@ -189,6 +189,12 @@ imageManagement:
     # Create the namespace with the chart; default true. It is kept on uninstall
     # (helm.sh/resource-policy: keep), like the image repositories themselves.
     create: true
+  # Secret in the release namespace with extra CA certificates (PEM) for the Git providers and
+  # registries of image repositories, such as a self-hosted Gitea with a private CA; default empty
+  # uses the system CAs only.
+  caSecret:
+    name: ""
+    key: ca.crt
 
 # Workspace templates installed with the chart (FP6-F-01), keyed by template name; users pick one
 # when they create a workspace. Helm owns these templates: change them here, not with kubectl, or

@@ -84,7 +84,11 @@ same, and they alone pin images in templates.
   --image-name … --push`), which needs BuildKit, so it sets up buildx first. It never builds a
   version that is already in the registry, also not on a manual run: the rebuild button repeats a
   failed build, and a changed image needs a new version. The action versions are pinned in
-  `versions.yaml`.
+  `versions.yaml`. buildx uses the `docker` driver: the Docker daemon builds and pushes, so the
+  registry CAs configured for it (`/etc/docker/certs.d`) apply, also those of a self-hosted Gitea
+  with a private CA; a BuildKit container of the default driver would not trust them.
+- The web UI trusts extra CAs for the Git providers and registries of image repositories
+  (`imageManagement.caSecret`, flag `--image-ca-file`), for a self-hosted Gitea with a private CA.
 - A build belongs to an image if it ran on a push of a commit that changed `images/<name>/`, or
   if it is a manual run titled `Rebuild <name>` (the workflow's `run-name`).
 - The registry token of a Gitea workflow is set as a repository secret and not kept in the

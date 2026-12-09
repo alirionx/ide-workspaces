@@ -64,6 +64,7 @@ type options struct {
 	passwordNamespace     string
 	pullSecretNamespace   string
 	imageBase             string
+	imageCAFile           string
 	keysSecret            string
 	admin                 auth.InitialAdmin
 	extraOrigins          string
@@ -107,6 +108,9 @@ func main() {
 		"Comma-separated email domains that may sign up (verified emails only); empty allows all unless groups are set.")
 	flag.StringVar(&o.oidcAllowedGroups, "oidc-allowed-groups", "", "Comma-separated groups that may sign up.")
 	flag.StringVar(&o.oidcCAFile, "oidc-ca-file", "", "PEM file with extra CA certificates for the OIDC provider.")
+	flag.StringVar(&o.imageCAFile, "image-ca-file", "",
+		"PEM file with extra CA certificates for the Git providers and registries of image repositories, "+
+			"e.g. of a self-hosted Gitea (FP11-F-02).")
 	flag.Parse()
 
 	// Structured JSON logs (NF-21).
@@ -192,11 +196,20 @@ func run(o options, log *slog.Logger) error {
 		return err
 	}
 
+	imageRepos := api.NewImageRepos(store, svc, o.imageBase, log)
+	if o.imageCAFile != "" {
+		hc, err := caClient(o.imageCAFile, 20*time.Second)
+		if err != nil {
+			return fmt.Errorf("--image-ca-file: %w", err)
+		}
+		imageRepos.WithHTTPClient(hc)
+	}
+
 	appSrv := &http.Server{
 		Addr: o.listenAddr,
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
 			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log),
-				api.NewImageRepos(store, svc, o.imageBase, log))),
+				imageRepos)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Open event streams would hold up the shutdown until its timeout.
@@ -238,22 +251,31 @@ func oidcConfig(o options) (*auth.OIDCConfig, error) {
 		AllowedDomains: splitList(strings.ToLower(o.oidcAllowedDomains)), AllowedGroups: splitList(o.oidcAllowedGroups),
 	}
 	if o.oidcCAFile != "" {
-		pem, err := os.ReadFile(o.oidcCAFile)
+		hc, err := caClient(o.oidcCAFile, 30*time.Second)
 		if err != nil {
-			return nil, fmt.Errorf("reading --oidc-ca-file: %w", err)
+			return nil, fmt.Errorf("--oidc-ca-file: %w", err)
 		}
-		pool, err := x509.SystemCertPool()
-		if err != nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("--oidc-ca-file %s holds no PEM certificate", o.oidcCAFile)
-		}
-		transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the standard transport
-		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-		cfg.HTTPClient = &http.Client{Transport: transport, Timeout: 30 * time.Second}
+		cfg.HTTPClient = hc
 	}
 	return cfg, nil
+}
+
+// caClient returns an HTTP client that trusts the system's CAs and those of a PEM file.
+func caClient(file string, timeout time.Duration) (*http.Client, error) {
+	pem, err := os.ReadFile(file) //nolint:gosec // the path comes from a flag of the operator of the web UI
+	if err != nil {
+		return nil, err
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("%s holds no PEM certificate", file)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the standard transport
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return &http.Client{Transport: transport, Timeout: timeout}, nil
 }
 
 func splitList(s string) []string {

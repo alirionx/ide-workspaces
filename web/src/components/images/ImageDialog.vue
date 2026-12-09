@@ -186,8 +186,9 @@ async function commit(): Promise<void> {
             </v-btn>
           </div>
           <p class="text-caption text-medium-emphasis mb-2">
-            Installed in order, e.g. ghcr.io/devcontainers/features/node:1 with options {"version":
-            "22"}; see containers.dev/features. Default: none. Rows without an ID are dropped.
+            E.g. ghcr.io/devcontainers/features/node:1 with options {"version": "22"}; see
+            containers.dev/features. The Dev Containers CLI orders them by their dependencies.
+            Default: none. Rows without an ID are dropped.
           </p>
           <div
             v-for="(f, i) in rows"
