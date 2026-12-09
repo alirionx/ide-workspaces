@@ -204,7 +204,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 | ServiceAccount | Permissions |
 | --- | --- |
 | Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); Secrets: read and write in the password namespace only, and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -400,7 +400,7 @@ After release 0.1.0 the packs follow the order in the decisions (section 8): FP-
 - **FP2-F-06** MUST treat a `Workspace` as self-contained: image, resources and storage come from its spec only (the web UI copies them from the template at creation, FP5-F-12). A missing template sets condition `TemplateFound=False` as a warning, and the workspace keeps running its `spec.image`.
 - **FP2-F-07** MUST set `status.updateAvailable` when the template's image differs from `spec.image`.
 - **FP2-F-08** MUST start and stop via `spec.running` (replicas 1 or 0); restart via the annotation `ide.appscape.xyz/restart-requested-at`, copied into the pod template.
-- **FP2-F-09** MUST derive `phase`, `observedGeneration` and the conditions `VolumeReady` and `PodReady` from the child resources.
+- **FP2-F-09** MUST derive `phase`, `observedGeneration` and the conditions `VolumeReady` and `PodReady` from the child resources; a container that crash-loops, cannot pull its image or has an invalid configuration sets phase `Failed` at once with the kubelet's message (ADR-0018).
 - **FP2-F-10** MUST grow the PVC when `spec.storage` grows; if the StorageClass does not allow expansion, set `VolumeReady=False` with a clear reason.
 - **FP2-F-11** MUST handle deletion with the finalizer `ide.appscape.xyz/cleanup` as in ADR-0005: delete the PVC only with `ide.appscape.xyz/delete-data: "true"`, otherwise label it as retained; a new workspace adopts a retained volume of the same name only with `ide.appscape.xyz/adopt-volume: "true"`, otherwise phase `Failed` with condition `VolumeConflict`.
 - **FP2-F-12** MUST build the pod as in section 5 (security context, command, probes, init container for the Git clone).
@@ -691,6 +691,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Workspaces for other users | Admins may create workspaces for enabled users, choosing the owner in the wizard (FP-8, 2026-12-08) |
 | Templates from Helm and the UI | Templates of the Helm values are read-only in the UI; templates created in the UI are fully editable (FP-8, ADR-0017, 2026-12-08) |
 | Retiring templates | `spec.deprecated` hides a template for new workspaces; existing ones keep it; delete only while unused (FP-8, ADR-0017, 2026-12-08) |
+| Workspaces that cannot start | The operator reads the pods and fails a workspace at once on a crash loop, an image pull back-off or an invalid configuration, instead of after the 10-minute progress deadline (FP2-F-09, ADR-0018, 2026-12-09) |
 
 ### Open questions
 

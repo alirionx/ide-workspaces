@@ -407,5 +407,6 @@ Then:
 | Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
+| A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |
 | A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` (public node addresses are not blocked by default) |
 | A user's namespace is not ready (`NamespaceConflict`) | A namespace `ws-<username>` exists that ide-workspaces did not create; the operator leaves it alone. Delete or rename it, or delete the user and choose another name |

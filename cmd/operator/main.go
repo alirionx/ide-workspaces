@@ -197,7 +197,7 @@ const defaultBlockedCIDRs = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/
 	"fc00::/7,fe80::/10,::1/128"
 
 // managedOnly limits the cache of the child resource kinds to objects the operator manages, so it
-// does not hold every Deployment, Service, volume and namespace of the cluster. EndpointSlices are
+// does not hold every Deployment, Pod, Service, volume and namespace of the cluster. EndpointSlices are
 // only read for the API server (namespace default, where the chart grants the right).
 func managedOnly() map[client.Object]cache.ByObject {
 	managed := cache.ByObject{Label: labels.SelectorFromSet(labels.Set{naming.LabelManagedBy: naming.ManagedByOperator})}
@@ -207,6 +207,7 @@ func managedOnly() map[client.Object]cache.ByObject {
 		&corev1.PersistentVolumeClaim{}: managed,
 		&corev1.Service{}:               managed,
 		&appsv1.Deployment{}:            managed,
+		&corev1.Pod{}:                   managed,
 		&networkingv1.NetworkPolicy{}:   managed,
 		&gatewayv1.HTTPRoute{}:          managed,
 		&discoveryv1.EndpointSlice{}: {

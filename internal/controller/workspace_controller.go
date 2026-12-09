@@ -19,6 +19,8 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -70,6 +72,7 @@ type WorkspaceReconciler struct {
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=httproutes,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
@@ -149,7 +152,12 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	if err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.DeploymentName(ws.Name)}, deploy); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	r.deriveStatus(ws, wsbuilder.Replicas(ws, ownerActive), deploy)
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods, client.InNamespace(ws.Namespace),
+		client.MatchingLabels{naming.LabelWorkspace: ws.Name}); err != nil {
+		return fmt.Errorf("listing pods: %w", err)
+	}
+	r.deriveStatus(ws, wsbuilder.Replicas(ws, ownerActive), deploy, pods.Items)
 	return nil
 }
 
@@ -388,8 +396,8 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, ws *idev1alph
 	return setFinalizer(ctx, r.Client, ws, false)
 }
 
-// deriveStatus sets phase and PodReady from the Deployment (FP2-F-09).
-func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired int32, deploy *appsv1.Deployment) {
+// deriveStatus sets phase and PodReady from the Deployment and its pods (FP2-F-09, ADR-0018).
+func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired int32, deploy *appsv1.Deployment, pods []corev1.Pod) {
 	ready := deploy.Status.ReadyReplicas > 0 && deploy.Status.ObservedGeneration >= deploy.Generation &&
 		deploy.Status.UpdatedReplicas >= desired
 	setPodReady := func(status bool, reason, message string) {
@@ -406,6 +414,10 @@ func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired in
 	case ready:
 		ws.Status.Phase = idev1alpha1.PhaseRunning
 		setPodReady(true, idev1alpha1.ReasonPodReady, "")
+	case podFailure(pods) != nil:
+		f := podFailure(pods)
+		ws.Status.Phase = idev1alpha1.PhaseFailed
+		setPodReady(false, f.reason, f.message)
 	case progressDeadlineExceeded(deploy):
 		ws.Status.Phase = idev1alpha1.PhaseFailed
 		setPodReady(false, idev1alpha1.ReasonProgressDeadline,
@@ -417,6 +429,72 @@ func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired in
 		ws.Status.Phase = idev1alpha1.PhaseStarting
 		setPodReady(false, idev1alpha1.ReasonPodStarting, "the workspace is starting")
 	}
+}
+
+// failure is why a workspace's pod cannot start.
+type failure struct{ reason, message string }
+
+// maxDetail caps the kubelet's message in the condition.
+const maxDetail = 300
+
+// podFailure reports a container that will not start without a change: it crash-loops, its image
+// cannot be pulled, or its configuration is invalid. Such a workspace fails at once instead of
+// after the Deployment's progress deadline of 10 minutes (ADR-0018). Pods being deleted are
+// skipped, so a rollout that replaces a failing pod is not reported.
+func podFailure(pods []corev1.Pod) *failure {
+	for i := range pods {
+		if pods[i].DeletionTimestamp != nil {
+			continue
+		}
+		statuses := slices.Concat(pods[i].Status.InitContainerStatuses, pods[i].Status.ContainerStatuses)
+		for _, s := range statuses {
+			if f := containerFailure(s); f != nil {
+				return f
+			}
+		}
+	}
+	return nil
+}
+
+func containerFailure(s corev1.ContainerStatus) *failure {
+	w := s.State.Waiting
+	if w == nil {
+		return nil
+	}
+	switch w.Reason {
+	case "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName":
+		return &failure{idev1alpha1.ReasonImagePullFailed,
+			fmt.Sprintf("the image %s cannot be pulled: %s", s.Image, detail(w.Message, w.Reason))}
+	case "CreateContainerConfigError":
+		return &failure{idev1alpha1.ReasonContainerFailing,
+			fmt.Sprintf("the container %s cannot be created: %s", s.Name, detail(w.Message, w.Reason))}
+	case "CrashLoopBackOff":
+		why := "it keeps exiting"
+		if t := s.LastTerminationState.Terminated; t != nil {
+			why = fmt.Sprintf("it exited with code %d (%s)", t.ExitCode, t.Reason)
+			if t.Message != "" {
+				why = detail(t.Message, t.Reason)
+			}
+		}
+		message := fmt.Sprintf("the container %s keeps failing: %s", s.Name, why)
+		if s.Name == wsbuilder.ContainerName {
+			message += "; the image must build on ide-workspaces-devbox-base, which runs code-server"
+		}
+		return &failure{idev1alpha1.ReasonContainerFailing, message}
+	}
+	return nil
+}
+
+// detail returns the kubelet's message, shortened, or the reason when there is none.
+func detail(message, reason string) string {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return reason
+	}
+	if len(message) > maxDetail {
+		return message[:maxDetail] + "…"
+	}
+	return message
 }
 
 func progressDeadlineExceeded(deploy *appsv1.Deployment) bool {
@@ -463,7 +541,9 @@ func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&gatewayv1.HTTPRoute{}).
-		Watches(&corev1.PersistentVolumeClaim{}, handler.EnqueueRequestsFromMapFunc(workspaceFromVolume),
+		Watches(&corev1.PersistentVolumeClaim{}, handler.EnqueueRequestsFromMapFunc(workspaceFromLabel),
+			builder.WithPredicates(managed)).
+		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(workspaceFromLabel),
 			builder.WithPredicates(managed)).
 		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfTemplate)).
 		Watches(&idev1alpha1.WorkspaceUser{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfUser)).
@@ -471,8 +551,8 @@ func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-// workspaceFromVolume maps a home volume to its workspace.
-func workspaceFromVolume(_ context.Context, obj client.Object) []reconcile.Request {
+// workspaceFromLabel maps a home volume or a pod to its workspace.
+func workspaceFromLabel(_ context.Context, obj client.Object) []reconcile.Request {
 	name := obj.GetLabels()[naming.LabelWorkspace]
 	if name == "" {
 		return nil

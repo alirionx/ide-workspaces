@@ -138,8 +138,9 @@ flowchart TD
 - **Restart:** the web UI sets the annotation `restart-requested-at`. The operator copies it into
   the pod template, which rolls the pod.
 - **Phases:** `Pending` (no Deployment status yet), `Starting`, `Running` (pod ready and up to date),
-  `Stopping`, `Stopped`, and `Failed` (owner mismatch, volume conflict, or the Deployment's progress
-  deadline exceeded, for example on an image pull error).
+  `Stopping`, `Stopped`, and `Failed`: owner mismatch, volume conflict, a container that
+  crash-loops or whose image cannot be pulled (the operator reads the pods, ADR-0018), or else the
+  Deployment's progress deadline exceeded.
 - **Home volumes** carry no ownerReference, so deleting a workspace keeps the data unless
   `delete-data` is set. A retained volume is reused by a new workspace of the same name only with
   the annotation `adopt-volume` (ADR-0005).

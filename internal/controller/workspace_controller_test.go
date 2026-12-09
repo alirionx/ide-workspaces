@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -253,6 +254,57 @@ func TestOwnerMismatch_FP2_F_05(t *testing.T) {
 	if _, err := deploymentOf(ws); !apierrors.IsNotFound(err) {
 		t.Fatalf("a Deployment was created for a mismatched owner: %v", err)
 	}
+}
+
+// TestFailingContainer_FP2_F_09 fails a workspace as soon as its container crash-loops, and
+// recovers once the pod runs (ADR-0018). envtest runs no kubelet, so the test plays it.
+func TestFailingContainer_FP2_F_09(t *testing.T) {
+	requireEnvtest(t)
+	createUser(t, "crash")
+	ws := newWorkspace("crash", "plain", "none")
+	create(t, ws)
+	d := waitReplicas(t, ws, 1)
+	// Let the reconciles of the creation settle, so only the pod's status can trigger the next one.
+	// Without a Deployment controller in envtest, the phase stays Pending.
+	waitPhase(t, ws, idev1alpha1.PhasePending)
+	consistently(t, "phase Pending", func() error {
+		if err := get(ws, ws.Namespace, ws.Name); err != nil {
+			return err
+		}
+		if ws.Status.Phase != idev1alpha1.PhasePending {
+			return fmt.Errorf("phase %s", ws.Status.Phase)
+		}
+		return nil
+	})
+
+	pod := &corev1.Pod{
+		Name: "plain-pod", Namespace: ws.Namespace, Labels: d.Spec.Template.Labels,
+		Spec: d.Spec.Template.Spec,
+	}
+	create(t, pod)
+	pod.Status = corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{crashed("ide", corev1.ContainerStateTerminated{
+		ExitCode: 128, Reason: "StartError", Message: `exec: "code-server": executable file not found in $PATH`,
+	})}}
+	if err := k8s.Status().Update(context.Background(), pod); err != nil {
+		t.Fatal(err)
+	}
+	waitCondition(t, ws, idev1alpha1.ConditionPodReady, metav1.ConditionFalse, idev1alpha1.ReasonContainerFailing)
+	waitPhase(t, ws, idev1alpha1.PhaseFailed)
+	if c := meta.FindStatusCondition(ws.Status.Conditions, idev1alpha1.ConditionPodReady); !strings.Contains(c.Message, "code-server") {
+		t.Errorf("PodReady message %q lacks the kubelet's message", c.Message)
+	}
+
+	eventually(t, "pod running", func() error {
+		if err := get(pod, pod.Namespace, pod.Name); err != nil {
+			return err
+		}
+		pod.Status = corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "ide", Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
+		}}}
+		return k8s.Status().Update(context.Background(), pod)
+	})
+	markDeploymentReady(t, ws, 1)
+	waitPhase(t, ws, idev1alpha1.PhaseRunning)
 }
 
 // TestRetainAndAdopt_FP2_F_11 covers ADR-0005: retain on delete, conflict, adopt, delete-data.

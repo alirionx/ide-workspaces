@@ -83,6 +83,10 @@ const (
 	ReasonPodStarting      = "Starting"
 	ReasonPodStopped       = "Stopped"
 	ReasonProgressDeadline = "ProgressDeadlineExceeded"
+	// ReasonImagePullFailed: the kubelet backs off pulling the image, or the reference is invalid.
+	ReasonImagePullFailed = "ImagePullFailed"
+	// ReasonContainerFailing: a container crash-loops or cannot be created (ADR-0018).
+	ReasonContainerFailing = "ContainerFailing"
 
 	// Reasons of RouteReady (FP3-F-02): accepted by the Gateway with resolved backends, not yet
 	// processed by the Gateway, or rejected (the message carries the Gateway's reason).
