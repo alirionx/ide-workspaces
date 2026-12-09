@@ -14,14 +14,17 @@ workspace access are explained in [auth.md](auth.md).
 The chart `oci://ghcr.io/alirionx/charts/ide-workspaces` installs into one namespace, called the
 system namespace below (`ide-workspaces-system` in the examples):
 
-- the CRDs `WorkspaceUser`, `WorkspaceTemplate` and `Workspace`;
+- the CRDs `WorkspaceUser`, `WorkspaceTemplate`, `Workspace` and `ImageRepository`;
 - the operator (one active replica) and the web UI (two replicas with a PodDisruptionBudget);
 - a `Gateway` with the listeners `app` (`app.<base domain>`) and `workspaces` (`*.<base domain>`),
   plus the Envoy Gateway policies for timeouts, access logs and the access check;
 - a wildcard `Certificate` for `*.<base domain>`, and optionally a Let's Encrypt `Issuer`;
 - the workspace template `base` with the matching workspace image;
 - the namespace `ide-workspaces-passwords` for the local users' password Secrets, apart from the
-  TLS key and tokens in the system namespace (ADR-0014). It stays on uninstall.
+  TLS key and tokens in the system namespace (ADR-0014), and for the tokens of linked image
+  repositories. It stays on uninstall.
+- the namespace `ide-workspaces-pull-secrets` for the pull credentials of image repositories (see
+  [Images](#images)). It stays on uninstall.
 
 All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui` and
 `-devbox-base`); no pull secret is needed.
@@ -244,7 +247,9 @@ name it in `webui.initialAdmin.existingSecret`.
 
 Under **Users**, the admin creates local users or adjusts users who signed up through OIDC. Under
 **All workspaces**, admins see and manage the workspaces of every user and create workspaces for
-them; under **Templates**, they manage the templates (see [Templates](#templates)).
+them; under **Templates**, they manage the templates (see [Templates](#templates)). Under
+**Images**, admins and users with the role **image-maintainer** compose workspace images (see
+[Images](#images)).
 
 ## 8. Check the installation
 
@@ -314,12 +319,78 @@ workspaceTemplates:
   deletes them. A template can be deleted only while no workspace uses it.
 - An image of your own should build on `ide-workspaces-devbox-base`, which runs code-server as user
   `coder` (UID 1000). The workspace runs without privileges, and only `/home/coder` persists. Pods
-  in user namespaces get no pull secrets, so the registry must be reachable without credentials.
+  in user namespaces get a pull secret only for images of a linked image repository with pull
+  credentials (see [Images](#images)); any other registry must be reachable without credentials.
 - When a template gets a new image, running workspaces keep theirs. Their cards show **Update
   available**, and the user decides when to switch.
 - `deprecated: true`, or **Deprecate** on the **Templates** page, retires a template: it is no
   longer offered for new workspaces or template switches, while workspaces that use it keep running
   unchanged and show a hint.
+
+## Images
+
+The **Images** page composes workspace images from the base image `ide-workspaces-devbox-base` and
+[Dev Container Features](https://containers.dev/features), without writing a Dockerfile. The
+cluster builds nothing itself: the images live in a Git repository on GitHub or Gitea, whose CI
+builds and pushes them (ADR-0019).
+
+- **Who:** admins and users with the role **image-maintainer** link repositories and edit images.
+  Only admins put a built image into a template.
+- **Images in Git:** each image is a file `images/<name>/devcontainer.json`. Every save is a commit
+  that names the user and must raise the image's version, so a tag is never rebuilt with other
+  content. A change in Git since the page was opened is reported rather than overwritten.
+- **Builds:** linking commits a build workflow (`.github/workflows/ide-images.yaml` or
+  `.gitea/workflows/ide-images.yaml`; do not edit it) and an `images/README.md`. The workflow
+  builds every changed image on a push and pushes `<registry>/<name>:<version>`. The page shows
+  the last builds with a link to each run, and **Rebuild** repeats a failed one. A version that is
+  already in the registry is never built again.
+- **Use in template:** for a built version, the page resolves the digest and sets the template's
+  image to `<registry>/<name>:<version>@sha256:…`. Workspaces of the template then show **Update
+  available**.
+
+### Linking a repository
+
+Create an empty repository, or use one, and link it under **Images** → **Link repository**. The
+page checks the access first, and names a missing permission. Images go to the registry of the
+repository owner: `ghcr.io/<owner>` on GitHub, `<Gitea host>/<owner>` on Gitea.
+
+| | GitHub | Gitea |
+| --- | --- | --- |
+| Repository token | Fine-grained PAT for the repository: Contents, Workflows and Actions read and write, Metadata read | Access token with `write:repository` |
+| Registry token (the workflow pushes with it) | Not needed; the workflow's `GITHUB_TOKEN` pushes | Token with `write:package`, set as the repository's Actions secrets `IDE_REGISTRY_USER` and `IDE_REGISTRY_TOKEN` |
+| Pull credentials (only for private images) | Your GitHub user and a PAT (classic) with `read:packages`; GHCR accepts no fine-grained tokens | A user and a token with `read:package` |
+
+A write permission is only noticed when it is first used: a token without Actions write links
+fine, but **Rebuild** then reports the missing permission. Packages pushed from a private GitHub
+repository are private; their visibility can only be changed on GitHub.
+
+The web UI keeps the tokens in Secrets of `ide-workspaces-passwords` and never shows them again;
+the list only tells whether pull credentials are set, and **Settings** replaces the tokens. Pull credentials
+are stored as a `kubernetes.io/dockerconfigjson` Secret in the pull-secret namespace. The operator
+copies it as `ws-pull-<repository>` into each user namespace whose workspaces use a template of the
+repository, and removes the copy with the last such workspace.
+
+A repository can be unlinked only while no template uses it. Unlinking deletes its tokens and pull
+credentials; the Git repository and the built images stay.
+
+### Chart values
+
+```yaml
+imageManagement:
+  baseImage:                          # default base image of new images
+    repository: ghcr.io/alirionx/ide-workspaces-devbox-base
+    tag: ""                           # the chart's appVersion
+  pullSecretNamespace:
+    name: ""                          # default <release>-pull-secrets
+    create: true
+  caSecret:                           # extra CAs (PEM) for a Gitea or registry with a private CA
+    name: ""                          # a Secret in the system namespace; empty: system CAs only
+    key: ca.crt
+```
+
+`caSecret` lets the web UI reach a self-hosted Gitea with a private CA. The nodes need the same CA
+to pull its images, and the Gitea runner's Docker daemon needs it under
+`/etc/docker/certs.d/<host>/ca.crt` to push them.
 
 ## Upgrading
 
@@ -351,9 +422,9 @@ What an upgrade does:
 
 `helm uninstall ide-workspaces -n ide-workspaces-system` removes the web UI, the operator and the
 Gateway. It leaves these in place: the CRDs, every `WorkspaceUser` and `Workspace`, the user
-namespaces with their pods, the home volumes, and the namespace `ide-workspaces-passwords` with
-the local users' passwords. Workspaces are then unreachable, but no data is
-lost.
+namespaces with their pods, the home volumes, the namespace `ide-workspaces-passwords` with
+the local users' passwords and the repository tokens, and the linked image repositories with the
+pull-secret namespace. Workspaces are then unreachable, but no data is lost.
 
 To remove everything, delete it in this order while the operator still runs:
 

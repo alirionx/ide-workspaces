@@ -642,12 +642,12 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] An admin links a GitHub repository with a fine-grained PAT and a Gitea repository with a token; a missing permission is named; the workflow is bootstrapped once.
-- [ ] An image maintainer creates an image from the base image and two features, sees the JSON preview, saves it, and the build runs in the repository's CI and pushes the image; status and link appear in the UI; the rebuild button starts a new build.
-- [ ] Saving without a higher version is refused; a concurrent change in Git is detected (blob SHA) and reported.
-- [ ] An admin uses a built version in a template; a new workspace runs the pinned digest from a private registry through the copied pull secret, and the copy disappears with the last such workspace.
-- [ ] Tokens and pull credentials appear in no API response, log line or page.
-- [ ] A user gets 403 on every image route; an image maintainer gets 403 on the admin routes of users, workspaces and templates; table-driven unit tests cover every handler against fake providers and registries.
+- [x] An admin links a GitHub repository with a fine-grained PAT and a Gitea repository with a token; a missing permission is named; the workflow is bootstrapped once.
+- [x] An image maintainer creates an image from the base image and two features, sees the JSON preview, saves it, and the build runs in the repository's CI and pushes the image; status and link appear in the UI; the rebuild button starts a new build.
+- [x] Saving without a higher version is refused; a concurrent change in Git is detected (blob SHA) and reported.
+- [x] An admin uses a built version in a template; a new workspace runs the pinned digest from a private registry through the copied pull secret, and the copy disappears with the last such workspace.
+- [x] Tokens and pull credentials appear in no API response, log line or page.
+- [x] A user gets 403 on every image route; an image maintainer gets 403 on the admin routes of users, workspaces and templates; table-driven unit tests cover every handler against fake providers and registries.
 
 ## 7. Non-functional requirements
 

@@ -5,7 +5,7 @@ custom resource is one code-server with a terminal and its own persistent home, 
 own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources only, no database.
 
 > Status: release 0.1.0 is out; `main` adds the administration of all workspaces and of the
-> templates in the UI (FP-8). See [docs/requirements.md](docs/requirements.md) for the
+> templates in the UI (FP-8), and image management with builds in GitHub or Gitea CI (FP-11). See [docs/requirements.md](docs/requirements.md) for the
 > specification and the feature packs, and [docs/adr/](docs/adr/README.md) for decisions.
 
 ## Documentation
@@ -43,6 +43,11 @@ export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig
 
 For the SPA with hot reload run `make run-webui` and, in a second terminal, `cd web && pnpm dev`
 (http://localhost:5173).
+
+`make dex-up` adds Dex as an OIDC provider with test users. `make gitea-up` starts a local Gitea
+with Actions and a runner next to kind, with the private test repository `acme/images` at
+https://gitea.127.0.0.1.nip.io:3443 and its tokens in the Secret `gitea-test` of the system
+namespace, for trying the **Images** page; `make gitea-down` removes it.
 
 `make help` lists all targets.
 

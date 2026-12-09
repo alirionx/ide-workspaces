@@ -40,7 +40,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-5 | Workspace UI and API | done |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | done |
 | FP-8 | Administration in the UI (ADR-0017) | done |
-| FP-11 | Image management, stage 1 (ADR-0019) | in progress |
+| FP-11 | Image management, stage 1 (ADR-0019) | done |
 
 Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-12 developer extras, FP-15 image components, …) in section 8 of the requirements.
 
@@ -101,6 +101,7 @@ make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA
 make kind-deploy          # build images, load them into kind, install the chart
 make test-e2e             # Playwright main flow against kind (after kind-deploy); own e2e users only
 make dex-up               # Dex with test users at https://app.<base>/dex; switches the web UI to OIDC
+make gitea-up / gitea-down # local Gitea with Actions, runner, repo acme/images and tokens (Secret gitea-test)
 make install              # apply the CRDs to the current cluster
 make secrets-scan         # gitleaks over history and working tree; run before handing commits over
 make versions-report      # newer versions of all dependencies (Renovate in Docker, read-only) -> docs/versions-report.md
@@ -112,7 +113,7 @@ export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster
 
 Local URLs: `https://app.ide-workspace.127.0.0.1.nip.io` and `https://<user>-<name>.ide-workspace.127.0.0.1.nip.io` (after `make kind-deploy`); trust `.kube/kind-ide-workspaces-ca.crt` in the browser. Pinned versions: `versions.yaml`, read with `hack/version.sh <group>.<entry>`.
 
-The end-to-end test creates its own local users (label `ide.appscape.xyz/e2e`) with `hack/e2e-users` and removes only those, including their namespaces.
+The end-to-end test creates its own local users (label `ide.appscape.xyz/e2e`) with `hack/e2e-users` and removes only those, including their namespaces; `name:admin` or `name:image-maintainer` sets the role.
 
 ## Conventions
 
