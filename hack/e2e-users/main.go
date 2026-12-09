@@ -17,7 +17,8 @@ limitations under the License.
 // Command e2e-users creates and removes the local users of the end-to-end test (FP6-F-03) with
 // the web UI's own store, so the test needs no admin password and works on any kind cluster.
 //
-//	e2e-users create <name>[:admin]...   creates local users (admins with ":admin") with random
+//	e2e-users create <name>[:<role>]...  creates local users (admins with ":admin", image
+//	                                     maintainers with ":image-maintainer") with random
 //	                                     passwords; prints JSON
 //	e2e-users delete <name>...           deletes them with their workspaces and volumes
 //	e2e-users delete-template <name>...  deletes templates the test created in the UI (FP8-F-10)
@@ -125,12 +126,17 @@ func run(ctx context.Context, namespace, command string, names []string) error {
 	}
 }
 
-// create makes a local user who may sign in without a password change; "name:admin" an admin.
+// create makes a local user who may sign in without a password change; "name:admin" an admin,
+// "name:image-maintainer" an image maintainer (FP11-F-01).
 func create(ctx context.Context, store *k8s.Store, arg string) (Credentials, error) {
-	name, admin := strings.CutSuffix(arg, ":admin")
+	name, suffix, _ := strings.Cut(arg, ":")
 	role := idev1alpha1.RoleUser
-	if admin {
-		role = idev1alpha1.RoleAdmin
+	switch suffix {
+	case "":
+	case string(idev1alpha1.RoleAdmin), string(idev1alpha1.RoleImageMaintainer):
+		role = idev1alpha1.UserRole(suffix)
+	default:
+		return Credentials{}, fmt.Errorf("unknown role %q in %s", suffix, arg)
 	}
 	if err := naming.ValidateNewUsername(name); err != nil {
 		return Credentials{}, err

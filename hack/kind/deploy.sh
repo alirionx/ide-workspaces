@@ -26,6 +26,12 @@ if k -n "${SYSTEM_NAMESPACE}" get secret ide-workspaces-oidc >/dev/null 2>&1; th
   oidc_args=(-f "${ROOT_DIR}/hack/kind/dex-values.yaml" --set webui.oidc.issuer="https://app.${LOCAL_BASE_DOMAIN}/dex")
 fi
 
+# The web UI trusts the local CA for the Gitea of `make gitea-up` (hack/kind/gitea.sh).
+image_args=()
+if k -n "${SYSTEM_NAMESPACE}" get secret gitea-test >/dev/null 2>&1; then
+  image_args=(--set imageManagement.caSecret.name=local-ca)
+fi
+
 # Before FP-6 the template "base" was applied from config/samples; let Helm adopt it instead of
 # refusing to install over it. --force-conflicts below takes over the fields kubectl set, and
 # reverts edits made with kubectl to objects of the chart, as an upgrade should.
@@ -37,6 +43,11 @@ if k get workspacetemplate base >/dev/null 2>&1 &&
     meta.helm.sh/release-namespace="${SYSTEM_NAMESPACE}" --overwrite >/dev/null
 fi
 
+# Helm installs CRDs only with the first install, never on upgrades; apply them first, as the
+# upgrade guide does (docs/install.md), so new resources such as ImageRepository exist.
+log "Applying the CRDs"
+k apply --server-side --force-conflicts -f "${ROOT_DIR}/charts/ide-workspaces/crds/" >/dev/null
+
 log "Installing the chart into ${SYSTEM_NAMESPACE}"
 h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --namespace "${SYSTEM_NAMESPACE}" --create-namespace --force-conflicts \
@@ -44,7 +55,7 @@ h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --set operator.image.repository="${operator_image%:*}" --set-string operator.image.tag="${operator_image##*:}" \
   --set webui.image.repository="${webui_image%:*}" --set-string webui.image.tag="${webui_image##*:}" \
   --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
-  "${template_args[@]}" "${oidc_args[@]}" --wait --timeout 3m
+  "${template_args[@]}" "${oidc_args[@]}" "${image_args[@]}" --wait --timeout 3m
 
 # Helm waits for the pods only. The Gateway needs the certificate and Envoy its listeners before
 # https://app.<base domain> answers; wait for that, so the end-to-end test can start right away.

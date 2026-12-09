@@ -199,6 +199,11 @@ images:
       Successor of act_runner (gitea/act_runner has no 6.x tags). make gitea-up runs the
       -dind flavour, which needs --privileged, only on the developer machine; registration with
       a token from `gitea actions generate-runner-token`. The docs still describe the 5.x series.
+      Checked in the image (2026-12-09): binary gitea-runner, run.sh registers from
+      GITEA_INSTANCE_URL, GITEA_RUNNER_NAME, GITEA_RUNNER_LABELS and
+      GITEA_RUNNER_REGISTRATION_TOKEN_FILE with CONFIG_FILE; `config generate` documents
+      container.options (e.g. --add-host) and container.volumes (mounted into every job, the
+      documented way to trust a private CA).
 
 # ---- Build and development tools -----------------------------------------------------------------
 tools:

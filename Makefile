@@ -171,6 +171,14 @@ kind-deploy: docker-build docker-build-devbox ## Build all images, load them int
 dex-up: ## Install Dex with test users in kind and switch the web UI to OIDC sign-in.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/dex.sh
 
+.PHONY: gitea-up
+gitea-up: ## Start a local Gitea with Actions and a runner next to kind, with a test repository and tokens.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/gitea.sh
+
+.PHONY: gitea-down
+gitea-down: ## Remove the local Gitea, its runner and their data.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/gitea-down.sh
+
 .PHONY: install
 install: manifests ## Apply the CRDs to the current cluster.
 	@if compgen -G "config/crd/bases/*.yaml" >/dev/null; then kubectl apply --server-side -f config/crd/bases; \
