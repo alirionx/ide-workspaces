@@ -1,0 +1,8 @@
+# expect: tokenSecretRef
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: notoken
+spec:
+  provider: github
+  url: https://github.com/acme/images

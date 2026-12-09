@@ -1,0 +1,14 @@
+# A linked GitHub repository whose CI builds workspace images (FP-11, ADR-0019). The web UI creates
+# the token Secret in the password namespace and the pull Secret in the pull-secret namespace.
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: devboxes
+spec:
+  provider: github
+  url: https://github.com/alirionx/ide-images-test
+  branch: main
+  tokenSecretRef:
+    name: imagerepo-devboxes-token
+  pullSecretRef:
+    name: imagerepo-devboxes-pull

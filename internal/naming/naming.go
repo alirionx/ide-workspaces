@@ -39,6 +39,9 @@ const (
 	// TemplateNamePattern allows a DNS label of 1-63 lowercase letters, digits and dashes,
 	// starting and ending with a letter or digit, as the chart's values schema does (FP8-F-07).
 	TemplateNamePattern = `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`
+	// ImageRepositoryNamePattern allows 1-40 lowercase letters, digits and dashes, starting with a
+	// letter and ending with a letter or digit, so the derived Secret names stay short (FP11-F-01).
+	ImageRepositoryNamePattern = `^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`
 
 	MinUsernameLength      = 2
 	MaxUsernameLength      = 20
@@ -90,6 +93,7 @@ var (
 	usernameRE      = regexp.MustCompile(UsernamePattern)
 	workspaceNameRE = regexp.MustCompile(WorkspaceNamePattern)
 	templateNameRE  = regexp.MustCompile(TemplateNamePattern)
+	imageRepoNameRE = regexp.MustCompile(ImageRepositoryNamePattern)
 
 	reservedUsernames = []string{"api", "app", "auth", "system", "www"}
 )
@@ -152,6 +156,15 @@ func ValidateTemplateName(name string) error {
 	if !templateNameRE.MatchString(name) {
 		return fmt.Errorf("%w: template name %q must be 1-63 lowercase letters, digits or dashes, "+
 			"starting and ending with a letter or digit", ErrInvalidName, name)
+	}
+	return nil
+}
+
+// ValidateImageRepositoryName checks the name of a new image repository (FP11-F-01).
+func ValidateImageRepositoryName(name string) error {
+	if !imageRepoNameRE.MatchString(name) {
+		return fmt.Errorf("%w: image repository name %q must be 1-40 lowercase letters, digits or dashes, "+
+			"starting with a letter and ending with a letter or digit", ErrInvalidName, name)
 	}
 	return nil
 }
@@ -278,6 +291,24 @@ func HomePVCName(workspace string) string {
 // user-<username>-password.
 func PasswordSecretName(username string) string {
 	return "user-" + username + "-password"
+}
+
+// ImageRepoTokenSecretName returns the name of an image repository's token Secret in the password
+// namespace: imagerepo-<name>-token (ADR-0019).
+func ImageRepoTokenSecretName(repo string) string {
+	return "imagerepo-" + repo + "-token"
+}
+
+// ImageRepoPullSecretName returns the name of an image repository's pull Secret in the pull-secret
+// namespace: imagerepo-<name>-pull (ADR-0019).
+func ImageRepoPullSecretName(repo string) string {
+	return "imagerepo-" + repo + "-pull"
+}
+
+// PullSecretCopyName returns the name of the operator's copy of a pull Secret in a user namespace:
+// ws-pull-<image repository> (FP11-F-07).
+func PullSecretCopyName(repo string) string {
+	return resourcePrefix + "pull-" + repo
 }
 
 // UserLabels returns the labels of resources that belong to a user, such as the user namespace.

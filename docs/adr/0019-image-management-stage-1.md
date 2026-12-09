@@ -54,7 +54,7 @@ version, so `<name>:<version>` is never rebuilt with other content. The workflow
 `sha-<commit>`.
 
 **No status in the cluster.** `ImageRepository` holds only the link: provider, URL, branch and
-the references to its Secrets. Image definitions, build runs and digests are read live from the
+the references to its Secrets; it has no status subresource, because no controller reconciles it. Image definitions, build runs and digests are read live from the
 provider and the registry, with a short in-memory cache per replica. NF-13 (watches instead of
 polling) covers Kubernetes state; build status is external and is polled by the SPA only while a
 build runs.

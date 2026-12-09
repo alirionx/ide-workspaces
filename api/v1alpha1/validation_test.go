@@ -363,3 +363,70 @@ func TestTemplateDeprecated_FP8_F_09(t *testing.T) {
 		}
 	})
 }
+
+// TestImageRepositoryUpdates_FP11_F_01 defaults the branch, keeps provider and URL immutable, and
+// lets the branch and the secret references change.
+func TestImageRepositoryUpdates_FP11_F_01(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+
+	repo := &idev1alpha1.ImageRepository{
+		Name: "updates",
+		Spec: idev1alpha1.ImageRepositorySpec{
+			Provider:       idev1alpha1.ProviderGitHub,
+			URL:            "https://github.com/acme/images",
+			TokenSecretRef: idev1alpha1.SecretReference{Name: "imagerepo-updates-token"},
+		},
+	}
+	if err := k8s.Create(ctx, repo); err != nil {
+		t.Fatalf("creating image repository: %v", err)
+	}
+	t.Cleanup(func() { _ = k8s.Delete(ctx, repo) })
+	if repo.Spec.Branch != "main" {
+		t.Fatalf("spec.branch defaulted to %q, want main", repo.Spec.Branch)
+	}
+
+	for _, tt := range []struct {
+		name   string
+		mutate func(*idev1alpha1.ImageRepository)
+		want   string // empty: accepted
+	}{
+		{"provider", func(r *idev1alpha1.ImageRepository) {
+			r.Spec.Provider = idev1alpha1.ProviderGitea
+			r.Spec.URL = "https://github.com/acme/images"
+		}, "provider is immutable"},
+		{"url", func(r *idev1alpha1.ImageRepository) { r.Spec.URL = "https://github.com/acme/other" }, "url is immutable"},
+		{"branch and secrets", func(r *idev1alpha1.ImageRepository) {
+			r.Spec.Branch = "release/1.x"
+			r.Spec.TokenSecretRef.Name = "imagerepo-updates-token"
+			r.Spec.PullSecretRef = &idev1alpha1.SecretReference{Name: "imagerepo-updates-pull"}
+		}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			changed := &idev1alpha1.ImageRepository{}
+			if err := k8s.Get(ctx, client.ObjectKeyFromObject(repo), changed); err != nil {
+				t.Fatal(err)
+			}
+			tt.mutate(changed)
+			err := k8s.Update(ctx, changed)
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatalf("update refused: %v", err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("got %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestImageMaintainerRole_FP11_F_01 accepts the role image-maintainer.
+func TestImageMaintainerRole_FP11_F_01(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+	user := newLocalUser("ivy")
+	user.Spec.Role = idev1alpha1.RoleImageMaintainer
+	if err := k8s.Create(ctx, user); err != nil {
+		t.Fatalf("creating an image maintainer: %v", err)
+	}
+	t.Cleanup(func() { _ = k8s.Delete(ctx, user) })
+}

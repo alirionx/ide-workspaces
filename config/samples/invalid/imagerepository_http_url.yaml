@@ -1,0 +1,10 @@
+# expect: url must be https://<host>/<owner>/<repository>
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: plain
+spec:
+  provider: gitea
+  url: http://gitea.example.org/acme/images
+  tokenSecretRef:
+    name: imagerepo-plain-token

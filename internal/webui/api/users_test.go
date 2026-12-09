@@ -208,6 +208,8 @@ func TestCreateUser_FP4_F_12(t *testing.T) {
 			Password: newPassword}, wantCode: http.StatusCreated},
 		{name: "admin", body: CreateUserRequest{Username: "carol", Role: idev1alpha1.RoleAdmin, Password: newPassword},
 			wantCode: http.StatusCreated},
+		{name: "image maintainer", body: CreateUserRequest{Username: "carol", Role: idev1alpha1.RoleImageMaintainer,
+			Password: newPassword}, wantCode: http.StatusCreated},
 		{name: "taken name", body: CreateUserRequest{Username: "alice", Password: newPassword}, wantCode: http.StatusConflict},
 		{name: "invalid name", body: CreateUserRequest{Username: "Carol-1", Password: newPassword}, wantCode: http.StatusBadRequest},
 		{name: "reserved name", body: CreateUserRequest{Username: "admin", Password: newPassword}, wantCode: http.StatusBadRequest},
@@ -266,6 +268,8 @@ func TestUpdateUser_FP4_F_12(t *testing.T) {
 	}{
 		{name: "disable", target: "alice", body: UpdateUserRequest{Disabled: new(true)}, wantCode: http.StatusOK, wantRevoke: true},
 		{name: "grant admin", target: "alice", body: UpdateUserRequest{Role: new(idev1alpha1.RoleAdmin)}, wantCode: http.StatusOK},
+		{name: "grant image maintainer", target: "alice", body: UpdateUserRequest{Role: new(idev1alpha1.RoleImageMaintainer)},
+			wantCode: http.StatusOK},
 		{name: "revoke admin of another admin", target: "boss", body: UpdateUserRequest{Role: new(idev1alpha1.RoleUser)},
 			wantCode: http.StatusOK},
 		{name: "profile", target: "dave", body: UpdateUserRequest{DisplayName: new("Dave"), Email: new("dave@example.test")},

@@ -40,6 +40,12 @@ func TestCRDsUseNamingRules(t *testing.T) {
 			"self.metadata.name.matches('" + naming.UsernamePattern + "')",
 			"!(self.metadata.name in " + reserved + ")",
 		}},
+		{"ide.appscape.xyz_imagerepositories.yaml", []string{
+			"self.metadata.name.matches('" + naming.ImageRepositoryNamePattern + "')",
+		}},
+		{"ide.appscape.xyz_workspacetemplates.yaml", []string{
+			"self.matches('" + naming.ImageRepositoryNamePattern + "')",
+		}},
 		{"ide.appscape.xyz_workspaces.yaml", []string{
 			"self.metadata.name.matches('" + naming.WorkspaceNamePattern + "')",
 			"self.matches('" + naming.UsernamePattern + "')",

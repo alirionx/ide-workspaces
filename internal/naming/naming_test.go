@@ -119,6 +119,29 @@ func TestValidateTemplateName_FP8_F_07(t *testing.T) {
 	}
 }
 
+func TestValidateImageRepositoryName_FP11_F_01(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+		valid bool
+	}{
+		{"simple", "devboxes", true},
+		{"dashes", "team-a-images", true},
+		{"maximum length", "a" + strings.Repeat("b", 39), true},
+		{"too long", "a" + strings.Repeat("b", 40), false},
+		{"leading digit", "2images", false},
+		{"trailing dash", "images-", false},
+		{"upper case", "Images", false},
+		{"empty", "", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := ValidateImageRepositoryName(tt.input); (err == nil) != tt.valid {
+				t.Fatalf("ValidateImageRepositoryName(%q) = %v, want valid=%v", tt.input, err, tt.valid)
+			}
+		})
+	}
+}
+
 func TestProposeUsername_FP4_F_04(t *testing.T) {
 	tests := []struct {
 		email string
@@ -247,6 +270,9 @@ func TestChildResourceNames_FP1_F_03(t *testing.T) {
 		{HTTPRouteName("backend"), "ws-backend"},
 		{HomePVCName("backend"), "ws-backend-home"},
 		{PasswordSecretName("alice"), "user-alice-password"},
+		{ImageRepoTokenSecretName("devboxes"), "imagerepo-devboxes-token"},
+		{ImageRepoPullSecretName("devboxes"), "imagerepo-devboxes-pull"},
+		{PullSecretCopyName("devboxes"), "ws-pull-devboxes"},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {

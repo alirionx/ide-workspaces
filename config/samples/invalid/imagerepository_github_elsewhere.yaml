@@ -1,0 +1,10 @@
+# expect: a github repository must be on https://github.com/
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: elsewhere
+spec:
+  provider: github
+  url: https://git.example.org/acme/images
+  tokenSecretRef:
+    name: imagerepo-elsewhere-token

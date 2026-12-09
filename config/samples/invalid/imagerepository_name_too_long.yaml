@@ -1,0 +1,10 @@
+# expect: the image repository name (metadata.name) must be 1-40
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: a-very-long-image-repository-name-over-forty
+spec:
+  provider: github
+  url: https://github.com/acme/images
+  tokenSecretRef:
+    name: imagerepo-long-token

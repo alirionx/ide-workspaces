@@ -134,10 +134,11 @@ spec:
                 type: string
               role:
                 default: user
-                description: role is user or admin; the admin role is managed only
-                  in the app (FP4-F-07).
+                description: role is user, image-maintainer or admin; roles are managed
+                  only in the app (FP4-F-07, FP11-F-01).
                 enum:
                 - user
+                - image-maintainer
                 - admin
                 type: string
             required:

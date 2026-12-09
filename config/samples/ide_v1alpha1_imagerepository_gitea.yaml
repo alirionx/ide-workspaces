@@ -1,0 +1,10 @@
+# A linked repository on a Gitea instance, without pull credentials (public images).
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: gitea-devboxes
+spec:
+  provider: gitea
+  url: https://gitea.example.org:3000/platform/devbox-images
+  tokenSecretRef:
+    name: imagerepo-gitea-devboxes-token

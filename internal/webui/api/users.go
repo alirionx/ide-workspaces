@@ -362,8 +362,10 @@ func validateProfile(displayName string, role idev1alpha1.UserRole) string {
 	if len(displayName) > maxDisplayName {
 		return fmt.Sprintf("the display name may have at most %d characters", maxDisplayName)
 	}
-	if role != idev1alpha1.RoleUser && role != idev1alpha1.RoleAdmin {
-		return `the role must be "user" or "admin"`
+	switch role {
+	case idev1alpha1.RoleUser, idev1alpha1.RoleImageMaintainer, idev1alpha1.RoleAdmin:
+	default:
+		return `the role must be "user", "image-maintainer" or "admin"`
 	}
 	return ""
 }

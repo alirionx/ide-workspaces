@@ -1,0 +1,11 @@
+# expect: imageRepository must be the name of an image repository
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: badrepo
+spec:
+  displayName: Bad repository
+  image: ghcr.io/acme/devbox:1.0.0
+  imageRepository: Not_A_Name
+  defaults: { cpu: "1", memory: 1Gi, storage: 1Gi }
+  limits: { cpu: "1", memory: 1Gi, storage: 1Gi }

@@ -1,0 +1,10 @@
+# expect: url must not end with .git
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: suffix
+spec:
+  provider: github
+  url: https://github.com/acme/images.git
+  tokenSecretRef:
+    name: imagerepo-suffix-token

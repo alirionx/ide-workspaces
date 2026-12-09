@@ -27,6 +27,10 @@ spec:
     - jsonPath: .spec.deprecated
       name: Deprecated
       type: boolean
+    - jsonPath: .spec.imageRepository
+      name: Repository
+      priority: 1
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -134,6 +138,15 @@ spec:
                 maxLength: 512
                 minLength: 1
                 type: string
+              imageRepository:
+                description: |-
+                  imageRepository names the ImageRepository the image comes from; its pull credentials are
+                  copied into the user namespaces of the template's workspaces (FP11-F-07).
+                maxLength: 40
+                type: string
+                x-kubernetes-validations:
+                - message: imageRepository must be the name of an image repository
+                  rule: self.matches('^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$')
               limits:
                 description: limits are the upper bounds a user may choose.
                 properties:

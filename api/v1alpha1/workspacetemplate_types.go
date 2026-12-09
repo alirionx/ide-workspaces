@@ -59,6 +59,13 @@ type WorkspaceTemplateSpec struct {
 	// already use it keep it (FP8-F-09).
 	// +optional
 	Deprecated bool `json:"deprecated,omitempty"`
+
+	// imageRepository names the ImageRepository the image comes from; its pull credentials are
+	// copied into the user namespaces of the template's workspaces (FP11-F-07).
+	// +optional
+	// +kubebuilder:validation:MaxLength=40
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$')",message="imageRepository must be the name of an image repository"
+	ImageRepository string `json:"imageRepository,omitempty"`
 }
 
 // TemplateResources are CPU, memory and storage of a template.
@@ -99,6 +106,7 @@ type EnvVar struct {
 // +kubebuilder:printcolumn:name="Display Name",type=string,JSONPath=`.spec.displayName`
 // +kubebuilder:printcolumn:name="Image",type=string,JSONPath=`.spec.image`,priority=1
 // +kubebuilder:printcolumn:name="Deprecated",type=boolean,JSONPath=`.spec.deprecated`
+// +kubebuilder:printcolumn:name="Repository",type=string,JSONPath=`.spec.imageRepository`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="quantity(string(self.spec.defaults.cpu)).compareTo(quantity(string(self.spec.limits.cpu))) <= 0",message="defaults.cpu must not exceed limits.cpu"
 // +kubebuilder:validation:XValidation:rule="quantity(string(self.spec.defaults.memory)).compareTo(quantity(string(self.spec.limits.memory))) <= 0",message="defaults.memory must not exceed limits.memory"

@@ -1,0 +1,11 @@
+# expect: branch must be a plain branch name
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: dots
+spec:
+  provider: github
+  url: https://github.com/acme/images
+  branch: main/../other
+  tokenSecretRef:
+    name: imagerepo-dots-token

@@ -21,12 +21,14 @@ import (
 )
 
 // UserRole is the role of a user in the platform.
-// +kubebuilder:validation:Enum=user;admin
+// +kubebuilder:validation:Enum=user;image-maintainer;admin
 type UserRole string
 
 const (
 	// RoleUser may manage their own workspaces.
 	RoleUser UserRole = "user"
+	// RoleImageMaintainer may additionally manage image repositories and images (FP11-F-01).
+	RoleImageMaintainer UserRole = "image-maintainer"
 	// RoleAdmin may additionally manage users and enter every workspace.
 	RoleAdmin UserRole = "admin"
 )
@@ -55,7 +57,7 @@ type WorkspaceUserSpec struct {
 	// +kubebuilder:validation:Format=email
 	Email string `json:"email,omitempty"`
 
-	// role is user or admin; the admin role is managed only in the app (FP4-F-07).
+	// role is user, image-maintainer or admin; roles are managed only in the app (FP4-F-07, FP11-F-01).
 	// +optional
 	// +kubebuilder:default=user
 	Role UserRole `json:"role,omitempty"`

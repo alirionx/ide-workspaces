@@ -288,11 +288,9 @@ spec:
     name: imagerepo-devboxes-token
   pullSecretRef:               # optional, in the pull-secret namespace
     name: imagerepo-devboxes-pull
-status:
-  registry: ghcr.io/acme       # derived from the URL
 ```
 
-Image definitions, build runs and digests are read live from the provider and the registry; the resource holds only the link (ADR-0019).
+The resource has no status: the registry follows from the URL (`ghcr.io/<owner>` or `<Gitea host>/<owner>`), and image definitions, build runs and digests are read live from the provider and the registry; the resource holds only the link (ADR-0019). The repository name follows `^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`, so the derived Secret names stay short.
 
 ### Workspace (namespaced)
 
