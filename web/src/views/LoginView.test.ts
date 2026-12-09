@@ -17,6 +17,7 @@ function mockFetch(routes: Record<string, [number, unknown]>) {
 
 async function mountLogin() {
   const wrapper = mount(LoginView, {
+    attachTo: document.body,
     global: { plugins: [createPinia(), createVuetify(), router] },
   });
   await flushPromises();
@@ -24,7 +25,21 @@ async function mountLogin() {
 }
 
 describe('LoginView (FP4-F-13)', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+  });
+
+  it('focuses the username once, without a deferred autofocus', async () => {
+    mockFetch({ 'GET /api/auth/config': [200, { oidc: false }] });
+    const wrapper = await mountLogin();
+    const [username, password] = wrapper.findAll('input');
+    expect(document.activeElement).toBe(username!.element);
+    expect(username!.attributes('autofocus')).toBeUndefined();
+    (password!.element as HTMLInputElement).focus();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.activeElement).toBe(password!.element);
+  });
 
   it('offers OIDC only when the server has it', async () => {
     mockFetch({ 'GET /api/auth/config': [200, { oidc: false }] });

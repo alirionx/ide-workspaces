@@ -10,14 +10,17 @@ export async function signIn(page: Page, user: Credentials): Promise<void> {
   await page.goto('/login');
   const username = page.getByLabel('Username');
   const password = page.getByLabel('Password', { exact: true });
-  // Vuetify sets the autofocus once the field becomes visible, which can be after Playwright
-  // focused the password field: the password then ends up in the username. Wait for it first.
+  // The page focuses the username on mount; typing before that would move the focus mid-way.
   await expect(username).toBeFocused();
-  await username.fill(user.username);
-  await password.fill(user.password);
-  await expect(username).toHaveValue(user.username);
-  // Only "not empty": a failing expectation would print the password into the CI log.
-  await expect(password).not.toHaveValue('');
+  for (let attempt = 1; ; attempt++) {
+    await username.fill(user.username);
+    await password.fill(user.password);
+    // Compared here, never with toHaveValue: a failing expectation prints the field's value, and
+    // a password typed into the wrong field would end up in the CI log.
+    const typed = [await username.inputValue(), await password.inputValue()];
+    if (typed[0] === user.username && typed[1] === user.password) break;
+    if (attempt === 3) throw new Error('the sign-in form did not keep the typed credentials');
+  }
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 }

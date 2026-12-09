@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiLogin } from '@mdi/js';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { oidcLoginURL } from '../api/auth';
 import AuthCard from '../components/AuthCard.vue';
@@ -21,7 +21,13 @@ const error = ref<unknown>(null);
 
 const next = computed(() => safeNext(route.query.next));
 
+// Focus the username once here instead of Vuetify's autofocus, which focuses again 50 ms after the
+// field becomes visible: by then the user may be typing the password, which would end up in the
+// visible username field.
+const usernameField = useTemplateRef<{ focus: () => void }>('usernameField');
+
 onMounted(async () => {
+  usernameField.value?.focus();
   try {
     await auth.loadConfig();
   } catch (e) {
@@ -71,12 +77,12 @@ function signInWithOIDC(): void {
 
     <v-form @submit.prevent="submit">
       <v-text-field
+        ref="usernameField"
         v-model="username"
         label="Username"
         hint="Your username, e.g. alice; it is not case-sensitive."
         persistent-hint
         autocomplete="username"
-        autofocus
         class="mb-3"
       />
       <v-text-field
