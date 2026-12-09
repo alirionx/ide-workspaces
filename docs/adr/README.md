@@ -22,3 +22,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0016](0016-dependency-updates-with-local-scripts.md) | Dependency updates with local scripts instead of the Renovate app | accepted |
 | [0017](0017-administration-of-workspaces-and-templates.md) | Administration of workspaces and templates | accepted |
 | [0018](0018-early-failure-of-workspace-pods.md) | Early failure of workspace pods | accepted |
+| [0019](0019-image-management-stage-1.md) | Image management, stage 1 | accepted |

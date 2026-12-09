@@ -65,7 +65,8 @@ Teams want reproducible development environments that run in the browser, close 
 | Role | Can |
 | --- | --- |
 | User | Manage and enter their own workspaces; change their own password (local users) |
-| Admin | Additionally manage users (create local users, set roles, disable, reset passwords, delete) and enter any workspace. From FP-8: see and manage all workspaces, create workspaces for users, and manage templates in the UI |
+| Image maintainer | Like a user; additionally, from FP-11, manage image repositories and images (FP-11), but not users, other users' workspaces or templates |
+| Admin | Additionally manage users (create local users, set roles, disable, reset passwords, delete) and enter any workspace. From FP-8: see and manage all workspaces, create workspaces for users, and manage templates in the UI. From FP-11: everything an image maintainer may, and use built images in templates |
 
 Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 
@@ -81,6 +82,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-08** As a user, I want to delete a workspace and decide whether its data is deleted as well; kept data stays visible to me and can be reused or deleted later.
 - **US-09** As an admin, I want to create local users, grant the admin role, disable users and reset passwords.
 - **US-10** As an admin, I want to enter a user's workspace to help with a problem.
+- **US-11** As an admin or image maintainer, I want to compose workspace images from a base image and ready-made features in the browser, have them built by our Git repository's CI, and offer them in templates, also from a private registry.
 
 ## 4. Architecture and tech stack
 
@@ -95,7 +97,7 @@ Browser ──HTTPS──▶ Envoy Gateway ─── app.<base domain> ───
                                                HTTPRoute                     Workspace
 ```
 
-The web UI writes only `WorkspaceUser`, `Workspace` and, from FP-8, `WorkspaceTemplate` resources (plus password Secrets); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
+The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplate` and from FP-11 `ImageRepository` resources (plus password, repository token and pull Secrets, ADR-0019); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
 
 | Component | Responsibility |
 | --- | --- |
@@ -157,6 +159,9 @@ The web UI writes only `WorkspaceUser`, `Workspace` and, from FP-8, `WorkspaceTe
 | Password hashes (argon2id) | Secret `user-<username>-password` in the password namespace `<release>-passwords` (ADR-0014) |
 | Session and token keys | Secret in the system namespace, generated on install |
 | Templates | `WorkspaceTemplate` (cluster-scoped) |
+| Linked image repositories | `ImageRepository` (cluster-scoped); image definitions and build runs stay in the Git repository and its CI (FP-11) |
+| Repository tokens | Secret `imagerepo-<name>-token` in the password namespace (ADR-0019) |
+| Pull credentials | Secret `imagerepo-<name>-pull` in the pull-secret namespace `<release>-pull-secrets`, copied as `ws-pull-<name>` into user namespaces by the operator (ADR-0019) |
 | Workspaces | `Workspace` in the user namespace |
 | Home directories | PVC `ws-<name>-home` in the user namespace |
 
@@ -203,8 +208,8 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 
 | ServiceAccount | Permissions |
 | --- | --- |
-| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); Secrets: read and write in the password namespace only, and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
+| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace, and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: read in the pull-secret namespace, and manage the copies `ws-pull-<name>` in user namespaces (granted cluster-wide, FP-11, ADR-0019); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -223,7 +228,7 @@ metadata:
 spec:
   displayName: Alice Example
   email: alice@appscape.xyz
-  role: user                   # user | admin
+  role: user                   # user | image-maintainer (FP-11) | admin
   disabled: false
   auth:
     type: oidc                 # local | oidc, immutable (ADR-0003)
@@ -260,12 +265,34 @@ spec:
     memory: 8Gi
     storage: 50Gi
   deprecated: false            # FP-8: not offered for new workspaces; existing ones keep it
+  imageRepository: devboxes    # FP-11, optional: its pull credentials are used for the image
   env:
     - name: TZ
       value: Europe/Berlin
 ```
 
 Admins maintain templates through the Helm values, with `kubectl`, or from FP-8 in the UI; templates from the Helm values are read-only in the UI (ADR-0017). Every user may use every template that is not deprecated.
+
+### ImageRepository (cluster-scoped, FP-11)
+
+```yaml
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: ImageRepository
+metadata:
+  name: devboxes               # template name rules (section 4)
+spec:
+  provider: github             # github | gitea, immutable
+  url: https://github.com/acme/devbox-images   # HTTPS, immutable; the registry follows from it
+  branch: main
+  tokenSecretRef:              # in the password namespace; written by the web UI
+    name: imagerepo-devboxes-token
+  pullSecretRef:               # optional, in the pull-secret namespace
+    name: imagerepo-devboxes-pull
+status:
+  registry: ghcr.io/acme       # derived from the URL
+```
+
+Image definitions, build runs and digests are read live from the provider and the registry; the resource holds only the link (ADR-0019).
 
 ### Workspace (namespaced)
 
@@ -312,6 +339,7 @@ status:
 | Deployment | `ws-<name>` | `replicas: running and owner not disabled ? 1 : 0` (ADR-0007), strategy `Recreate`; ownerReference to the Workspace |
 | Service | `ws-<name>` | ClusterIP, port 8080; ownerReference |
 | HTTPRoute | `ws-<name>` | host `<username>-<name>.<base domain>`, attached to the `workspaces` listener; ownerReference |
+| Secret | `ws-pull-<image repository>` | From FP-11, only while a workspace of the namespace uses a template with that image repository and pull credentials: a copy of its pull Secret, referenced in `imagePullSecrets` (ADR-0019) |
 
 **Pod spec:**
 
@@ -330,6 +358,7 @@ status:
 - An entrypoint (`tini -- ide-entrypoint`) seeds `/home/coder` (shell rc files, VS Code settings) once, guarded by a marker file and without overwriting existing files, so user changes are never overwritten (ADR-0008).
 - VS Code Workspace Trust stays on: a cloned repository opens in Restricted Mode until the user trusts it, so its tasks and workspace settings do not run code unasked (FP6-F-05, 2026-12-08).
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
+- From FP-11, further images are composed in a linked Git repository from this base image and Dev Container Features, and built by that repository's CI; they keep the base image's user, entrypoint and code-server.
 
 ## 6. Feature packs
 
@@ -345,8 +374,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-5 | Workspace UI and API | FP-4 |
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | FP-5 |
 | FP-8 | Administration in the UI | FP-6 |
+| FP-11 | Image management, stage 1 | FP-8 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8 is specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8 and FP-11 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -581,13 +611,53 @@ Changing a template's image marks the workspaces using it with "Update available
 - [x] Templates from the Helm values are read-only in the UI and the API (end-to-end test; 409 on PATCH and DELETE on kind, 2026-12-09).
 - [x] A user gets 403 on every admin route; table-driven unit tests cover every admin handler (`admin_workspaces_test.go`, `admin_templates_test.go`).
 
+### FP-11: Image management
+
+**Goal:** admins and image maintainers compose workspace images in the browser from the base image and Dev Container Features; the CI of a linked GitHub or Gitea repository builds them, and templates pin the result by digest, also for private registries (US-11). Stage 1 of the concept draft's image management; own components, the feature catalog search, the impact view and webhooks follow in FP-15 (ADR-0019).
+
+The Git repository is the source of truth: every save is a commit to the linked branch, and the platform never builds images itself. The web UI reads files, build runs and digests live from the provider and the registry; nothing of it is stored in custom resources.
+
+- **FP11-F-01** MUST add the cluster-scoped `ImageRepository` resource (section 5) and the role `image-maintainer` to `WorkspaceUser`. Admins and image maintainers manage image repositories and images; templates stay with admins (FP-8).
+- **FP11-F-02** MUST link a repository: provider (`github` or `gitea`), HTTPS URL, branch and a repository token (GitHub: fine-grained PAT with the repository permissions Contents, Workflows and Actions read and write, Metadata read; Gitea: access token with `write:repository`). The web UI checks the access before it saves, stores the token in a Secret in the password namespace (ADR-0014, ADR-0019) and never returns it. Images go to the provider's registry of the repository owner, derived from the URL: `ghcr.io/<owner>` for GitHub, pushed with the workflow's `GITHUB_TOKEN`; `<Gitea host>/<owner>` for Gitea.
+- **FP11-F-03** MUST bootstrap a linked repository: the platform's build workflow (`.github/workflows/ide-images.yaml` or `.gitea/workflows/ide-images.yaml`, marked "managed by ide-workspaces, do not edit") and an `images/README.md`, each committed only when missing or outdated. For Gitea, whose job token cannot push to the package registry, the web UI also sets the repository Actions secrets `IDE_REGISTRY_USER` and `IDE_REGISTRY_TOKEN` from a registry token entered when linking.
+- **FP11-F-04** MUST manage images: an image is one file `images/<name>/devcontainer.json` with a base image (default: `ide-workspaces-devbox-base` of the installed release), Dev Container Features with options, `remoteUser: coder`, and `customizations.ide-workspaces` with version and description. List, create, edit and delete images; every save is one commit with a message naming the user, and must raise the semantic version, so a tag is never rebuilt with other content. A JSON preview shows the file before saving (NF-09).
+- **FP11-F-05** MUST build through the repository's CI: the workflow builds each changed image on a push to the branch, and one image on a manual dispatch, with the devcontainer CLI, and pushes `<registry>/<name>:<version>` plus `:sha-<commit>`. The UI shows the last builds per image with status, commit and a link to the run, refreshed while a build runs, and offers a rebuild button (workflow dispatch).
+- **FP11-F-06** MUST resolve the digest of a built version from the registry (OCI distribution API, with the pull credentials if set) and let admins use it in a template: "Use in template" sets `spec.image` to `<registry>/<name>:<version>@sha256:…` and `spec.imageRepository` of a template that Helm does not manage, with a diff preview; workspaces of the template then show "Update available" (FP2-F-07).
+- **FP11-F-07** MUST support private registries: an image repository may carry pull credentials (registry user and token, e.g. a GitHub PAT (classic) with `read:packages`, because GHCR accepts no fine-grained tokens), stored by the web UI as a `kubernetes.io/dockerconfigjson` Secret in the pull-secret namespace. The operator copies it into every user namespace with a workspace whose template references the repository, as `ws-pull-<repository>`, sets `imagePullSecrets` on the Deployment, and removes copies that are no longer used (ADR-0019).
+- **FP11-F-08** MUST unlink a repository only while no template references it (409), and then delete its token and pull Secrets; the Git repository and its images stay untouched.
+- **FP11-F-09** MUST translate provider and registry errors into understandable messages (NF-10): missing permission (naming the permission), unknown repository or branch, expired token, rate limit, unreachable host; the original error stays expandable.
+- **FP11-F-10** MUST log every change (link, unlink, token rotation, image save or delete, rebuild, use in template) as an audit event (NF-21); tokens and the dockerconfigjson never appear in logs, API responses or the frontend (NF-01).
+- **FP11-F-11** MUST provide `make gitea-up` for local tests: Gitea and a runner in Docker next to the kind cluster, a test organisation and repository, and a token, like `make dex-up`; versions in `versions.yaml`.
+
+**REST API (admins and image maintainers)**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET, POST | `/api/image-repos` | Linked repositories (without tokens); link one (checks access, bootstraps, `dryRun` checks only) |
+| GET, PATCH, DELETE | `/api/image-repos/{repo}` | One repository with its access check; change branch, registry or tokens; unlink while unused |
+| GET, POST | `/api/image-repos/{repo}/images` | Images with version and last build; create one |
+| GET, PUT, DELETE | `/api/image-repos/{repo}/images/{image}` | The image definition with its blob SHA; save (commit, `dryRun` previews); delete (commit) |
+| GET, POST | `/api/image-repos/{repo}/images/{image}/builds` | Recent builds; start a rebuild |
+| GET | `/api/image-repos/{repo}/images/{image}/digest?version=` | The pinned reference of a built version |
+
+"Use in template" uses `PATCH /api/admin/templates/{name}` (FP-8) with `image` and `imageRepository`, admins only.
+
+**Acceptance criteria**
+
+- [ ] An admin links a GitHub repository with a fine-grained PAT and a Gitea repository with a token; a missing permission is named; the workflow is bootstrapped once.
+- [ ] An image maintainer creates an image from the base image and two features, sees the JSON preview, saves it, and the build runs in the repository's CI and pushes the image; status and link appear in the UI; the rebuild button starts a new build.
+- [ ] Saving without a higher version is refused; a concurrent change in Git is detected (blob SHA) and reported.
+- [ ] An admin uses a built version in a template; a new workspace runs the pinned digest from a private registry through the copied pull secret, and the copy disappears with the last such workspace.
+- [ ] Tokens and pull credentials appear in no API response, log line or page.
+- [ ] A user gets 403 on every image route; an image maintainer gets 403 on the admin routes of users, workspaces and templates; table-driven unit tests cover every handler against fake providers and registries.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
 
 ### Security
 
-- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token) only in Kubernetes Secrets and never output them, nor session cookies or callback tokens, in logs or API responses.
+- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token, repository tokens and pull credentials) only in Kubernetes Secrets and never output them, nor session cookies or callback tokens, in logs or API responses.
 - **NF-02** MUST run workspace pods without privileges as in section 5 and never mount a ServiceAccount token into them.
 - **NF-03** MUST protect writes with a CSRF token and an `Origin` check, send a content security policy, and rate-limit sign-in.
 - **NF-04** MUST grant every component only the RBAC permissions listed in section 4.
@@ -633,10 +703,11 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-8: Administration in the UI.** Specified in section 6.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
 - **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
-- **FP-11: Image management.** `ImageRepository` resource, Dockerfiles composed from Dev Container Features in linked GitHub or Gitea repositories, built by their CI, digests pinned in templates; as described in the concept draft, including its decisions of 2026-12-04 (GitHub App or PAT, Gitea token; commits directly to `main`; Gitea's package registry).
+- **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Dotfiles, Docker inside workspaces, devcontainer support. Docker runs through the Sysbox runtime as a `RuntimeClass`, opt-in per template; no privileged containers (hard rule 7, NF-02). Sysbox on RKE2 is verified on the test cluster first (2026-12-08).
 - **FP-13: Private Git repositories** for the first clone (credentials per user).
 - **FP-14: Backups** of home volumes to S3, as a platform function in the UI: an S3 target per user (credentials in a Secret), backup jobs run by the operator on demand or on a schedule, restore into a new workspace. No interim solution with tools in the image (2026-12-08).
+- **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -691,6 +762,14 @@ These requirements apply to all feature packs and are checked in every pack.
 | Workspaces for other users | Admins may create workspaces for enabled users, choosing the owner in the wizard (FP-8, 2026-12-08) |
 | Templates from Helm and the UI | Templates of the Helm values are read-only in the UI; templates created in the UI are fully editable (FP-8, ADR-0017, 2026-12-08) |
 | Retiring templates | `spec.deprecated` hides a template for new workspaces; existing ones keep it; delete only while unused (FP-8, ADR-0017, 2026-12-08) |
+| Order after FP-8 | FP-11 image management (stage 1) before FP-12; the user's choice (2026-12-09) |
+| Image management stages | Stage 1 (FP-11): link repositories, bootstrap the workflow, edit images from the base image and Dev Container Features, build status, rebuild, use in templates, pull secrets; stage 2 (FP-15): own components, catalog search, impact view, webhooks, GitHub App (ADR-0019, 2026-12-09) |
+| Git providers in FP-11 | GitHub with a fine-grained PAT and Gitea with an access token, behind one interface; the GitHub App follows in FP-15 (ADR-0019, 2026-12-09) |
+| Build status | The web UI polls the provider's Actions API on demand instead of receiving webhooks, so it works on kind and behind firewalls (ADR-0019, 2026-12-09) |
+| Repository tokens | Entered in the UI and stored by the web UI as Secrets in the password namespace, never returned (ADR-0019, 2026-12-09) |
+| Private images | Supported in FP-11: pull credentials per image repository, copied by the operator into the user namespaces that need them (ADR-0019, 2026-12-09) |
+| Image editors | Admins and the new role `image-maintainer` (ADR-0019, 2026-12-09) |
+| Acceptance of FP-11 | GitHub: the empty repository `alirionx/ide-images-test`, created by the user, with its own fine-grained PAT; Gitea: only the local instance of `make gitea-up` with its own test repository. Claude writes only to these repositories; no other Gitea instance is used (2026-12-09) |
 | Workspaces that cannot start | The operator reads the pods and fails a workspace at once on a crash loop, an image pull back-off or an invalid configuration, instead of after the 10-minute progress deadline (FP2-F-09, ADR-0018, 2026-12-09) |
 
 ### Open questions

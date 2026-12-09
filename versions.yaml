@@ -10,7 +10,7 @@
 #
 # Every entry has:
 #   version   the pinned version, exactly as the upstream project tags it
-#   source    where newer versions come from (datasource: github-releases | docker | helm | go, package)
+#   source    where newer versions come from (datasource: github-releases | docker | helm | go | npm, package)
 #   verified  when the version was last checked against its upstream (docs, CRDs, live test)
 #   note      optional: couplings and caveats
 #
@@ -127,6 +127,44 @@ workspace:
       GET /healthz answers 200 with status and lastHeartbeat (also used by FP-7 idle shutdown).
       v4.149.0 taken one day after its release, against the three-day rule, because it fixes a
       CRITICAL finding in its bundled cross-spawn (decision of 2026-12-08, release 0.1.0).
+
+# ---- Image management (FP-11, ADR-0019) ---------------------------------------------------------
+images:
+  devcontainer-cli:
+    version: 0.92.0
+    source:
+      datasource: npm
+      package: "@devcontainers/cli"
+    verified: 2026-12-09
+    note: >-
+      Runs in the build workflow that ide-workspaces commits into linked image repositories
+      (FP11-F-05). v0.92.0 (tag of 2026-12-04) requires Node.js 22. Features install as root and
+      are baked into the image; options become upper-case environment variables of install.sh;
+      dependsOn and installsAfter are resolved by the CLI. The build and push flags are checked
+      against the CLI source before the workflow is written (FP-11 step 4).
+  gitea:
+    version: 28.4.0
+    source:
+      datasource: docker
+      package: gitea/gitea
+    verified: 2026-12-09
+    note: >-
+      Local Gitea of make gitea-up (FP11-F-11). API used by the web UI: contents (one file per
+      commit; POST /contents for several), actions/workflows/{id}/dispatches, actions/runs with
+      status, conclusion, head_sha and html_url, PUT actions/secrets/{name} with the value in plain
+      text. Workflows live in .gitea/workflows; a fallback to .github/workflows is not documented.
+      The job token cannot push to the package registry, so the workflow uses repository secrets.
+      Token scopes are <read|write>:<name>, e.g. write:repository, write:package.
+  gitea-runner:
+    version: 6.2.0
+    source:
+      datasource: docker
+      package: gitea/runner
+    verified: 2026-12-09
+    note: >-
+      Successor of act_runner (gitea/act_runner has no 6.x tags). make gitea-up runs the
+      -dind flavour, which needs --privileged, only on the developer machine; registration with
+      a token from `gitea actions generate-runner-token`. The docs still describe the 5.x series.
 
 # ---- Build and development tools -----------------------------------------------------------------
 tools:
