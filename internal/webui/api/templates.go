@@ -64,6 +64,8 @@ type EnvVar struct {
 type AdminTemplateResponse struct {
 	TemplateResponse
 	Env []EnvVar `json:"env"`
+	// ImageRepository names the image repository whose pull credentials the image needs (FP11-F-06).
+	ImageRepository string `json:"imageRepository,omitempty"`
 	// ManagedByHelm marks a template of the chart's values: read-only here (FP8-F-08).
 	ManagedByHelm bool `json:"managedByHelm"`
 	// Workspaces is the number of workspaces that use the template.
@@ -82,6 +84,9 @@ type TemplateRequest struct {
 	Limits      *Resources `json:"limits"`
 	Env         *[]EnvVar  `json:"env"`
 	Deprecated  *bool      `json:"deprecated"`
+	// ImageRepository links the template to an image repository, "" removes the link; "Use in
+	// template" sets it with image (FP11-F-06).
+	ImageRepository *string `json:"imageRepository"`
 }
 
 // auditTemplate logs a template change with the acting admin (NF-21, FP8-F-06).
@@ -121,7 +126,7 @@ func (a *Workspaces) adminTemplateResponse(t *idev1alpha1.WorkspaceTemplate, usa
 		env = append(env, EnvVar{Name: e.Name, Value: e.Value})
 	}
 	return AdminTemplateResponse{
-		TemplateResponse: templateResponse(t), Env: env,
+		TemplateResponse: templateResponse(t), Env: env, ImageRepository: t.Spec.ImageRepository,
 		ManagedByHelm: helmManaged(t), Workspaces: usage[t.Name], CreatedAt: t.CreationTimestamp.UTC(),
 	}
 }
@@ -176,11 +181,16 @@ func (a *Workspaces) createTemplate(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, what, err)
 		return
 	}
+	if err := a.checkImageRepository(r, t.Spec.ImageRepository); err != nil {
+		a.writeError(w, what, err)
+		return
+	}
 	if err := a.store.CreateTemplate(r.Context(), t); err != nil {
 		a.writeError(w, what, err)
 		return
 	}
-	a.auditTemplate(r, "Template created", t.Name, "image", t.Spec.Image, "deprecated", t.Spec.Deprecated)
+	a.auditTemplate(r, "Template created", t.Name, "image", t.Spec.Image, "imageRepository", t.Spec.ImageRepository,
+		"deprecated", t.Spec.Deprecated)
 	httpx.WriteJSON(w, http.StatusCreated, a.adminTemplateResponse(t, nil))
 }
 
@@ -220,6 +230,12 @@ func (a *Workspaces) updateTemplate(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, what, err)
 		return
 	}
+	if req.ImageRepository != nil {
+		if err := a.checkImageRepository(r, t.Spec.ImageRepository); err != nil {
+			a.writeError(w, what, err)
+			return
+		}
+	}
 	if err := a.store.UpdateTemplate(r.Context(), t); err != nil {
 		a.writeError(w, what, err)
 		return
@@ -229,7 +245,8 @@ func (a *Workspaces) updateTemplate(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteKubeError(w, a.log, "counting the workspaces of the template", err)
 		return
 	}
-	a.auditTemplate(r, "Template changed", t.Name, "image", t.Spec.Image, "deprecated", t.Spec.Deprecated)
+	a.auditTemplate(r, "Template changed", t.Name, "image", t.Spec.Image, "imageRepository", t.Spec.ImageRepository,
+		"deprecated", t.Spec.Deprecated)
 	httpx.WriteJSON(w, http.StatusOK, a.adminTemplateResponse(t, usage))
 }
 
@@ -303,7 +320,23 @@ func applyTemplateRequest(spec *idev1alpha1.WorkspaceTemplateSpec, req *Template
 	if req.Deprecated != nil {
 		spec.Deprecated = *req.Deprecated
 	}
+	if req.ImageRepository != nil {
+		spec.ImageRepository = strings.TrimSpace(*req.ImageRepository)
+	}
 	return nil
+}
+
+// checkImageRepository refuses a template that names an image repository that does not exist
+// (FP11-F-06).
+func (a *Workspaces) checkImageRepository(r *http.Request, name string) error {
+	if name == "" {
+		return nil
+	}
+	_, err := a.store.GetImageRepository(r.Context(), name)
+	if errors.Is(err, k8s.ErrNotFound) {
+		return invalidf("the image repository %s does not exist", name)
+	}
+	return err
 }
 
 func templateQuantities(group string, r *Resources) (idev1alpha1.TemplateResources, error) {

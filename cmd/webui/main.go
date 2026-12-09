@@ -39,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
@@ -61,6 +62,8 @@ type options struct {
 	baseDomain            string
 	systemNamespace       string
 	passwordNamespace     string
+	pullSecretNamespace   string
+	imageBase             string
 	keysSecret            string
 	admin                 auth.InitialAdmin
 	extraOrigins          string
@@ -81,6 +84,11 @@ func main() {
 		"Namespace of the keys and the initial admin's password; defaults to $POD_NAMESPACE.")
 	flag.StringVar(&o.passwordNamespace, "password-namespace", "",
 		"Namespace of the users' password Secrets (ADR-0014); defaults to the system namespace.")
+	flag.StringVar(&o.pullSecretNamespace, "pull-secret-namespace", "",
+		"Namespace of the image repositories' pull Secrets, read by the operator (ADR-0019); "+
+			"empty turns private registries off.")
+	flag.StringVar(&o.imageBase, "image-base", "ghcr.io/alirionx/ide-workspaces-devbox-base:"+version.Version,
+		"Default base image of new images in image repositories (FP11-F-04).")
 	flag.StringVar(&o.keysSecret, "keys-secret", "ide-workspaces-keys",
 		"Secret with the master key of cookies and tokens; created on first start.")
 	flag.StringVar(&o.admin.Username, "initial-admin-username", naming.InitialAdminUsername,
@@ -149,8 +157,10 @@ func run(o options, log *slog.Logger) error {
 	if _, err := wsInformer.AddEventHandler(hub.EventHandler()); err != nil {
 		return err
 	}
-	if _, err := cl.GetCache().GetInformer(ctx, &idev1alpha1.WorkspaceTemplate{}); err != nil {
-		return err
+	for _, obj := range []client.Object{&idev1alpha1.WorkspaceTemplate{}, &idev1alpha1.ImageRepository{}} {
+		if _, err := cl.GetCache().GetInformer(ctx, obj); err != nil {
+			return err
+		}
 	}
 	go func() {
 		if err := cl.Start(ctx); err != nil {
@@ -164,8 +174,8 @@ func run(o options, log *slog.Logger) error {
 		return errors.New("the Kubernetes cache did not sync")
 	}
 	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
-		PasswordNamespace: o.passwordNamespace,
-		Logs:              k8s.ClientsetLogs{Clientset: clientset}}
+		PasswordNamespace: o.passwordNamespace, PullSecretNamespace: o.pullSecretNamespace,
+		Logs: k8s.ClientsetLogs{Clientset: clientset}}
 
 	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
 	if err != nil {
@@ -185,7 +195,8 @@ func run(o options, log *slog.Logger) error {
 	appSrv := &http.Server{
 		Addr: o.listenAddr,
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
-			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log))),
+			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log),
+				api.NewImageRepos(store, svc, o.imageBase, log))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Open event streams would hold up the shutdown until its timeout.

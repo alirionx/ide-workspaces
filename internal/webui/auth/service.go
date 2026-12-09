@@ -232,6 +232,19 @@ func (s *Service) revokeSessions(ctx context.Context, user *idev1alpha1.Workspac
 
 // RequireSession lets only requests with a valid session through. Writes also need the CSRF token
 // of the session and an allowed Origin (NF-03). While a password change is due, only the paths in
+// RequireImageMaintainer lets only admins and image maintainers through (FP11-F-01); it must
+// run behind RequireSession.
+func RequireImageMaintainer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := PrincipalFrom(r.Context())
+		if !ok || (p.User.Spec.Role != idev1alpha1.RoleAdmin && p.User.Spec.Role != idev1alpha1.RoleImageMaintainer) {
+			httpx.WriteError(w, http.StatusForbidden, httpx.CodeForbidden, "only admins and image maintainers may do this")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // passwordChangeAllowed are reachable (FP4-F-02).
 func (s *Service) RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -78,6 +78,25 @@ build runs.
 **Roles.** A new role `image-maintainer` manages image repositories and images. Admins may do the
 same, and they alone pin images in templates.
 
+**Details of the implementation.**
+
+- The workflow builds with the Dev Containers CLI (`build --config images/<name>/devcontainer.json
+  --image-name … --push`), which needs BuildKit, so it sets up buildx first. It never builds a
+  version that is already in the registry, also not on a manual run: the rebuild button repeats a
+  failed build, and a changed image needs a new version. The action versions are pinned in
+  `versions.yaml`.
+- A build belongs to an image if it ran on a push of a commit that changed `images/<name>/`, or
+  if it is a manual run titled `Rebuild <name>` (the workflow's `run-name`).
+- The registry token of a Gitea workflow is set as a repository secret and not kept in the
+  cluster; rotating it means entering it again.
+- The token and pull Secrets carry an owner reference to their `ImageRepository`, so they go with
+  it even if the web UI does not delete them.
+- Errors of the providers and registries keep their kind: a 401 or 403 of a provider is answered
+  with 422, because it concerns the stored token and not the session; rate limits with 429 and
+  `Retry-After`; unreachable hosts with 502.
+- Workflow runs are cached for five seconds per replica, so that polling a running build does not
+  use up the provider's rate limit.
+
 ## Consequences
 
 - Hard rule 2 grows by `ImageRepository` and the token and pull Secrets; the operator gets read

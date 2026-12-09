@@ -52,6 +52,8 @@ const (
 	CodeConflict               = "conflict"
 	CodeNotFound               = "not_found"
 	CodeInternal               = "internal"
+	// CodeUpstream marks a failure of a Git provider or registry the web UI called (FP11-F-09).
+	CodeUpstream = "upstream"
 )
 
 // WriteJSON writes body as JSON with the status.

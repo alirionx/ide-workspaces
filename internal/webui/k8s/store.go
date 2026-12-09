@@ -16,7 +16,8 @@ limitations under the License.
 
 // Package k8s gives the web UI its view of the cluster: users and workspaces from an informer
 // cache (NF-14), Secrets of the system namespace read directly from the API server. The web UI
-// writes only WorkspaceUser, Workspace and its Secrets (hard rule 2).
+// writes only WorkspaceUser, Workspace, WorkspaceTemplate, ImageRepository and its Secrets (hard
+// rule 2).
 package k8s
 
 import (
@@ -61,6 +62,9 @@ type Store struct {
 	// PasswordNamespace holds the users' password Secrets, apart from the TLS key, DNS token and
 	// other Secrets of the system namespace (ADR-0014); empty means SystemNamespace.
 	PasswordNamespace string
+	// PullSecretNamespace holds the pull Secrets of image repositories, which the operator copies
+	// into user namespaces (FP11-F-07, ADR-0019).
+	PullSecretNamespace string
 	// Logs reads container logs for the diagnostics (FP5-F-08).
 	Logs LogReader
 }

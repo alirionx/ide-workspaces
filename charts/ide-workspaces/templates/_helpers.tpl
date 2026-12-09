@@ -24,6 +24,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s-%s" .root.Release.Name .component | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/* Namespace of the image repositories' pull Secrets (ADR-0019). */}}
+{{- define "ide-workspaces.pullSecretNamespace" -}}
+{{- .Values.imageManagement.pullSecretNamespace.name | default (printf "%s-pull-secrets" .Release.Name) -}}
+{{- end -}}
+
 {{/* Namespace of the users' password Secrets (ADR-0014). */}}
 {{- define "ide-workspaces.passwordNamespace" -}}
 {{- .Values.webui.passwordNamespace.name | default (printf "%s-passwords" .Release.Name) -}}

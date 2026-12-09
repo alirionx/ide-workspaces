@@ -12,10 +12,10 @@ metadata:
   labels:
     {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
 ---
-# The web UI writes only WorkspaceUsers and Workspaces (hard rule 2) and reads what the dashboard,
-# diagnostics and YAML view show; no rights on Namespaces, NetworkPolicies, Deployments or Routes
-# (section 4 of docs/requirements.md). Home volumes are also listed to refuse deleting a user who
-# still has data (FP4-F-12).
+# The web UI writes only WorkspaceUsers, Workspaces, WorkspaceTemplates and ImageRepositories (hard
+# rule 2) and reads what the dashboard, diagnostics and YAML view show; no rights on Namespaces,
+# NetworkPolicies, Deployments or Routes (section 4 of docs/requirements.md). Home volumes are also
+# listed to refuse deleting a user who still has data (FP4-F-12).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -36,6 +36,11 @@ rules:
   # Template administration (FP8-F-07); the chart's own templates are refused in code (ADR-0017).
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["workspacetemplates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Image management (FP11-F-01): links to image repositories; their Secrets are in the password
+  # and pull-secret namespaces (passwords.yaml, pullsecrets.yaml).
+  - apiGroups: ["ide.appscape.xyz"]
+    resources: ["imagerepositories"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Home volumes: retained ones are listed and deleted (ADR-0005); delete is checked in code.
   - apiGroups: [""]
@@ -140,6 +145,8 @@ spec:
             - {{ printf "--initial-admin-email=%s" $admin.email | quote }}
             - --initial-admin-secret={{ $adminSecret }}
             - --password-namespace={{ $passwordNS }}
+            - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
+            - --image-base={{ include "ide-workspaces.image" (dict "root" . "image" .Values.imageManagement.baseImage) }}
             {{- with .Values.webui.extraOrigins }}
             - --extra-origins={{ join "," . }}
             {{- end }}

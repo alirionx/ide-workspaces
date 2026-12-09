@@ -632,7 +632,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 | Method | Path | Action |
 | --- | --- | --- |
 | GET, POST | `/api/image-repos` | Linked repositories (without tokens); link one (checks access, bootstraps, `dryRun` checks only) |
-| GET, PATCH, DELETE | `/api/image-repos/{repo}` | One repository with its access check; change branch, registry or tokens; unlink while unused |
+| GET, PATCH, DELETE | `/api/image-repos/{repo}` | One repository with its access check; change the branch, rotate the tokens, set or remove the pull credentials (`dryRun` checks only); unlink while unused |
 | GET, POST | `/api/image-repos/{repo}/images` | Images with version and last build; create one |
 | GET, PUT, DELETE | `/api/image-repos/{repo}/images/{image}` | The image definition with its blob SHA; save (commit, `dryRun` previews); delete (commit) |
 | GET, POST | `/api/image-repos/{repo}/images/{image}/builds` | Recent builds; start a rebuild |

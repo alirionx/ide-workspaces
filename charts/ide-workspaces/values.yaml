@@ -172,6 +172,24 @@ tls:
       name: cloudflare-api-token
       key: api-token
 
+# Image management (FP-11, ADR-0019): admins and image maintainers link GitHub or Gitea
+# repositories in the web UI, compose images there, and the repositories' CI builds them. The web
+# UI needs outbound HTTPS to the providers and registries.
+imageManagement:
+  # Default base image of new images; the tag defaults to the chart's appVersion, the devbox base
+  # built with this release.
+  baseImage:
+    repository: ghcr.io/alirionx/ide-workspaces-devbox-base
+    tag: ""
+  # Namespace of the pull Secrets of image repositories (private registries, FP11-F-07): the web
+  # UI writes them, the operator copies them into the user namespaces that need them.
+  pullSecretNamespace:
+    # Name; default <release>-pull-secrets.
+    name: ""
+    # Create the namespace with the chart; default true. It is kept on uninstall
+    # (helm.sh/resource-policy: keep), like the image repositories themselves.
+    create: true
+
 # Workspace templates installed with the chart (FP6-F-01), keyed by template name; users pick one
 # when they create a workspace. Helm owns these templates: change them here, not with kubectl, or
 # the next upgrade reverts the change; the web UI shows them read-only (ADR-0017). Remove the

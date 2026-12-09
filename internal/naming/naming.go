@@ -58,10 +58,12 @@ const (
 
 // Label keys and values set on every resource the operator creates.
 const (
-	LabelManagedBy    = "app.kubernetes.io/managed-by"
-	LabelUser         = "ide.appscape.xyz/user"
-	LabelWorkspace    = "ide.appscape.xyz/workspace"
-	ManagedByOperator = "ide-operator"
+	LabelManagedBy = "app.kubernetes.io/managed-by"
+	LabelUser      = "ide.appscape.xyz/user"
+	LabelWorkspace = "ide.appscape.xyz/workspace"
+	// LabelImageRepository marks the Secrets of an image repository and their copies (FP-11).
+	LabelImageRepository = "ide.appscape.xyz/image-repository"
+	ManagedByOperator    = "ide-operator"
 	// ManagedByWebUI marks the Secrets the web UI keeps in the system namespace (password hashes,
 	// keys, the initial admin password).
 	ManagedByWebUI = "ide-webui"
