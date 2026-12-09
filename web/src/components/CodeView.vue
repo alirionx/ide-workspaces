@@ -3,7 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTheme } from 'vuetify';
 import type { monaco as Monaco } from '../monaco/setup';
 
-// A read-only YAML view (FP5-F-11), or with original a side-by-side diff (FP5-F-05, NF-09).
+// A read-only YAML view (FP5-F-11), or with original a side-by-side diff (FP5-F-05, NF-09). JSON,
+// a subset of YAML, is shown with the YAML highlighting too (FP11-F-04).
 const props = withDefaults(defineProps<{ value: string; original?: string; height?: string }>(), {
   original: undefined,
   height: '420px',

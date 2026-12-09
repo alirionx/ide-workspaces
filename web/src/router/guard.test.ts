@@ -10,6 +10,7 @@ const user: Me = {
   csrfToken: 'x',
 };
 const admin: Me = { ...user, username: 'admin', role: 'admin' };
+const maintainer: Me = { ...user, username: 'mia', role: 'image-maintainer' };
 const mustChange: Me = { ...admin, mustChangePassword: true };
 
 const route = (name: string, fullPath: string, meta: RouteInfo['meta'] = {}): RouteInfo => ({
@@ -20,6 +21,7 @@ const route = (name: string, fullPath: string, meta: RouteInfo['meta'] = {}): Ro
 const home = route('home', '/');
 const users = route('users', '/admin/users', { admin: true });
 const login = route('login', '/login', { public: true });
+const images = route('image-repos', '/images', { images: true });
 const changePassword = route('change-password', '/account/password');
 
 describe('guard (FP4-F-13)', () => {
@@ -30,6 +32,11 @@ describe('guard (FP4-F-13)', () => {
     ['user on home', home, user, true],
     ['user on users', users, user, { name: 'home' }],
     ['admin on users', users, admin, true],
+    // FP11-F-01: image management for admins and image maintainers only.
+    ['user on images', images, user, { name: 'home' }],
+    ['image maintainer on images', images, maintainer, true],
+    ['admin on images', images, admin, true],
+    ['image maintainer on users', users, maintainer, { name: 'home' }],
     ['signed in on login', login, user, { name: 'home' }],
     [
       'password change due',

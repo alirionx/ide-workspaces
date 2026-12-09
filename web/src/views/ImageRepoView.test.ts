@@ -1,0 +1,333 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, h, nextTick } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { createVuetify } from 'vuetify';
+import type { Role } from '../api/auth';
+import type { Build, Image, ImageList, ImageRepo } from '../api/images';
+import type { AdminTemplate } from '../api/templates';
+import { pollInterval } from '../components/images/images';
+import { useAuthStore } from '../stores/auth';
+import { mockRoutes, type Route } from '../test/fakes';
+import ImageRepoView from './ImageRepoView.vue';
+
+// Monaco needs a real browser; the stub shows what it would display.
+vi.mock('../components/CodeView.vue', () => ({
+  __esModule: true,
+  default: defineComponent({
+    props: {
+      value: { type: String, required: true },
+      original: { type: String, default: undefined },
+    },
+    setup: (p) => () => h('pre', { 'data-testid': 'code' }, `${p.original ?? ''}=>${p.value}`),
+  }),
+}));
+
+const repoInfo: ImageRepo = {
+  name: 'devboxes',
+  provider: 'github',
+  url: 'https://github.com/acme/devboxes',
+  branch: 'main',
+  registry: 'ghcr.io/acme',
+  workflowPath: '.github/workflows/ide-images.yaml',
+  pullCredentials: true,
+  templates: [],
+  access: { ok: true },
+};
+
+const build = (state: Build['state'], over: Partial<Build> = {}): Build => ({
+  id: 7,
+  number: 7,
+  state,
+  event: 'push',
+  title: 'Update image python to 1.0.1',
+  commit: 'abcdef1234567',
+  url: 'https://github.com/acme/devboxes/actions/runs/7',
+  ...over,
+});
+
+const images = (over: Partial<ImageList> = {}): ImageList => ({
+  registry: 'ghcr.io/acme',
+  defaultBaseImage: 'ghcr.io/alirionx/ide-workspaces-devbox-base:0.2.0',
+  images: [
+    {
+      name: 'python',
+      version: '1.0.0',
+      description: 'Python',
+      features: 1,
+      reference: 'ghcr.io/acme/python',
+      lastBuild: build('succeeded'),
+    },
+  ],
+  ...over,
+});
+
+const python: Image = {
+  name: 'python',
+  image: 'ghcr.io/alirionx/ide-workspaces-devbox-base:0.2.0',
+  features: [{ id: 'ghcr.io/devcontainers/features/python:1', options: { version: '3.13' } }],
+  version: '1.0.0',
+  description: 'Python',
+  reference: 'ghcr.io/acme/python',
+  path: 'images/python/devcontainer.json',
+  sha: 'blob1',
+  content: '{"name": "python"}',
+};
+
+const q = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+function bodyOf(fetch: ReturnType<typeof mockRoutes>, method: string, url: string): unknown[] {
+  return fetch.mock.calls
+    .filter(([u, init]) => u === url && init?.method === method)
+    .map(([, init]) => JSON.parse(init?.body as string));
+}
+
+async function type(id: string, value: string): Promise<void> {
+  const input = q(id)?.querySelector('input');
+  if (!input) throw new Error(`no input ${id}`);
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+  await nextTick();
+}
+
+function mountView(routes: Record<string, Route>, role: Role = 'image-maintainer') {
+  const fetch = mockRoutes({
+    'GET /api/image-repos/devboxes': [200, repoInfo],
+    'GET /api/image-repos/devboxes/images': [200, images()],
+    ...routes,
+  });
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useAuthStore().setMe({
+    username: 'mia',
+    role,
+    authType: 'local',
+    mustChangePassword: false,
+    csrfToken: 'x',
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/images', name: 'image-repos', component: { template: '<div />' } }],
+  });
+  const wrapper = mount(ImageRepoView, {
+    props: { repo: 'devboxes' },
+    attachTo: document.body,
+    global: { plugins: [pinia, createVuetify(), router] },
+  });
+  return { fetch, wrapper };
+}
+
+async function openActions(wrapper: ReturnType<typeof mountView>['wrapper'], image: string) {
+  await wrapper.get(`[data-testid="actions-${image}"]`).trigger('click');
+  await flushPromises();
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  document.body.innerHTML = '';
+});
+
+describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
+  it('lists the images with their last build and names a missing permission', async () => {
+    const { wrapper } = mountView({
+      'GET /api/image-repos/devboxes': [
+        200,
+        {
+          ...repoInfo,
+          access: { ok: false, error: 'access denied', permission: 'Contents (read and write)' },
+        },
+      ],
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain('ghcr.io/acme/python');
+    expect(wrapper.get('[data-testid="build-python"]').text()).toContain('Succeeded');
+    expect(wrapper.get('[data-testid="access-error"]').text()).toContain(
+      'lacks the permission Contents (read and write)',
+    );
+  });
+
+  it('creates an image with a preview before the commit', async () => {
+    const created: Image = { ...python, name: 'go', reference: 'ghcr.io/acme/go', sha: 'blob2' };
+    const { fetch, wrapper } = mountView({
+      'POST /api/image-repos/devboxes/images': [200, { ...created, sha: undefined }],
+    });
+    await flushPromises();
+
+    q('new-image')?.click();
+    await flushPromises();
+    expect((q('field-base-image')?.querySelector('input') as HTMLInputElement).value).toBe(
+      'ghcr.io/alirionx/ide-workspaces-devbox-base:0.2.0',
+    );
+    await type('field-image-name', 'go');
+    q('add-feature')?.click();
+    await nextTick();
+    await type('feature-id-0', 'ghcr.io/devcontainers/features/go:1');
+    await type('feature-options-0', '{oops');
+    expect(q('preview-image')?.classList).toContain('v-btn--disabled');
+    await type('feature-options-0', '{"version": "1.25"}');
+
+    q('preview-image')?.click();
+    await flushPromises();
+    expect(q('image-preview')?.textContent).toContain('{"name": "python"}');
+    const request = {
+      name: 'go',
+      image: 'ghcr.io/alirionx/ide-workspaces-devbox-base:0.2.0',
+      features: [{ id: 'ghcr.io/devcontainers/features/go:1', options: { version: '1.25' } }],
+      version: '1.0.0',
+      description: '',
+    };
+    expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')).toEqual([
+      { ...request, dryRun: true },
+    ]);
+
+    q('commit-image')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')[1]).toEqual({
+      ...request,
+      dryRun: false,
+    });
+    expect(wrapper.find('[data-testid="image-go"]').exists()).toBe(true);
+  });
+
+  it('changes an image only with a higher version and shows the diff', async () => {
+    const { fetch, wrapper } = mountView({
+      'GET /api/image-repos/devboxes/images/python': [200, python],
+      'PUT /api/image-repos/devboxes/images/python': [
+        200,
+        { ...python, version: '1.0.1', content: 'new', previous: 'old' },
+      ],
+    });
+    await flushPromises();
+    await openActions(wrapper, 'python');
+    q('edit-image')?.click();
+    await flushPromises();
+
+    expect((q('field-version')?.querySelector('input') as HTMLInputElement).value).toBe('1.0.1');
+    await type('field-version', '1.0.0');
+    expect(q('preview-image')?.classList).toContain('v-btn--disabled');
+    await type('field-version', '1.0.1');
+    q('preview-image')?.click();
+    await flushPromises();
+    expect(q('image-preview')?.textContent).toBe('old=>new');
+    expect(bodyOf(fetch, 'PUT', '/api/image-repos/devboxes/images/python')[0]).toMatchObject({
+      version: '1.0.1',
+      sha: 'blob1',
+      features: python.features,
+      dryRun: true,
+    });
+  });
+
+  it('refreshes the last build while it runs', async () => {
+    vi.useFakeTimers();
+    const { wrapper } = mountView({
+      'GET /api/image-repos/devboxes/images': [
+        200,
+        images({
+          images: [{ ...images().images[0]!, lastBuild: build('running') }],
+        }),
+      ],
+      'GET /api/image-repos/devboxes/images/python/builds': [
+        200,
+        { running: false, builds: [build('failed')] },
+      ],
+    });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="build-python"]').text()).toContain('Running');
+    await vi.advanceTimersByTimeAsync(pollInterval);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="build-python"]').text()).toContain('Failed');
+  });
+
+  it('starts a rebuild from the builds dialog', async () => {
+    const { fetch, wrapper } = mountView({
+      'GET /api/image-repos/devboxes/images/python/builds': [
+        200,
+        { running: false, builds: [build('failed')] },
+      ],
+      'POST /api/image-repos/devboxes/images/python/builds': [202, { runID: 8 }],
+    });
+    await flushPromises();
+    await wrapper.get('[data-testid="build-python"]').trigger('click');
+    await flushPromises();
+    expect(q('builds')?.textContent).toContain('abcdef1');
+    q('rebuild')?.click();
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/image-repos/devboxes/images/python/builds',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(q('rebuild-started')).not.toBeNull();
+  });
+
+  it('offers "Use in template" to admins only', async () => {
+    const { wrapper } = mountView({});
+    await flushPromises();
+    await openActions(wrapper, 'python');
+    expect(q('use-image')).toBeNull();
+  });
+
+  it('pins a built version by digest in a template after a diff', async () => {
+    const digest = 'sha256:' + 'a'.repeat(64);
+    const tmpl = (name: string, over: Partial<AdminTemplate> = {}): AdminTemplate => ({
+      name,
+      displayName: name,
+      image: 'ghcr.io/acme/python:0.9.0',
+      defaults: { cpu: '1', memory: '2Gi', storage: '10Gi' },
+      limits: { cpu: '4', memory: '8Gi', storage: '50Gi' },
+      deprecated: false,
+      env: [],
+      managedByHelm: false,
+      workspaces: 1,
+      createdAt: '2026-12-08T10:00:00Z',
+      ...over,
+    });
+    const { fetch, wrapper } = mountView(
+      {
+        'GET /api/admin/templates': [
+          200,
+          [tmpl('python-dev'), tmpl('base', { managedByHelm: true })],
+        ],
+        'GET /api/image-repos/devboxes/images/python/digest?version=1.0.0': [
+          200,
+          {
+            version: '1.0.0',
+            digest,
+            image: `ghcr.io/acme/python:1.0.0@${digest}`,
+            imageRepository: 'devboxes',
+          },
+        ],
+        'PATCH /api/admin/templates/python-dev': [200, tmpl('python-dev')],
+      },
+      'admin',
+    );
+    await flushPromises();
+    await openActions(wrapper, 'python');
+    q('use-image')?.click();
+    await flushPromises();
+    expect(q('digest')?.textContent).toContain(`python:1.0.0@${digest}`);
+
+    // The template select offers only templates created in the UI.
+    q('field-template')
+      ?.querySelector<HTMLElement>('.v-field')
+      ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flushPromises();
+    const options = [...document.body.querySelectorAll<HTMLElement>('.v-list-item')].filter((el) =>
+      ['python-dev', 'base'].includes(el.textContent?.trim() ?? ''),
+    );
+    expect(options.map((el) => el.textContent?.trim())).toEqual(['python-dev']);
+    options[0]?.click();
+    await flushPromises();
+    expect(q('code')?.textContent).toContain(
+      `image: ghcr.io/acme/python:0.9.0\nimageRepository: \n=>image: ghcr.io/acme/python:1.0.0@${digest}\nimageRepository: devboxes`,
+    );
+    expect(q('use-dialog')?.textContent).toContain('running workspaces of the template restart');
+
+    q('use-in-template')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'PATCH', '/api/admin/templates/python-dev')).toEqual([
+      { image: `ghcr.io/acme/python:1.0.0@${digest}`, imageRepository: 'devboxes' },
+    ]);
+  });
+});

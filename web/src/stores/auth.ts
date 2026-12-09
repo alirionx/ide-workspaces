@@ -11,6 +11,8 @@ export const useAuthStore = defineStore('auth', () => {
   const loaded = ref(false);
 
   const isAdmin = computed(() => me.value?.role === 'admin');
+  // Admins and image maintainers manage images (FP11-F-01).
+  const canManageImages = computed(() => isAdmin.value || me.value?.role === 'image-maintainer');
 
   function setMe(value: Me | null): void {
     me.value = value;
@@ -71,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
     config,
     loaded,
     isAdmin,
+    canManageImages,
     setMe,
     load,
     loadConfig,

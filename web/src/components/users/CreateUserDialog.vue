@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { Role } from '../../api/auth';
+import { roleHint, roleItems } from './roles';
 import { usersApi, type User } from '../../api/users';
 import ErrorAlert from '../ErrorAlert.vue';
 
@@ -90,11 +91,8 @@ async function submit(): Promise<void> {
           <v-select
             v-model="role"
             label="Role"
-            :items="[
-              { title: 'User', value: 'user' },
-              { title: 'Admin', value: 'admin' },
-            ]"
-            hint="Admins manage users and may open every workspace. Default: User."
+            :items="roleItems"
+            :hint="roleHint"
             persistent-hint
             class="mb-3"
           />

@@ -5,7 +5,7 @@ import type { Me } from '../api/auth';
 export interface RouteInfo {
   name?: string | symbol | null;
   fullPath: string;
-  meta: { public?: boolean; admin?: boolean };
+  meta: { public?: boolean; admin?: boolean; images?: boolean };
 }
 
 export type GuardResult = true | { name: string; query?: Record<string, string> };
@@ -21,6 +21,10 @@ export function guard(to: RouteInfo, me: Me | null): GuardResult {
     return { name: 'change-password', query: { next: to.fullPath } };
   }
   if (to.meta.admin && me.role !== 'admin') return { name: 'home' };
+  // Image management is for admins and image maintainers (FP11-F-01).
+  if (to.meta.images && me.role !== 'admin' && me.role !== 'image-maintainer') {
+    return { name: 'home' };
+  }
   return true;
 }
 

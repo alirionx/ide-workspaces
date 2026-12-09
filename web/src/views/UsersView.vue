@@ -13,6 +13,7 @@ import ErrorAlert from '../components/ErrorAlert.vue';
 import CreateUserDialog from '../components/users/CreateUserDialog.vue';
 import EditUserDialog from '../components/users/EditUserDialog.vue';
 import ResetPasswordDialog from '../components/users/ResetPasswordDialog.vue';
+import { roleTitle } from '../components/users/roles';
 import { useAuthStore } from '../stores/auth';
 
 // User administration for admins (FP4-F-12).
@@ -130,7 +131,9 @@ function formatTime(value?: string): string {
       </div>
     </template>
     <template #[`item.role`]="{ item }">
-      <v-chip v-if="item.role === 'admin'" size="small" color="primary" label>Admin</v-chip>
+      <v-chip v-if="item.role !== 'user'" size="small" color="primary" label>
+        {{ roleTitle(item.role) }}
+      </v-chip>
       <span v-else>User</span>
     </template>
     <template #[`item.authType`]="{ item }">

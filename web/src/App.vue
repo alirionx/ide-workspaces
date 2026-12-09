@@ -6,6 +6,7 @@ import {
   mdiLogout,
   mdiLogoutVariant,
   mdiMonitorDashboard,
+  mdiPackageVariantClosed,
   mdiShapeOutline,
   mdiThemeLightDark,
   mdiViewList,
@@ -15,6 +16,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useTheme } from 'vuetify';
 import BackendStatus from './components/BackendStatus.vue';
 import ErrorAlert from './components/ErrorAlert.vue';
+import { roleTitle } from './components/users/roles';
 import { useAuthStore } from './stores/auth';
 import { useThemeStore } from './stores/theme';
 
@@ -72,6 +74,13 @@ async function signOut(everywhere: boolean): Promise<void> {
           title="Templates"
         />
         <v-list-item
+          v-if="auth.canManageImages"
+          :to="{ name: 'image-repos' }"
+          :prepend-icon="mdiPackageVariantClosed"
+          title="Images"
+          data-testid="nav-images"
+        />
+        <v-list-item
           v-if="auth.isAdmin"
           :to="{ name: 'users' }"
           :prepend-icon="mdiAccountGroup"
@@ -100,7 +109,7 @@ async function signOut(everywhere: boolean): Promise<void> {
           <v-list density="compact" min-width="240">
             <v-list-item
               :title="auth.me.displayName || auth.me.username"
-              :subtitle="auth.me.email || (auth.isAdmin ? 'Admin' : 'User')"
+              :subtitle="auth.me.email || roleTitle(auth.me.role)"
             />
             <v-divider />
             <v-list-item

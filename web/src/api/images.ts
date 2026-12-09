@@ -1,0 +1,165 @@
+// Image management for admins and image maintainers (FP11-F-02 to FP11-F-07, ADR-0019). Tokens
+// are write-only: responses only tell whether pull credentials are set.
+import { getJSON, request } from './client';
+
+export type Provider = 'github' | 'gitea';
+
+export interface Access {
+  ok: boolean;
+  defaultBranch?: string;
+  empty?: boolean;
+  private?: boolean;
+  error?: string;
+  details?: string;
+  // The missing permission, e.g. "Contents (read and write)" (FP11-F-09).
+  permission?: string;
+}
+
+export interface BootstrapResult {
+  path: string;
+  action: 'created' | 'updated' | 'unchanged';
+  commit?: string;
+  url?: string;
+}
+
+export interface ImageRepo {
+  name: string;
+  provider: Provider;
+  url: string;
+  branch: string;
+  registry: string;
+  workflowPath: string;
+  pullCredentials: boolean;
+  // The templates that use the repository's images.
+  templates: string[];
+  createdAt?: string;
+  access?: Access;
+  bootstrap?: BootstrapResult[];
+}
+
+// On PATCH, fields left out stay unchanged; name, provider and url only go with POST.
+export interface RepoRequest {
+  name?: string;
+  provider?: Provider;
+  url?: string;
+  branch?: string;
+  token?: string;
+  registryUser?: string;
+  registryToken?: string;
+  pullUser?: string;
+  pullToken?: string;
+  removePullCredentials?: boolean;
+  dryRun?: boolean;
+}
+
+export type BuildState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'skipped';
+
+export interface Build {
+  id: number;
+  number: number;
+  state: BuildState;
+  event: string;
+  title: string;
+  commit: string;
+  url: string;
+  created?: string;
+  updated?: string;
+}
+
+export interface Builds {
+  builds: Build[];
+  // True while a build is queued or running: the page polls then.
+  running: boolean;
+}
+
+export interface Feature {
+  id: string;
+  options: Record<string, unknown>;
+}
+
+export interface ImageSummary {
+  name: string;
+  version?: string;
+  description?: string;
+  image?: string;
+  features: number;
+  // <registry>/<name>, without tag.
+  reference: string;
+  // Why the definition cannot be read, e.g. a file edited by hand.
+  error?: string;
+  lastBuild?: Build;
+}
+
+export interface ImageList {
+  images: ImageSummary[];
+  registry: string;
+  defaultBaseImage: string;
+}
+
+export interface Image {
+  name: string;
+  image: string;
+  features: Feature[];
+  version: string;
+  description: string;
+  reference: string;
+  path: string;
+  // The blob SHA the next change starts from.
+  sha?: string;
+  content: string;
+  // The committed content before a change, for the diff preview (dry run of a save).
+  previous?: string;
+  commit?: string;
+  url?: string;
+}
+
+export interface ImageRequest {
+  name?: string;
+  image: string;
+  features: Feature[];
+  version: string;
+  description: string;
+  sha?: string;
+  dryRun?: boolean;
+}
+
+export interface Dispatched {
+  runID?: number;
+  url?: string;
+}
+
+export interface Digest {
+  version: string;
+  digest: string;
+  // <registry>/<name>:<version>@sha256:…, ready for a template.
+  image: string;
+  imageRepository: string;
+}
+
+const enc = encodeURIComponent;
+const repoPath = (repo: string) => `/api/image-repos/${enc(repo)}`;
+const imagePath = (repo: string, image: string) => `${repoPath(repo)}/images/${enc(image)}`;
+
+export const imagesApi = {
+  listRepos: () => getJSON<ImageRepo[]>('/api/image-repos'),
+  getRepo: (repo: string) => getJSON<ImageRepo>(repoPath(repo)),
+  link: (req: RepoRequest) => request<ImageRepo>('POST', '/api/image-repos', req),
+  updateRepo: (repo: string, req: RepoRequest) => request<ImageRepo>('PATCH', repoPath(repo), req),
+  unlink: (repo: string) => request<void>('DELETE', repoPath(repo)),
+
+  list: (repo: string) => getJSON<ImageList>(`${repoPath(repo)}/images`),
+  get: (repo: string, image: string) => getJSON<Image>(imagePath(repo, image)),
+  create: (repo: string, req: ImageRequest) =>
+    request<Image>('POST', `${repoPath(repo)}/images`, req),
+  save: (repo: string, image: string, req: ImageRequest) =>
+    request<Image>('PUT', imagePath(repo, image), req),
+  remove: (repo: string, image: string, sha: string) =>
+    request<void>('DELETE', `${imagePath(repo, image)}?${new URLSearchParams({ sha }).toString()}`),
+  builds: (repo: string, image: string) => getJSON<Builds>(`${imagePath(repo, image)}/builds`),
+  rebuild: (repo: string, image: string) =>
+    request<Dispatched>('POST', `${imagePath(repo, image)}/builds`),
+  digest: (repo: string, image: string, version: string) =>
+    getJSON<Digest>(
+      `${imagePath(repo, image)}/digest?${new URLSearchParams({ version }).toString()}`,
+    ),
+};

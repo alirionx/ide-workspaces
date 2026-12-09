@@ -34,7 +34,7 @@ export function reportUnauthorized(): void {
   onUnauthorized?.();
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {
   // Do not call the unauthorized handler on 401, e.g. for the sign-in itself.

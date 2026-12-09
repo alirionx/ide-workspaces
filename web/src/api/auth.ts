@@ -1,7 +1,8 @@
 // Sign-in, session and onboarding endpoints (FP4-F-13).
 import { getJSON, request } from './client';
 
-export type Role = 'user' | 'admin';
+// image-maintainer manages image repositories and images (FP11-F-01).
+export type Role = 'user' | 'admin' | 'image-maintainer';
 export type AuthType = 'local' | 'oidc';
 
 export interface Me {

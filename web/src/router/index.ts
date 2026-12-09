@@ -9,6 +9,8 @@ declare module 'vue-router' {
     public?: boolean;
     // Only for admins.
     admin?: boolean;
+    // Only for admins and image maintainers.
+    images?: boolean;
   }
 }
 
@@ -44,6 +46,19 @@ export const router = createRouter({
       name: 'templates',
       component: () => import('../views/TemplatesView.vue'),
       meta: { admin: true },
+    },
+    {
+      path: '/images',
+      name: 'image-repos',
+      component: () => import('../views/ImageReposView.vue'),
+      meta: { images: true },
+    },
+    {
+      path: '/images/:repo',
+      name: 'image-repo',
+      component: () => import('../views/ImageRepoView.vue'),
+      meta: { images: true },
+      props: true,
     },
     {
       path: '/admin/users',

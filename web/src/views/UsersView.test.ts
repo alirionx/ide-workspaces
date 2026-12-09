@@ -9,6 +9,7 @@ const base = { authType: 'local', namespaceReady: true, mustChangePassword: fals
 const users: User[] = [
   { ...base, username: 'alice', role: 'user', disabled: true } as User,
   { ...base, username: 'admin', role: 'admin', disabled: false, mustChangePassword: true } as User,
+  { ...base, username: 'mia', role: 'image-maintainer', disabled: false } as User,
 ];
 
 describe('UsersView (FP4-F-12)', () => {
@@ -25,6 +26,7 @@ describe('UsersView (FP4-F-12)', () => {
     expect(table).toContain('alice');
     expect(table).toContain('Disabled');
     expect(table).toContain('Admin');
+    expect(table).toContain('Image maintainer'); // FP11-F-01
     expect(table).toContain('Password change due');
   });
 

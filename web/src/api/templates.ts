@@ -14,6 +14,8 @@ export interface AdminTemplate extends Template {
   // The number of workspaces that use the template.
   workspaces: number;
   createdAt: string;
+  // The image repository whose pull credentials the image needs (FP11-F-06).
+  imageRepository?: string;
 }
 
 // On update, fields left out stay unchanged; create needs all but description, env and deprecated.
@@ -26,6 +28,8 @@ export interface TemplateRequest {
   limits?: Resources;
   env?: EnvVar[];
   deprecated?: boolean;
+  // "" removes the link to an image repository.
+  imageRepository?: string;
 }
 
 const path = (name: string) => `/api/admin/templates/${encodeURIComponent(name)}`;
