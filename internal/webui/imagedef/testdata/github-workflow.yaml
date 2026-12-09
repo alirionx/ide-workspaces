@@ -1,0 +1,89 @@
+# Managed by ide-workspaces, do not edit: the web UI restores this file when it differs.
+#
+# Builds the images under images/<name>/devcontainer.json with the Dev Containers CLI and pushes
+# them as <registry>/<name>:<version> and :sha-<commit>, with the registry
+# ghcr.io/alirionx.
+# A push to the linked branch builds every image whose devcontainer.json changed; a manual run
+# builds the image given as input, e.g. after a failed build. A version that is already in the
+# registry is never built again, so a tag never changes its content.
+name: ide-images
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Rebuild {0}', inputs.image) || github.event.head_commit.message }}
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["images/*/devcontainer.json"]
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Name of the image, the directory under images/
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ide-images
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/alirionx
+  DEVCONTAINER_CLI: "0.92.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+      - uses: docker/setup-buildx-action@v4.4.1
+      - name: Log in to the registry
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login "${REGISTRY%%/*}" -u "$REGISTRY_USER" --password-stdin
+      - name: Build and push
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_IMAGE: ${{ inputs.image }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then
+            images="$INPUT_IMAGE"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            images=$(git diff --name-only "$BEFORE" "$SHA" -- 'images/*/devcontainer.json' | cut -d/ -f2 | sort -u)
+          else
+            images=$(git diff-tree --no-commit-id --name-only -r "$SHA" -- 'images/*/devcontainer.json' | cut -d/ -f2 | sort -u)
+          fi
+          failed=0
+          for name in $images; do
+            if ! [[ "$name" =~ ^[a-z0-9]+([._-][a-z0-9]+)*$ ]]; then
+              echo "::error::invalid image name: $name"; failed=1; continue
+            fi
+            file="images/$name/devcontainer.json"
+            if [ ! -f "$file" ]; then
+              echo "$name was deleted; nothing to build"; continue
+            fi
+            version=$(node -p "require('./$file').customizations['ide-workspaces'].version")
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::$file has no valid version: $version"; failed=1; continue
+            fi
+            if docker buildx imagetools inspect "$REGISTRY/$name:$version" >/dev/null 2>&1; then
+              echo "::error::$REGISTRY/$name:$version exists already; raise the version to build a new image"; failed=1; continue
+            fi
+            echo "::group::$name $version"
+            npx --yes "@devcontainers/cli@$DEVCONTAINER_CLI" build \
+              --workspace-folder . --config "$file" --no-lockfile --log-format text \
+              --image-name "$REGISTRY/$name:$version" --image-name "$REGISTRY/$name:sha-$SHA" \
+              --push || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"

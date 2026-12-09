@@ -141,7 +141,37 @@ images:
       (FP11-F-05). v0.92.0 (tag of 2026-12-04) requires Node.js 22. Features install as root and
       are baked into the image; options become upper-case environment variables of install.sh;
       dependsOn and installsAfter are resolved by the CLI. The build and push flags are checked
-      against the CLI source before the workflow is written (FP-11 step 4).
+      against the CLI source of v0.92.0 (2026-12-09): build --workspace-folder, --config (resolved
+      from the current directory), repeatable --image-name, --push (BuildKit only, not with
+      --output), --no-lockfile; prints {"outcome":"success","imageName":[...]} on stdout.
+  actions-checkout:
+    version: v7.0.1
+    source:
+      datasource: github-releases
+      package: actions/checkout
+    verified: 2026-12-09
+    note: >-
+      Pinned in the build workflow that ide-workspaces commits into linked image repositories
+      (internal/webui/imagedef, a test keeps both in step). Runs on node24; Gitea fetches it from
+      github.com.
+  actions-setup-node:
+    version: v7.2.0
+    source:
+      datasource: github-releases
+      package: actions/setup-node
+    verified: 2026-12-09
+    note: >-
+      Build workflow (FP11-F-05): installs Node.js 22 for the devcontainer CLI (needs >= 22.12),
+      because the default Node.js of ubuntu-latest changes with the runner image.
+  docker-setup-buildx:
+    version: v4.4.1
+    source:
+      datasource: github-releases
+      package: docker/setup-buildx-action
+    verified: 2026-12-09
+    note: >-
+      Build workflow (FP11-F-05): the devcontainer CLI pushes only with BuildKit (`--push requires
+      BuildKit`). v4 needs Actions runner v2.327.1 or later.
   gitea:
     version: 28.4.0
     source:
