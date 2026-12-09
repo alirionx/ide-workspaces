@@ -23,7 +23,10 @@ Checking the providers' documentation (2026-12-09, `versions.yaml`) showed:
 - Gitea's job token cannot push to the package registry, so the workflow needs a token as a
   repository secret, which Gitea's API accepts in plain text. Whether Gitea reads
   `.github/workflows` as a fallback is not documented.
-- GitHub's REST API is called with `X-GitHub-Api-Version: 2026-03-10`; dispatching a workflow needs
+- GitHub's REST API is called with `X-GitHub-Api-Version: 2026-03-10`, a supported version whose
+  workflow dispatch answers 200 with the run's ID and URL; a fine-grained token without a needed
+  permission gets 403 with `X-Accepted-GitHub-Permissions`, which the web UI turns into the
+  permission's name. Dispatching a workflow needs
   Actions write, listing runs Actions read, writing files Contents write (and, for files under
   `.github/workflows/`, the Workflows permission).
 - Webhooks need an address the provider can reach, which a kind cluster or a cluster behind a

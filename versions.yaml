@@ -154,7 +154,11 @@ images:
       status, conclusion, head_sha and html_url, PUT actions/secrets/{name} with the value in plain
       text. Workflows live in .gitea/workflows; a fallback to .github/workflows is not documented.
       The job token cannot push to the package registry, so the workflow uses repository secrets.
-      Token scopes are <read|write>:<name>, e.g. write:repository, write:package.
+      Token scopes are <read|write>:<name>, e.g. write:repository, write:package. Checked against
+      the swagger of 28.4.0 (2026-12-09): contents POST creates and PUT updates (sha), DELETE takes
+      sha; dispatches answers 200 with workflow_run_id and html_url only with
+      ?return_run_details=true; runs and commits page with limit (commits ignore it with path); the
+      repository has empty and has_actions. Authorization header "token <token>".
   gitea-runner:
     version: 6.2.0
     source:
