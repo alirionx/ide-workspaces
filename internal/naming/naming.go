@@ -53,6 +53,7 @@ const (
 	namespacePrefix = "ws-"
 	resourcePrefix  = "ws-"
 	homeSuffix      = "-home"
+	pullCopyPrefix  = resourcePrefix + "pull-"
 	appHostLabel    = "app"
 )
 
@@ -310,7 +311,17 @@ func ImageRepoPullSecretName(repo string) string {
 // PullSecretCopyName returns the name of the operator's copy of a pull Secret in a user namespace:
 // ws-pull-<image repository> (FP11-F-07).
 func PullSecretCopyName(repo string) string {
-	return resourcePrefix + "pull-" + repo
+	return pullCopyPrefix + repo
+}
+
+// RepoFromPullSecretCopy returns the image repository of a pull Secret copy's name, and false for
+// any other name.
+func RepoFromPullSecretCopy(name string) (string, bool) {
+	repo, ok := strings.CutPrefix(name, pullCopyPrefix)
+	if !ok || ValidateImageRepositoryName(repo) != nil {
+		return "", false
+	}
+	return repo, true
 }
 
 // UserLabels returns the labels of resources that belong to a user, such as the user namespace.

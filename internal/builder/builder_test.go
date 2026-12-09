@@ -180,3 +180,22 @@ func TestNetworkPolicyWithoutBlockedRanges_FP3_F_06(t *testing.T) {
 		Gateway: gatewayOptions(), ProxyNamespace: "ide-workspaces-system",
 	}))
 }
+
+// TestDeploymentPullSecret_FP11_F_07 references the copy of an image repository's pull Secret.
+func TestDeploymentPullSecret_FP11_F_07(t *testing.T) {
+	golden(t, "deployment-pullsecret", Deployment(workspace(), DeploymentInput{
+		OwnerActive: true, PullSecrets: []string{"ws-pull-devboxes"},
+	}))
+}
+
+// TestPullSecretCopy_FP11_F_07 copies only the registry credentials of the source Secret.
+func TestPullSecretCopy_FP11_F_07(t *testing.T) {
+	source := &corev1.Secret{
+		Type: corev1.SecretTypeDockerConfigJson,
+		Data: map[string][]byte{
+			corev1.DockerConfigJsonKey: []byte(`{"auths":{"ghcr.io":{"auth":"ZXhhbXBsZTpleGFtcGxl"}}}`),
+			"extra":                    []byte("not copied"),
+		},
+	}
+	golden(t, "pullsecret", PullSecretCopy("alice", "devboxes", source))
+}

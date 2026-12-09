@@ -281,6 +281,26 @@ func TestChildResourceNames_FP1_F_03(t *testing.T) {
 	}
 }
 
+func TestRepoFromPullSecretCopy_FP11_F_07(t *testing.T) {
+	tests := []struct {
+		name, repo string
+		ok         bool
+	}{
+		{"ws-pull-devboxes", "devboxes", true},
+		{PullSecretCopyName("a1-b"), "a1-b", true},
+		{"ws-pull-", "", false},
+		{"ws-pull-Bad", "", false},
+		{"ws-backend", "", false},
+		{"imagerepo-devboxes-pull", "", false},
+	}
+	for _, tt := range tests {
+		repo, ok := RepoFromPullSecretCopy(tt.name)
+		if repo != tt.repo || ok != tt.ok {
+			t.Errorf("RepoFromPullSecretCopy(%q) = %q, %v; want %q, %v", tt.name, repo, ok, tt.repo, tt.ok)
+		}
+	}
+}
+
 func TestLabels_FP1_F_03(t *testing.T) {
 	want := map[string]string{
 		"app.kubernetes.io/managed-by": "ide-operator",

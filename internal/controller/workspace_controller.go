@@ -61,6 +61,9 @@ type WorkspaceReconciler struct {
 	Gateway wsbuilder.GatewayOptions
 	// StorageClassName of new home volumes; empty uses the cluster default.
 	StorageClassName string
+	// PullSecretNamespace holds the pull Secrets of image repositories (FP11-F-07); empty
+	// disables them.
+	PullSecretNamespace string
 	// Now returns the current time; tests may replace it.
 	Now func() time.Time
 }
@@ -127,7 +130,7 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	if err != nil {
 		return err
 	}
-	env, err := r.resolveTemplate(ctx, ws)
+	tmpl, err := r.resolveTemplate(ctx, ws)
 	if err != nil {
 		return err
 	}
@@ -137,7 +140,7 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	}
 
 	if err := apply(ctx, r.Client, wsbuilder.Deployment(ws, wsbuilder.DeploymentInput{
-		OwnerActive: ownerActive, Env: env,
+		OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets,
 	})); err != nil {
 		return fmt.Errorf("applying Deployment: %w", err)
 	}
@@ -222,24 +225,31 @@ func (r *WorkspaceReconciler) checkOwner(ctx context.Context, ws *idev1alpha1.Wo
 	return true, nil
 }
 
-// resolveTemplate sets TemplateFound and updateAvailable and returns the container environment:
-// the template's, or, while the template is missing, the one of the existing Deployment, so a
-// deleted template restarts nothing (FP2-F-06, FP2-F-07).
-func (r *WorkspaceReconciler) resolveTemplate(ctx context.Context, ws *idev1alpha1.Workspace) ([]corev1.EnvVar, error) {
+// templateInput is what a workspace's Deployment takes from its template.
+type templateInput struct {
+	env         []corev1.EnvVar
+	pullSecrets []string
+}
+
+// resolveTemplate sets TemplateFound and updateAvailable and returns the container environment
+// and the image pull Secrets: the template's, or, while the template is missing, those of the
+// existing Deployment, so a deleted template restarts nothing (FP2-F-06, FP2-F-07, FP11-F-07).
+func (r *WorkspaceReconciler) resolveTemplate(ctx context.Context, ws *idev1alpha1.Workspace) (templateInput, error) {
 	tmpl := &idev1alpha1.WorkspaceTemplate{}
 	err := r.Get(ctx, types.NamespacedName{Name: ws.Spec.Template}, tmpl)
 	if err == nil {
 		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionTemplateFound, metav1.ConditionTrue,
 			idev1alpha1.ReasonTemplateFound, "")
 		ws.Status.UpdateAvailable = tmpl.Spec.Image != ws.Spec.Image
-		env := make([]corev1.EnvVar, 0, len(tmpl.Spec.Env))
+		in := templateInput{env: make([]corev1.EnvVar, 0, len(tmpl.Spec.Env))}
 		for _, e := range tmpl.Spec.Env {
-			env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+			in.env = append(in.env, corev1.EnvVar{Name: e.Name, Value: e.Value})
 		}
-		return env, nil
+		in.pullSecrets, err = r.pullSecrets(ctx, ws, tmpl.Spec.ImageRepository)
+		return in, err
 	}
 	if !apierrors.IsNotFound(err) {
-		return nil, err
+		return templateInput{}, err
 	}
 
 	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionTemplateFound, metav1.ConditionFalse,
@@ -250,14 +260,34 @@ func (r *WorkspaceReconciler) resolveTemplate(ctx context.Context, ws *idev1alph
 	deploy := &appsv1.Deployment{}
 	err = r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.DeploymentName(ws.Name)}, deploy)
 	if err != nil {
-		return nil, client.IgnoreNotFound(err)
+		return templateInput{}, client.IgnoreNotFound(err)
+	}
+	in := templateInput{}
+	for _, ref := range deploy.Spec.Template.Spec.ImagePullSecrets {
+		in.pullSecrets = append(in.pullSecrets, ref.Name)
 	}
 	for _, c := range deploy.Spec.Template.Spec.Containers {
 		if c.Name == wsbuilder.ContainerName {
-			return c.Env, nil
+			in.env = c.Env
 		}
 	}
-	return nil, nil
+	return in, nil
+}
+
+// pullSecrets returns the image pull Secrets of a workspace whose template names an image
+// repository with pull credentials, and applies the copy before the Deployment refers to it
+// (FP11-F-07). The user reconciler keeps the copies in step afterwards and removes unused ones.
+func (r *WorkspaceReconciler) pullSecrets(ctx context.Context, ws *idev1alpha1.Workspace, repo string) ([]string, error) {
+	src, err := lookupPullSource(ctx, r.Client, r.PullSecretNamespace, repo)
+	if err != nil || !src.referenced {
+		return nil, err
+	}
+	if src.secret != nil {
+		if err := syncPullSecretCopy(ctx, r.Client, ws.Spec.Owner, repo, src); err != nil {
+			return nil, err
+		}
+	}
+	return []string{naming.PullSecretCopyName(repo)}, nil
 }
 
 // reconcileVolume applies the home volume and sets VolumeReady (FP2-F-10, FP2-F-11, ADR-0005). It
@@ -530,7 +560,8 @@ func (r *WorkspaceReconciler) patchStatus(ctx context.Context, orig, ws *idev1al
 }
 
 // SetupWithManager registers the reconciler with its watches: owned Deployments, Services and routes, home
-// volumes (no owner reference, ADR-0005), templates (by index) and owners (by namespace).
+// volumes (no owner reference, ADR-0005), templates (by index), owners (by namespace) and image
+// repositories (by their templates).
 func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &idev1alpha1.Workspace{}, templateIndex,
 		func(obj client.Object) []string { return []string{obj.(*idev1alpha1.Workspace).Spec.Template} }); err != nil {
@@ -547,6 +578,7 @@ func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(managed)).
 		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfTemplate)).
 		Watches(&idev1alpha1.WorkspaceUser{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfUser)).
+		Watches(&idev1alpha1.ImageRepository{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfRepository)).
 		Named("workspace").
 		Complete(r)
 }
@@ -567,6 +599,23 @@ func (r *WorkspaceReconciler) workspacesOfTemplate(ctx context.Context, obj clie
 		return nil
 	}
 	return requests(list)
+}
+
+// workspacesOfRepository maps an image repository to the workspaces of the templates that name it,
+// whose image pull Secrets follow its pull credentials (FP11-F-07).
+func (r *WorkspaceReconciler) workspacesOfRepository(ctx context.Context, obj client.Object) []reconcile.Request {
+	templates := &idev1alpha1.WorkspaceTemplateList{}
+	if err := r.List(ctx, templates); err != nil {
+		log.FromContext(ctx).Error(err, "Listing templates", "imageRepository", obj.GetName())
+		return nil
+	}
+	var out []reconcile.Request
+	for i := range templates.Items {
+		if templates.Items[i].Spec.ImageRepository == obj.GetName() {
+			out = append(out, r.workspacesOfTemplate(ctx, &templates.Items[i])...)
+		}
+	}
+	return out
 }
 
 func (r *WorkspaceReconciler) workspacesOfUser(ctx context.Context, obj client.Object) []reconcile.Request {

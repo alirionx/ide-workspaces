@@ -137,6 +137,7 @@ spec:
             - --gateway-namespace={{ .Release.Namespace }}
             - --envoy-namespace={{ .Values.gateway.envoyNamespace }}
             - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
+            - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
           ports:
             - name: probes
               containerPort: 8081

@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -46,6 +47,9 @@ import (
 const testStorageClass = "test-expandable"
 
 // testGateway is the Gateway of the test operator.
+// testPullNamespace holds the pull Secrets of image repositories (FP11-F-07).
+const testPullNamespace = "ide-pull-secrets"
+
 var testGateway = builder.GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-system"}
 
 // testNetwork are the NetworkPolicy settings of the test operator.
@@ -109,6 +113,12 @@ func run(m *testing.M) int {
 		return 1
 	}
 
+	pullNamespace := &corev1.Namespace{Name: testPullNamespace}
+	if err := k8s.Create(context.Background(), pullNamespace); err != nil {
+		fmt.Fprintln(os.Stderr, "creating the pull-secret namespace:", err)
+		return 1
+	}
+
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "creating manager:", err)
@@ -120,17 +130,19 @@ func run(m *testing.M) int {
 		LimitRange: builder.LimitRangeOptions{
 			DefaultCPU: resource.MustParse("500m"), DefaultMemory: resource.MustParse("512Mi"),
 		},
-		Network: testNetwork,
+		Network:             testNetwork,
+		PullSecretNamespace: testPullNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up WorkspaceUser reconciler:", err)
 		return 1
 	}
 	if err := (&WorkspaceReconciler{
-		Client:           mgr.GetClient(),
-		Recorder:         mgr.GetEventRecorder("ide-operator"),
-		StorageClassName: testStorageClass,
-		Gateway:          testGateway,
-		Now:              func() time.Time { return fixedNow },
+		Client:              mgr.GetClient(),
+		Recorder:            mgr.GetEventRecorder("ide-operator"),
+		StorageClassName:    testStorageClass,
+		Gateway:             testGateway,
+		PullSecretNamespace: testPullNamespace,
+		Now:                 func() time.Time { return fixedNow },
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up Workspace reconciler:", err)
 		return 1

@@ -2,3 +2,9 @@
 # Default rules of the pinned gitleaks version; allowlist deliberate test fixtures here by value.
 [extend]
 useDefault = true
+
+# The registry credential "example:example" of the builder's pull Secret golden file (FP11-F-07).
+[[allowlists]]
+description = "dummy pull Secret of internal/builder/testdata/pullsecret.golden.yaml"
+regexTarget = "match"
+regexes = ['''eyJhdXRocyI6eyJnaGNyLmlvIjp7ImF1dGgiOiJaWGhoYlhCc1pUcGxlR0Z0Y0d4bCJ9fX0=''']

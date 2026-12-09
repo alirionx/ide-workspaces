@@ -19,7 +19,12 @@ package main
 import (
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+
 	"github.com/alirionx/ide-workspaces/internal/builder"
+	"github.com/alirionx/ide-workspaces/internal/naming"
 )
 
 func TestParseCIDRs_FP3_F_06(t *testing.T) {
@@ -70,5 +75,34 @@ func TestValidateGateway_FP3_F_01(t *testing.T) {
 				t.Errorf("validateGateway(%+v) error = %v, wantErr %v", gw, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestSecretCache_FP11_F_07 caches every Secret of the pull-secret namespace and elsewhere only the
+// operator's copies.
+func TestSecretCache_FP11_F_07(t *testing.T) {
+	secretsOf := func(pullNamespace string) cache.ByObject {
+		for obj, byObject := range managedOnly(pullNamespace) {
+			if _, ok := obj.(*corev1.Secret); ok {
+				return byObject
+			}
+		}
+		t.Fatal("no cache settings for Secrets")
+		return cache.ByObject{}
+	}
+	copied := labels.Set{naming.LabelManagedBy: naming.ManagedByOperator, naming.LabelImageRepository: "r"}
+	foreign := labels.Set{"app": "other"}
+
+	secrets := secretsOf("ide-pull-secrets")
+	all := secrets.Namespaces[cache.AllNamespaces].LabelSelector
+	if all == nil || !all.Matches(copied) || all.Matches(foreign) {
+		t.Errorf("other namespaces: selector %v must match only the operator's Secrets", all)
+	}
+	pull, ok := secrets.Namespaces["ide-pull-secrets"]
+	if !ok || pull.LabelSelector != nil {
+		t.Errorf("pull-secret namespace: %+v, want every Secret", pull)
+	}
+	if len(secretsOf("").Namespaces) != 1 {
+		t.Errorf("without a pull-secret namespace only the operator's Secrets are cached: %v", secretsOf("").Namespaces)
 	}
 }

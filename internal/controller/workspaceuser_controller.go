@@ -20,8 +20,10 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -74,6 +76,9 @@ type WorkspaceUserReconciler struct {
 	// Network holds the settings of the NetworkPolicy; the reconciler adds the API server
 	// addresses, which it looks up on every reconcile.
 	Network builder.NetworkPolicyInput
+	// PullSecretNamespace holds the pull Secrets of image repositories, which are copied into the
+	// user namespaces that need them (FP11-F-07); empty disables the copies.
+	PullSecretNamespace string
 }
 
 // +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaceusers,verbs=get;list;watch;patch
@@ -137,6 +142,9 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	network.APIServerAddrs = addrs
 	if err := apply(ctx, r.Client, builder.NetworkPolicy(user, network)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("applying NetworkPolicy in %s: %w", nsName, err)
+	}
+	if err := r.reconcilePullSecrets(ctx, user); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	user.Status.Namespace = nsName
@@ -257,10 +265,46 @@ func (r *WorkspaceUserReconciler) allUsers(ctx context.Context, _ client.Object)
 	return out
 }
 
+// usersOfTemplate maps a template to the users with a workspace of it, whose pull Secret copies
+// may change (FP11-F-07).
+func (r *WorkspaceUserReconciler) usersOfTemplate(ctx context.Context, obj client.Object) []reconcile.Request {
+	list := &idev1alpha1.WorkspaceList{}
+	if err := r.List(ctx, list); err != nil {
+		log.FromContext(ctx).Error(err, "Listing workspaces")
+		return nil
+	}
+	var out []reconcile.Request
+	for i := range list.Items {
+		if list.Items[i].Spec.Template != obj.GetName() {
+			continue
+		}
+		if username, ok := naming.UsernameFromNamespace(list.Items[i].Namespace); ok {
+			req := reconcile.Request{Name: username}
+			if !slices.Contains(out, req) {
+				out = append(out, req)
+			}
+		}
+	}
+	return out
+}
+
+// usersOfSecret maps a pull Secret in the pull-secret namespace to all users and a copy to its user.
+func (r *WorkspaceUserReconciler) usersOfSecret(ctx context.Context, obj client.Object) []reconcile.Request {
+	if r.PullSecretNamespace != "" && obj.GetNamespace() == r.PullSecretNamespace {
+		return r.allUsers(ctx, obj)
+	}
+	if managedByOperator(obj) && obj.GetLabels()[naming.LabelImageRepository] != "" {
+		return userFromNamespacedObject(ctx, obj)
+	}
+	return nil
+}
+
 // SetupWithManager registers the reconciler. Workspaces, volumes and namespaces wake the user up,
 // so a blocked deletion continues as soon as the namespace is empty; changed LimitRanges and
 // NetworkPolicies are repaired at once; a change of the API server's addresses updates every
-// NetworkPolicy.
+// NetworkPolicy. Templates, image repositories, pull Secrets, their copies and the Deployments
+// that reference them keep the copies in step (FP11-F-07); Deployments only count when created,
+// deleted or changed in spec.
 func (r *WorkspaceUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	apiServer := predicate.NewPredicateFuncs(func(obj client.Object) bool {
 		return obj.GetNamespace() == apiServerNamespace &&
@@ -277,6 +321,11 @@ func (r *WorkspaceUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			ctrlbuilder.WithPredicates(managed)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.allUsers),
 			ctrlbuilder.WithPredicates(apiServer)).
+		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject),
+			ctrlbuilder.WithPredicates(managed, predicate.GenerationChangedPredicate{})).
+		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.usersOfTemplate)).
+		Watches(&idev1alpha1.ImageRepository{}, handler.EnqueueRequestsFromMapFunc(r.allUsers)).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.usersOfSecret)).
 		Named("workspaceuser").
 		Complete(r)
 }

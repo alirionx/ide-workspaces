@@ -10,6 +10,7 @@ rules:
   - limitranges
   - namespaces
   - persistentvolumeclaims
+  - secrets
   - services
   verbs:
   - create
@@ -61,6 +62,15 @@ rules:
 - apiGroups:
   - ide.appscape.xyz
   resources:
+  - imagerepositories
+  - workspacetemplates
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ide.appscape.xyz
+  resources:
   - workspaces
   - workspaceusers
   verbs:
@@ -84,14 +94,6 @@ rules:
   - get
   - patch
   - update
-- apiGroups:
-  - ide.appscape.xyz
-  resources:
-  - workspacetemplates
-  verbs:
-  - get
-  - list
-  - watch
 - apiGroups:
   - networking.k8s.io
   resources:

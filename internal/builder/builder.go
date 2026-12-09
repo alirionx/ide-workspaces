@@ -142,6 +142,9 @@ type DeploymentInput struct {
 	// Env is the environment from the template (or, while the template is missing, the one of the
 	// running pod); IDE_WORKSPACE is added by the builder.
 	Env []corev1.EnvVar
+	// PullSecrets are the image pull Secrets of the pod: the copy of the pull Secret of the
+	// template's image repository, if it has pull credentials (FP11-F-07).
+	PullSecrets []string
 }
 
 // Replicas returns 1 when the workspace should run and 0 otherwise (FP2-F-08, FP2-F-03).
@@ -163,6 +166,9 @@ func Deployment(ws *idev1alpha1.Workspace, in DeploymentInput) *appsv1ac.Deploym
 	template := corev1ac.PodTemplateSpec().
 		WithLabels(labels).
 		WithSpec(podSpec(ws, in.Env, resources))
+	for _, name := range in.PullSecrets {
+		template.Spec.WithImagePullSecrets(corev1ac.LocalObjectReference().WithName(name))
+	}
 	if at, ok := ws.Annotations[idev1alpha1.AnnotationRestartRequestedAt]; ok {
 		template.WithAnnotations(map[string]string{idev1alpha1.AnnotationRestartRequestedAt: at})
 	}

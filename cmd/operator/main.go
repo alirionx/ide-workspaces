@@ -73,7 +73,7 @@ func main() {
 	var enableLeaderElection, secureMetrics, enableHTTP2 bool
 	var storageClass, defaultCPU, defaultMemory string
 	var gateway builder.GatewayOptions
-	var proxyNamespace, blockedCIDRs string
+	var proxyNamespace, blockedCIDRs, pullSecretNamespace string
 	flag.StringVar(&gateway.BaseDomain, "base-domain", "",
 		"Base domain of the app and workspace hosts, e.g. ide-workspace.example.org (required).")
 	flag.StringVar(&gateway.Name, "gateway-name", "ide-workspaces", "Name of the Gateway the workspace routes attach to.")
@@ -85,6 +85,9 @@ func main() {
 	flag.StringVar(&blockedCIDRs, "egress-blocked-cidrs", defaultBlockedCIDRs,
 		"Comma-separated IPv4 and IPv6 ranges workspaces must not reach (private ranges, pod and service "+
 			"networks, metadata addresses); the API server's addresses are always blocked.")
+	flag.StringVar(&pullSecretNamespace, "pull-secret-namespace", "",
+		"Namespace of the image repositories' pull Secrets, which are copied into the user namespaces "+
+			"that need them (FP11-F-07); empty disables the copies.")
 	flag.StringVar(&storageClass, "storage-class", "",
 		"StorageClass of new home volumes; empty uses the cluster's default StorageClass.")
 	flag.StringVar(&defaultCPU, "limitrange-default-cpu", "500m",
@@ -143,7 +146,7 @@ func main() {
 		LeaderElection:                enableLeaderElection,
 		LeaderElectionID:              "ide-workspaces-operator.ide.appscape.xyz",
 		LeaderElectionReleaseOnCancel: true,
-		Cache:                         cache.Options{ByObject: managedOnly()},
+		Cache:                         cache.Options{ByObject: managedOnly(pullSecretNamespace)},
 	})
 	if err != nil {
 		setupLog.Error(err, "Failed to create manager")
@@ -159,15 +162,17 @@ func main() {
 			ProxyNamespace: proxyNamespace,
 			BlockedCIDRs:   blocked,
 		},
+		PullSecretNamespace: pullSecretNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up the WorkspaceUser controller")
 		os.Exit(1)
 	}
 	if err := (&controller.WorkspaceReconciler{
-		Client:           mgr.GetClient(),
-		Recorder:         mgr.GetEventRecorder("ide-operator"),
-		StorageClassName: storageClass,
-		Gateway:          gateway,
+		Client:              mgr.GetClient(),
+		Recorder:            mgr.GetEventRecorder("ide-operator"),
+		StorageClassName:    storageClass,
+		Gateway:             gateway,
+		PullSecretNamespace: pullSecretNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up the Workspace controller")
 		os.Exit(1)
@@ -198,10 +203,17 @@ const defaultBlockedCIDRs = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/
 
 // managedOnly limits the cache of the child resource kinds to objects the operator manages, so it
 // does not hold every Deployment, Pod, Service, volume and namespace of the cluster. EndpointSlices are
-// only read for the API server (namespace default, where the chart grants the right).
-func managedOnly() map[client.Object]cache.ByObject {
-	managed := cache.ByObject{Label: labels.SelectorFromSet(labels.Set{naming.LabelManagedBy: naming.ManagedByOperator})}
+// only read for the API server (namespace default, where the chart grants the right). Secrets are
+// the pull Secret copies and, in the pull-secret namespace, every Secret (FP11-F-07).
+func managedOnly(pullSecretNamespace string) map[client.Object]cache.ByObject {
+	selector := labels.SelectorFromSet(labels.Set{naming.LabelManagedBy: naming.ManagedByOperator})
+	managed := cache.ByObject{Label: selector}
+	secrets := cache.ByObject{Namespaces: map[string]cache.Config{cache.AllNamespaces: {LabelSelector: selector}}}
+	if pullSecretNamespace != "" {
+		secrets.Namespaces[pullSecretNamespace] = cache.Config{}
+	}
 	return map[client.Object]cache.ByObject{
+		&corev1.Secret{}:                secrets,
 		&corev1.Namespace{}:             managed,
 		&corev1.LimitRange{}:            managed,
 		&corev1.PersistentVolumeClaim{}: managed,

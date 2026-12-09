@@ -96,12 +96,24 @@ same, and they alone pin images in templates.
   `Retry-After`; unreachable hosts with 502.
 - Workflow runs are cached for five seconds per replica, so that polling a running build does not
   use up the provider's rate limit.
+- A workspace's Deployment references the copy `ws-pull-<name>` exactly when its template names a
+  repository with `pullSecretRef`; whether the Secret exists does not matter, so a Secret that is
+  missing for a moment restarts nothing, and rotated credentials reach the copy without a
+  restart. Setting or removing a repository's pull credentials changes the pod template and so
+  restarts the running workspaces of its templates, like a changed template environment. While a
+  template is missing, the Deployment keeps its references, like its environment (FP2-F-06).
+- The copy holds only `.dockerconfigjson` and has no owner reference, because the workspaces of a
+  namespace share it. The workspace reconciler applies it before the Deployment; the user
+  reconciler keeps it in step with its source and deletes it once neither a Deployment of the
+  namespace references it nor a workspace's template names its repository.
 
 ## Consequences
 
-- Hard rule 2 grows by `ImageRepository` and the token and pull Secrets; the operator gets read
-  rights in the pull-secret namespace and manages `ws-pull-*` Secrets in user namespaces (granted
-  cluster-wide like its other child resources, ADR-0015).
+- Hard rule 2 grows by `ImageRepository` and the token and pull Secrets; the operator reads the
+  pull-secret namespace and manages `ws-pull-*` Secrets in user namespaces. RBAC cannot narrow
+  Secrets by name, so the right is cluster-wide like its other child resources (ADR-0015); the
+  operator could already start pods that mount any Secret, so this adds no real power. Its cache
+  holds only the pull-secret namespace and Secrets labelled as managed by the operator.
 - The web UI needs outbound HTTPS to the providers and registries.
 - A pull credential for GHCR is a classic PAT, which can read every package its owner can read.
   The install guide recommends a dedicated machine user.
