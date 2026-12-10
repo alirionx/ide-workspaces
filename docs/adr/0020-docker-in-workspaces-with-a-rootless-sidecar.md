@@ -75,12 +75,27 @@ Unix socket on a shared `emptyDir`:
   `docker:<version>-dind-rootless`: sub-UIDs `1001:64535`, and an entrypoint that starts rootless
   `dockerd` with the Unix socket only, never TCP.
 - **Sidecar security context:** UID and GID 1000, `runAsNonRoot`, seccomp and AppArmor
-  `Unconfined`, `procMount: Unmasked`, no `privileged`, no added capabilities. It keeps only the
-  capabilities `newuidmap` and `newgidmap` need; the implementation verifies the minimum set and
-  records it here. `/dev/net/tun` is mounted from the node with `hostPath` (`CharDevice`).
+  `Unconfined`, `procMount: Unmasked`, no `privileged`. All capabilities are dropped except
+  `SETUID` and `SETGID`, with `allowPrivilegeEscalation: true`: `newuidmap` and `newgidmap` gain
+  them as file capabilities to write the UID and GID maps of the inner user namespace. Verified on
+  kind on 2026-12-10: without the two capabilities `newuidmap` fails with "operation not
+  permitted", and with `allowPrivilegeEscalation: false` with "Could not set caps". `/dev/net/tun`
+  is mounted from the node with `hostPath` (`CharDevice`).
 - **Workspace container unchanged.** The container `ide` keeps the security context of section 5
   (UID 1000, no privileges, all capabilities dropped, seccomp `RuntimeDefault`). No ServiceAccount
   token is mounted into any container of the pod.
+- **Pod Security level per user.** User namespaces enforce the Pod Security Standard
+  `restricted` (FP2-F-01); the sidecar violates it and also `baseline` (verified with a server-side
+  dry run). The operator therefore sets `pod-security.kubernetes.io/enforce: privileged` on a user's
+  namespace only while one of the user's workspaces has `spec.docker` (also a stopped one, or one
+  being deleted, until it is gone), and `restricted` otherwise; `warn` and `audit` always stay
+  `restricted`, so the sidecar's exceptions remain visible. A workspace with Docker does not apply
+  its Deployment before its namespace enforces `privileged`; until then it is `Pending` with the
+  `PodReady` reason `WaitingForPodSecurity`. If the operator has no sidecar image, it fails with
+  `DockerUnavailable`. A pod refused by admission shows as `Failed` with `PodCreationFailed` and
+  the ReplicaSet's message, instead of waiting for the progress deadline. The user's choice
+  (2026-12-10) over a fixed `privileged` level for all user namespaces or a separate namespace for
+  Docker workspaces.
 - **Opt-in per template.** Templates without Docker keep today's pod, without `hostUsers: false`,
   so clusters without user-namespace support and home volumes on NFS keep working.
 - **Node requirements for Docker templates:** Kubernetes v1.36 or later, containerd 2.0 or later
@@ -95,15 +110,20 @@ Unix socket on a shared `emptyDir`:
   grows by the syscalls seccomp would block and by nested user namespaces; the pod's user namespace
   maps all of it to unprivileged host IDs. This is an accepted risk, documented in the install
   guide, and the reason Docker stays opt-in per template.
-- The Pod Security Standard "baseline" forbids `hostPath`, unconfined seccomp and AppArmor, and
-  unmasked `/proc`. Clusters that enforce it on user namespaces cannot run Docker templates.
+- While a user has a workspace with Docker, their namespace admits any pod. Only the operator
+  creates pods there (users have no Kubernetes access, NF-02), and every other pod the operator
+  builds still meets `restricted`, which `warn` and `audit` keep reporting.
+- Clusters whose own admission policies (Kyverno, Gatekeeper, a Pod Security admission
+  configuration with fixed levels) refuse these pods in `ws-*` namespaces cannot run Docker
+  templates; the workspace then shows `PodCreationFailed` with the policy's message.
 - Limits per inner container are not available; the sidecar's limits bound all of them.
 - Docker data counts against the home volume; users free space with `docker system prune`.
 - A template switch that turns Docker on or off changes `hostUsers` and therefore recreates the pod,
   like any other change of the pod template.
-- To verify in the implementation, before relying on it: the minimum capabilities of the sidecar;
-  the home volume under `hostUsers: false` (ownership of existing files, `fsGroup`) on kind and on
-  the RKE2 test cluster; whether Ubuntu's `kernel.apparmor_restrict_unprivileged_userns` (24.04 and
-  later, also on GitHub's runners) blocks rootlesskit and must be relaxed on such nodes.
+- Verified on kind on 2026-12-10: the minimum capabilities (above), and the home volume under
+  `hostUsers: false` (files on disk stay owned by UID 1000, existing homes keep working when Docker
+  is switched on). Still to verify: the home volume on the RKE2 test cluster, and whether Ubuntu's
+  `kernel.apparmor_restrict_unprivileged_userns` (24.04 and later, also on GitHub's runners)
+  blocks rootlesskit and must be relaxed on such nodes.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.
