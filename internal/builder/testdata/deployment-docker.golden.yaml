@@ -1,0 +1,278 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ide-operator
+    ide.appscape.xyz/user: alice
+    ide.appscape.xyz/workspace: backend
+  name: ws-backend
+  namespace: ws-alice
+  ownerReferences:
+  - apiVersion: ide.appscape.xyz/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Workspace
+    name: backend
+    uid: 22222222-2222-2222-2222-222222222222
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      ide.appscape.xyz/workspace: backend
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: ide-operator
+        ide.appscape.xyz/user: alice
+        ide.appscape.xyz/workspace: backend
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - code-server
+        - --bind-addr
+        - 0.0.0.0:8080
+        - --auth
+        - none
+        - --disable-telemetry
+        - --disable-update-check
+        - /home/coder/project
+        env:
+        - name: TZ
+          value: Europe/Berlin
+        - name: DOCKER_HOST
+          value: unix:///run/user/1000/docker.sock
+        - name: IDE_WORKSPACE
+          value: backend
+        image: ghcr.io/example/devbox-python:1.0.0
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+        name: ide
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: "2"
+            memory: 4Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /home/coder
+          name: home
+        - mountPath: /run/user/1000
+          name: docker-run
+      enableServiceLinks: false
+      hostUsers: false
+      hostname: backend
+      initContainers:
+      - command:
+        - /bin/sh
+        - -c
+        - |
+          set -u
+          target=/home/coder/project
+          if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+            echo "$target is not empty, skipping the clone"
+            exit 0
+          fi
+          mkdir -p "$target"
+          if timeout 300 git clone --quiet -- "$GIT_REPO" "$target"; then
+            echo "cloned $GIT_REPO into $target"
+          else
+            echo "cloning $GIT_REPO failed; the workspace starts without it" >&2
+          fi
+          exit 0
+        env:
+        - name: GIT_REPO
+          value: https://github.com/example/backend.git
+        - name: GIT_TERMINAL_PROMPT
+          value: "0"
+        - name: HOME
+          value: /home/coder
+        image: ghcr.io/example/devbox-python:1.0.0
+        imagePullPolicy: IfNotPresent
+        name: git-clone
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: "2"
+            memory: 4Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /home/coder
+          name: home
+      - args:
+        - /bin/sh
+        - -c
+        - |
+          set -u
+          dir="$HOME/.dotfiles"
+          log="$HOME/.dotfiles.log"
+          if [ -e "$dir" ]; then
+            echo "$dir exists: the dotfiles were applied before"
+            exit 0
+          fi
+          apply() {
+            echo "applying the dotfiles of $DOTFILES_REPO at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            if ! timeout -k 5 60 git clone --quiet -- "$DOTFILES_REPO" "$dir"; then
+              rm -rf "$dir"
+              echo "cloning $DOTFILES_REPO failed; the workspace starts without the dotfiles and tries again at the next start"
+              return 0
+            fi
+            for script in install.sh install bootstrap.sh bootstrap script/bootstrap setup.sh setup script/setup; do
+              [ -f "$dir/$script" ] || continue
+              if [ -x "$dir/$script" ]; then
+                set -- "./$script"
+              elif command -v bash >/dev/null 2>&1; then
+                set -- bash "./$script"
+              else
+                set -- sh "./$script"
+              fi
+              echo "running $script"
+              if (cd "$dir" && timeout -k 10 "${DOTFILES_TIMEOUT:-240}" "$@" </dev/null); then
+                echo "$script finished"
+              else
+                echo "$script failed or timed out (exit code $?); the workspace starts anyway"
+              fi
+              return 0
+            done
+            echo "no install script found: linking the dotfiles into $HOME"
+            backup="$HOME/.dotfiles-backup"
+            for path in "$dir"/.[!.]* "$dir"/..?*; do
+              [ -e "$path" ] || [ -L "$path" ] || continue
+              name="$(basename "$path")"
+              [ "$name" = .git ] && continue
+              target="$HOME/$name"
+              if [ -e "$target" ] || [ -L "$target" ]; then
+                if [ -e "$backup/$name" ] || [ -L "$backup/$name" ]; then
+                  echo "skipping $name: $target and $backup/$name both exist"
+                  continue
+                fi
+                mkdir -p "$backup" && mv "$target" "$backup/$name" && echo "moved $target to $backup/$name"
+              fi
+              ln -s "$path" "$target" && echo "linked $target"
+            done
+          }
+          apply 2>&1 | tee -a "$log"
+          exit 0
+        env:
+        - name: DOTFILES_REPO
+          value: https://github.com/alice/dotfiles.git
+        - name: GIT_TERMINAL_PROMPT
+          value: "0"
+        - name: HOME
+          value: /home/coder
+        image: ghcr.io/example/devbox-python:1.0.0
+        imagePullPolicy: IfNotPresent
+        name: dotfiles
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: "2"
+            memory: 4Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /home/coder
+          name: home
+      - image: ghcr.io/alirionx/ide-workspaces-dockerd:0.2.0
+        imagePullPolicy: IfNotPresent
+        name: docker
+        resources:
+          limits:
+            cpu: "2"
+            memory: 4Gi
+          requests:
+            cpu: "2"
+            memory: 4Gi
+        restartPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: true
+          appArmorProfile:
+            type: Unconfined
+          capabilities:
+            add:
+            - SETUID
+            - SETGID
+            drop:
+            - ALL
+          privileged: false
+          procMount: Unmasked
+          runAsGroup: 1000
+          runAsNonRoot: true
+          runAsUser: 1000
+          seccompProfile:
+            type: Unconfined
+        startupProbe:
+          exec:
+            command:
+            - docker
+            - --host
+            - unix:///run/user/1000/docker.sock
+            - version
+          failureThreshold: 90
+          periodSeconds: 2
+          timeoutSeconds: 5
+        volumeMounts:
+        - mountPath: /home/coder
+          name: home
+        - mountPath: /run/user/1000
+          name: docker-run
+        - mountPath: /dev/net/tun
+          name: dev-net-tun
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: home
+        persistentVolumeClaim:
+          claimName: ws-backend-home
+      - emptyDir: {}
+        name: docker-run
+      - hostPath:
+          path: /dev/net/tun
+          type: CharDevice
+        name: dev-net-tun

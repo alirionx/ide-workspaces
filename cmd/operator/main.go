@@ -73,7 +73,7 @@ func main() {
 	var enableLeaderElection, secureMetrics, enableHTTP2 bool
 	var storageClass, defaultCPU, defaultMemory string
 	var gateway builder.GatewayOptions
-	var proxyNamespace, blockedCIDRs, pullSecretNamespace string
+	var proxyNamespace, blockedCIDRs, pullSecretNamespace, dockerImage string
 	flag.StringVar(&gateway.BaseDomain, "base-domain", "",
 		"Base domain of the app and workspace hosts, e.g. ide-workspace.example.org (required).")
 	flag.StringVar(&gateway.Name, "gateway-name", "ide-workspaces", "Name of the Gateway the workspace routes attach to.")
@@ -88,6 +88,9 @@ func main() {
 	flag.StringVar(&pullSecretNamespace, "pull-secret-namespace", "",
 		"Namespace of the image repositories' pull Secrets, which are copied into the user namespaces "+
 			"that need them (FP11-F-07); empty disables the copies.")
+	flag.StringVar(&dockerImage, "docker-image", "",
+		"Image of the rootless Docker sidecar of workspaces whose template enables Docker (FP12-F-04); "+
+			"empty makes such workspaces fail with DockerUnavailable.")
 	flag.StringVar(&storageClass, "storage-class", "",
 		"StorageClass of new home volumes; empty uses the cluster's default StorageClass.")
 	flag.StringVar(&defaultCPU, "limitrange-default-cpu", "500m",
@@ -173,6 +176,7 @@ func main() {
 		StorageClassName:    storageClass,
 		Gateway:             gateway,
 		PullSecretNamespace: pullSecretNamespace,
+		DockerImage:         dockerImage,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up the Workspace controller")
 		os.Exit(1)

@@ -64,6 +64,9 @@ type WorkspaceReconciler struct {
 	// PullSecretNamespace holds the pull Secrets of image repositories (FP11-F-07); empty
 	// disables them.
 	PullSecretNamespace string
+	// DockerImage is the image of the Docker sidecar (FP12-F-04); empty refuses workspaces with
+	// Docker.
+	DockerImage string
 	// Now returns the current time; tests may replace it.
 	Now func() time.Time
 }
@@ -138,9 +141,12 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	if err != nil || !ok {
 		return err
 	}
+	if !r.dockerReady(ws, ns) {
+		return nil
+	}
 
 	if err := apply(ctx, r.Client, wsbuilder.Deployment(ws, wsbuilder.DeploymentInput{
-		OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets,
+		OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets, DockerImage: r.DockerImage,
 	})); err != nil {
 		return fmt.Errorf("applying Deployment: %w", err)
 	}
@@ -240,7 +246,7 @@ func (r *WorkspaceReconciler) resolveTemplate(ctx context.Context, ws *idev1alph
 	if err == nil {
 		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionTemplateFound, metav1.ConditionTrue,
 			idev1alpha1.ReasonTemplateFound, "")
-		ws.Status.UpdateAvailable = tmpl.Spec.Image != ws.Spec.Image
+		ws.Status.UpdateAvailable = tmpl.Spec.Image != ws.Spec.Image || !sameDocker(tmpl.Spec.Docker, ws.Spec.Docker)
 		in := templateInput{env: make([]corev1.EnvVar, 0, len(tmpl.Spec.Env))}
 		for _, e := range tmpl.Spec.Env {
 			in.env = append(in.env, corev1.EnvVar{Name: e.Name, Value: e.Value})
@@ -272,6 +278,39 @@ func (r *WorkspaceReconciler) resolveTemplate(ctx context.Context, ws *idev1alph
 		}
 	}
 	return in, nil
+}
+
+// sameDocker reports whether a template's and a workspace's Docker settings match (FP12-F-02).
+func sameDocker(a, b *idev1alpha1.DockerSpec) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.CPU.Cmp(b.CPU) == 0 && a.Memory.Cmp(b.Memory) == 0
+}
+
+// dockerReady reports whether the Deployment of a workspace may be applied as far as Docker is
+// concerned (FP12-F-03, ADR-0020). A workspace with Docker needs the sidecar image and a namespace
+// that enforces the Pod Security level privileged, which the user reconciler sets once it sees the
+// workspace; until then the Deployment is not touched, and the namespace's change reconciles the
+// workspace again. Otherwise the ReplicaSet would be refused and back off.
+func (r *WorkspaceReconciler) dockerReady(ws *idev1alpha1.Workspace, ns *corev1.Namespace) bool {
+	if ws.Spec.Docker == nil {
+		return true
+	}
+	if r.DockerImage == "" {
+		r.fail(ws, idev1alpha1.ConditionPodReady, idev1alpha1.ReasonDockerUnavailable,
+			"the workspace has Docker, but the operator has no Docker sidecar image (flag --docker-image, chart value operator.dockerImage)")
+		return false
+	}
+	if level := wsbuilder.PodSecurityEnforced(ns.Labels); level != wsbuilder.PodSecurityPrivileged {
+		ws.Status.Phase = idev1alpha1.PhasePending
+		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionPodReady, metav1.ConditionFalse,
+			idev1alpha1.ReasonWaitingForPodSecurity,
+			fmt.Sprintf("waiting for namespace %s to allow the Docker sidecar (Pod Security level %q, needs %q)",
+				ws.Namespace, level, wsbuilder.PodSecurityPrivileged))
+		return false
+	}
+	return true
 }
 
 // pullSecrets returns the image pull Secrets of a workspace whose template names an image
@@ -448,6 +487,10 @@ func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired in
 		f := podFailure(pods)
 		ws.Status.Phase = idev1alpha1.PhaseFailed
 		setPodReady(false, f.reason, f.message)
+	case replicaFailure(deploy) != "":
+		ws.Status.Phase = idev1alpha1.PhaseFailed
+		setPodReady(false, idev1alpha1.ReasonPodCreationFailed,
+			"the pod cannot be created: "+detail(replicaFailure(deploy), "FailedCreate"))
 	case progressDeadlineExceeded(deploy):
 		ws.Status.Phase = idev1alpha1.PhaseFailed
 		setPodReady(false, idev1alpha1.ReasonProgressDeadline,
@@ -507,8 +550,11 @@ func containerFailure(s corev1.ContainerStatus) *failure {
 			}
 		}
 		message := fmt.Sprintf("the container %s keeps failing: %s", s.Name, why)
-		if s.Name == wsbuilder.ContainerName {
+		switch s.Name {
+		case wsbuilder.ContainerName:
 			message += "; the image must build on ide-workspaces-devbox-base, which runs code-server"
+		case wsbuilder.DockerContainerName:
+			message += "; Docker needs nodes with Kubernetes v1.36 or later, user namespaces and /dev/net/tun (install guide)"
 		}
 		return &failure{idev1alpha1.ReasonContainerFailing, message}
 	}
@@ -525,6 +571,20 @@ func detail(message, reason string) string {
 		return message[:maxDetail] + "…"
 	}
 	return message
+}
+
+// replicaFailure returns the message of the Deployment's ReplicaFailure condition: its ReplicaSet
+// cannot create the pod, e.g. because an admission check refuses it; empty otherwise.
+func replicaFailure(deploy *appsv1.Deployment) string {
+	for _, c := range deploy.Status.Conditions {
+		if c.Type == appsv1.DeploymentReplicaFailure && c.Status == corev1.ConditionTrue {
+			if c.Message == "" {
+				return c.Reason
+			}
+			return c.Message
+		}
+	}
+	return ""
 }
 
 func progressDeadlineExceeded(deploy *appsv1.Deployment) bool {
@@ -578,6 +638,8 @@ func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(managed)).
 		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfTemplate)).
 		Watches(&idev1alpha1.WorkspaceUser{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfUser)).
+		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfNamespace),
+			builder.WithPredicates(managed)).
 		Watches(&idev1alpha1.ImageRepository{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfRepository)).
 		Named("workspace").
 		Complete(r)
@@ -622,6 +684,16 @@ func (r *WorkspaceReconciler) workspacesOfUser(ctx context.Context, obj client.O
 	list := &idev1alpha1.WorkspaceList{}
 	if err := r.List(ctx, list, client.InNamespace(naming.Namespace(obj.GetName()))); err != nil {
 		log.FromContext(ctx).Error(err, "Listing workspaces of user", "user", obj.GetName())
+		return nil
+	}
+	return requests(list)
+}
+
+// workspacesOfNamespace maps a user namespace to its workspaces, e.g. when its Pod Security level
+// changes for Docker (FP12-F-03).
+func (r *WorkspaceReconciler) workspacesOfNamespace(ctx context.Context, obj client.Object) []reconcile.Request {
+	list := &idev1alpha1.WorkspaceList{}
+	if err := r.List(ctx, list, client.InNamespace(obj.GetName())); err != nil {
 		return nil
 	}
 	return requests(list)

@@ -15,6 +15,12 @@ operator:
     # Defaults to the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
+  # Image of the rootless Docker sidecar the operator adds to workspaces whose template enables
+  # Docker (FP12-F-04, ADR-0020).
+  dockerImage:
+    repository: ghcr.io/alirionx/ide-workspaces-dockerd
+    # Defaults to the chart's appVersion, the image built with this release.
+    tag: ""
   # One active replica at a time through leader election; a second one only takes over faster.
   replicas: 1
   leaderElection: true

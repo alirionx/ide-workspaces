@@ -17,8 +17,10 @@ if [[ -n "${3:-}" ]]; then
   template_args=(--set workspaceTemplates.base.image.repository="${3%:*}" --set-string workspaceTemplates.base.image.tag="${3##*:}")
 fi
 # The Docker sidecar of templates with Docker (images/dockerd, ADR-0020).
+docker_args=()
 if [[ -n "${4:-}" ]]; then
   images+=("$4")
+  docker_args=(--set operator.dockerImage.repository="${4%:*}" --set-string operator.dockerImage.tag="${4##*:}")
 fi
 
 log "Loading images into kind"
@@ -59,7 +61,7 @@ h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --set operator.image.repository="${operator_image%:*}" --set-string operator.image.tag="${operator_image##*:}" \
   --set webui.image.repository="${webui_image%:*}" --set-string webui.image.tag="${webui_image##*:}" \
   --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
-  "${template_args[@]}" "${oidc_args[@]}" "${image_args[@]}" --wait --timeout 3m
+  "${template_args[@]}" "${docker_args[@]}" "${oidc_args[@]}" "${image_args[@]}" --wait --timeout 3m
 
 # Helm waits for the pods only. The Gateway needs the certificate and Envoy its listeners before
 # https://app.<base domain> answers; wait for that, so the end-to-end test can start right away.

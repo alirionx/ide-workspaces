@@ -87,6 +87,14 @@ const (
 	ReasonImagePullFailed = "ImagePullFailed"
 	// ReasonContainerFailing: a container crash-loops or cannot be created (ADR-0018).
 	ReasonContainerFailing = "ContainerFailing"
+	// ReasonPodCreationFailed: the ReplicaSet cannot create the pod, e.g. refused by an admission
+	// check (ADR-0018).
+	ReasonPodCreationFailed = "PodCreationFailed"
+	// ReasonWaitingForPodSecurity: a workspace with Docker waits until its namespace enforces the
+	// Pod Security level its sidecar needs (FP12-F-03, ADR-0020).
+	ReasonWaitingForPodSecurity = "WaitingForPodSecurity"
+	// ReasonDockerUnavailable: the workspace has Docker, but the operator has no sidecar image.
+	ReasonDockerUnavailable = "DockerUnavailable"
 
 	// Reasons of RouteReady (FP3-F-02): accepted by the Gateway with resolved backends, not yet
 	// processed by the Gateway, or rejected (the message carries the Gateway's reason).

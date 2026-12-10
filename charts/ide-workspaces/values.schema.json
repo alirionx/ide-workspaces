@@ -131,6 +131,9 @@
         "image": {
           "$ref": "#/definitions/image"
         },
+        "dockerImage": {
+          "$ref": "#/definitions/image"
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1

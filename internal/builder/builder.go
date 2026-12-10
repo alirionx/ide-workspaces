@@ -52,10 +52,34 @@ const (
 	envGitRepo   = "GIT_REPO"
 )
 
+// Dotfiles and Docker inside workspaces (FP12-F-03, FP12-F-07, ADR-0020).
+const (
+	dotfilesName     = "dotfiles"
+	envDotfilesRepo  = "DOTFILES_REPO"
+	dockerRunVolume  = "docker-run"
+	dockerRunDir     = "/run/user/1000"
+	dockerSocketPath = dockerRunDir + "/docker.sock"
+	tunVolume        = "dev-net-tun"
+	tunPath          = "/dev/net/tun"
+
+	// EnvDockerHost points the Docker CLI of the container ide to the sidecar's socket.
+	EnvDockerHost = "DOCKER_HOST"
+	// DockerContainerName is the name of the Docker sidecar.
+	DockerContainerName = "docker"
+)
+
 // Pod Security Admission labels of user namespaces: workspace pods meet the restricted profile.
 const (
 	podSecurityEnforce        = "pod-security.kubernetes.io/enforce"
 	podSecurityEnforceVersion = "pod-security.kubernetes.io/enforce-version"
+	podSecurityWarn           = "pod-security.kubernetes.io/warn"
+	podSecurityWarnVersion    = "pod-security.kubernetes.io/warn-version"
+	podSecurityAudit          = "pod-security.kubernetes.io/audit"
+	podSecurityAuditVersion   = "pod-security.kubernetes.io/audit-version"
+
+	// PodSecurityRestricted and PodSecurityPrivileged are Pod Security Standard levels.
+	PodSecurityRestricted = "restricted"
+	PodSecurityPrivileged = "privileged"
 )
 
 // codeServerArgs is the code-server command line; the image's entrypoint runs it (ADR-0008).
@@ -81,6 +105,65 @@ fi
 exit 0
 `
 
+// dotfilesScript applies $DOTFILES_REPO once (FP12-F-07): it clones it into ~/.dotfiles while that
+// does not exist, then runs the first install script it finds, or links the repository's dotfiles
+// into the home, moving the files they replace to ~/.dotfiles-backup. It runs through the image's
+// entrypoint, so the home is seeded first (ADR-0008). The URL is never part of the script; the
+// output goes to ~/.dotfiles.log and the container log; nothing blocks the start: a failed clone is
+// tried again at the next start, a failed or hanging install script is not. The clone may take
+// 60 seconds, the install script DOTFILES_TIMEOUT seconds (default 240).
+const dotfilesScript = `set -u
+dir="$HOME/.dotfiles"
+log="$HOME/.dotfiles.log"
+if [ -e "$dir" ]; then
+  echo "$dir exists: the dotfiles were applied before"
+  exit 0
+fi
+apply() {
+  echo "applying the dotfiles of $DOTFILES_REPO at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if ! timeout -k 5 60 git clone --quiet -- "$DOTFILES_REPO" "$dir"; then
+    rm -rf "$dir"
+    echo "cloning $DOTFILES_REPO failed; the workspace starts without the dotfiles and tries again at the next start"
+    return 0
+  fi
+  for script in install.sh install bootstrap.sh bootstrap script/bootstrap setup.sh setup script/setup; do
+    [ -f "$dir/$script" ] || continue
+    if [ -x "$dir/$script" ]; then
+      set -- "./$script"
+    elif command -v bash >/dev/null 2>&1; then
+      set -- bash "./$script"
+    else
+      set -- sh "./$script"
+    fi
+    echo "running $script"
+    if (cd "$dir" && timeout -k 10 "${DOTFILES_TIMEOUT:-240}" "$@" </dev/null); then
+      echo "$script finished"
+    else
+      echo "$script failed or timed out (exit code $?); the workspace starts anyway"
+    fi
+    return 0
+  done
+  echo "no install script found: linking the dotfiles into $HOME"
+  backup="$HOME/.dotfiles-backup"
+  for path in "$dir"/.[!.]* "$dir"/..?*; do
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    name="$(basename "$path")"
+    [ "$name" = .git ] && continue
+    target="$HOME/$name"
+    if [ -e "$target" ] || [ -L "$target" ]; then
+      if [ -e "$backup/$name" ] || [ -L "$backup/$name" ]; then
+        echo "skipping $name: $target and $backup/$name both exist"
+        continue
+      fi
+      mkdir -p "$backup" && mv "$target" "$backup/$name" && echo "moved $target to $backup/$name"
+    fi
+    ln -s "$path" "$target" && echo "linked $target"
+  done
+}
+apply 2>&1 | tee -a "$log"
+exit 0
+`
+
 // Options are the operator settings the builders need.
 type Options struct {
 	// StorageClassName of new home volumes; empty uses the cluster's default StorageClass.
@@ -96,12 +179,29 @@ type LimitRangeOptions struct {
 }
 
 // Namespace builds the namespace of a user (FP2-F-01, ADR-0004). It has no owner reference: a
-// namespace holds home volumes and is only deleted by the operator once it is empty.
-func Namespace(user *idev1alpha1.WorkspaceUser) *corev1ac.NamespaceApplyConfiguration {
+// namespace holds home volumes and is only deleted by the operator once it is empty. Its pods meet
+// the Pod Security Standard restricted; while the user has a workspace with Docker, whose sidecar
+// needs more, the enforced level is privileged, and warn and audit keep reporting what restricted
+// would refuse (FP12-F-03, ADR-0020).
+func Namespace(user *idev1alpha1.WorkspaceUser, docker bool) *corev1ac.NamespaceApplyConfiguration {
+	enforce := PodSecurityRestricted
+	if docker {
+		enforce = PodSecurityPrivileged
+	}
 	labels := naming.UserLabels(user.Name)
-	labels[podSecurityEnforce] = "restricted"
-	labels[podSecurityEnforceVersion] = "latest"
+	const version = "latest"
+	labels[podSecurityEnforce] = enforce
+	labels[podSecurityEnforceVersion] = version
+	labels[podSecurityWarn] = PodSecurityRestricted
+	labels[podSecurityWarnVersion] = version
+	labels[podSecurityAudit] = PodSecurityRestricted
+	labels[podSecurityAuditVersion] = version
 	return corev1ac.Namespace(naming.Namespace(user.Name)).WithLabels(labels)
+}
+
+// PodSecurityEnforced returns the Pod Security level a namespace enforces, from its labels.
+func PodSecurityEnforced(labels map[string]string) string {
+	return labels[podSecurityEnforce]
 }
 
 // LimitRange builds the LimitRange of a user namespace (FP2-F-01). Workspace containers set their
@@ -145,6 +245,8 @@ type DeploymentInput struct {
 	// PullSecrets are the image pull Secrets of the pod: the copy of the pull Secret of the
 	// template's image repository, if it has pull credentials (FP11-F-07).
 	PullSecrets []string
+	// DockerImage is the image of the Docker sidecar of workspaces with spec.docker (FP12-F-04).
+	DockerImage string
 }
 
 // Replicas returns 1 when the workspace should run and 0 otherwise (FP2-F-08, FP2-F-03).
@@ -165,7 +267,7 @@ func Deployment(ws *idev1alpha1.Workspace, in DeploymentInput) *appsv1ac.Deploym
 
 	template := corev1ac.PodTemplateSpec().
 		WithLabels(labels).
-		WithSpec(podSpec(ws, in.Env, resources))
+		WithSpec(podSpec(ws, in, resources))
 	for _, name := range in.PullSecrets {
 		template.Spec.WithImagePullSecrets(corev1ac.LocalObjectReference().WithName(name))
 	}
@@ -184,7 +286,7 @@ func Deployment(ws *idev1alpha1.Workspace, in DeploymentInput) *appsv1ac.Deploym
 			WithTemplate(template))
 }
 
-func podSpec(ws *idev1alpha1.Workspace, env []corev1.EnvVar, resources corev1.ResourceList) *corev1ac.PodSpecApplyConfiguration {
+func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.ResourceList) *corev1ac.PodSpecApplyConfiguration {
 	spec := corev1ac.PodSpec().
 		WithHostname(ws.Name).
 		WithAutomountServiceAccountToken(false).
@@ -216,19 +318,104 @@ func podSpec(ws *idev1alpha1.Workspace, env []corev1.EnvVar, resources corev1.Re
 			WithSecurityContext(containerSecurityContext()).
 			WithVolumeMounts(homeMount()))
 	}
+	if ws.Spec.DotfilesRepo != "" {
+		spec.WithInitContainers(dotfilesContainer(ws, resources))
+	}
 
-	return spec.WithContainers(corev1ac.Container().
+	ide := corev1ac.Container().
 		WithName(ContainerName).
 		WithImage(ws.Spec.Image).
 		WithImagePullPolicy(corev1.PullIfNotPresent).
 		WithArgs(codeServerArgs...).
-		WithEnv(containerEnv(ws, env)...).
+		WithEnv(containerEnv(ws, in.Env)...).
 		WithPorts(corev1ac.ContainerPort().WithName(portName).WithContainerPort(port).WithProtocol(corev1.ProtocolTCP)).
 		WithResources(corev1ac.ResourceRequirements().WithRequests(resources).WithLimits(resources)).
 		WithSecurityContext(containerSecurityContext()).
 		WithReadinessProbe(healthProbe(10, 3)).
 		WithLivenessProbe(healthProbe(20, 6)).
-		WithVolumeMounts(homeMount()))
+		WithVolumeMounts(homeMount())
+	if ws.Spec.Docker != nil {
+		withDocker(spec, ide, ws.Spec.Docker, in.DockerImage)
+	}
+	return spec.WithContainers(ide)
+}
+
+// dotfilesContainer applies the dotfiles repository once (FP12-F-07). Unlike the clone, it keeps
+// the image's entrypoint, which seeds the home before running the script (ADR-0008).
+func dotfilesContainer(ws *idev1alpha1.Workspace, resources corev1.ResourceList) *corev1ac.ContainerApplyConfiguration {
+	return corev1ac.Container().
+		WithName(dotfilesName).
+		WithImage(ws.Spec.Image).
+		WithImagePullPolicy(corev1.PullIfNotPresent).
+		WithArgs("/bin/sh", "-c", dotfilesScript).
+		WithEnv(
+			corev1ac.EnvVar().WithName(envDotfilesRepo).WithValue(ws.Spec.DotfilesRepo),
+			corev1ac.EnvVar().WithName("GIT_TERMINAL_PROMPT").WithValue("0"),
+			corev1ac.EnvVar().WithName("HOME").WithValue(homeDir),
+		).
+		WithResources(corev1ac.ResourceRequirements().WithRequests(resources).WithLimits(resources)).
+		WithSecurityContext(containerSecurityContext()).
+		WithVolumeMounts(homeMount())
+}
+
+// withDocker gives a workspace with Docker its own user namespace and the rootless dockerd sidecar,
+// and points the container ide to the sidecar's socket (FP12-F-03, ADR-0020). The sidecar is a
+// native sidecar (an init container that keeps running) started after the other init containers;
+// its startup probe holds the container ide back until dockerd answers. Its security context is the
+// exception of ADR-0020: still UID 1000 and never privileged, but with seccomp and AppArmor
+// unconfined, an unmasked /proc, /dev/net/tun for slirp4netns, and the capabilities newuidmap and
+// newgidmap need to map the sub-UIDs.
+func withDocker(spec *corev1ac.PodSpecApplyConfiguration, ide *corev1ac.ContainerApplyConfiguration, docker *idev1alpha1.DockerSpec, image string) {
+	resources := corev1.ResourceList{corev1.ResourceCPU: docker.CPU, corev1.ResourceMemory: docker.Memory}
+	runMount := corev1ac.VolumeMount().WithName(dockerRunVolume).WithMountPath(dockerRunDir)
+
+	spec.WithHostUsers(false).
+		WithVolumes(
+			corev1ac.Volume().WithName(dockerRunVolume).WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
+			corev1ac.Volume().WithName(tunVolume).WithHostPath(corev1ac.HostPathVolumeSource().
+				WithPath(tunPath).WithType(corev1.HostPathCharDev)),
+		).
+		WithInitContainers(corev1ac.Container().
+			WithName(DockerContainerName).
+			WithImage(image).
+			WithImagePullPolicy(corev1.PullIfNotPresent).
+			WithRestartPolicy(corev1.ContainerRestartPolicyAlways).
+			WithResources(corev1ac.ResourceRequirements().WithRequests(resources).WithLimits(resources)).
+			WithSecurityContext(corev1ac.SecurityContext().
+				WithRunAsUser(uid).
+				WithRunAsGroup(uid).
+				WithRunAsNonRoot(true).
+				WithPrivileged(false).
+				WithAllowPrivilegeEscalation(true).
+				WithCapabilities(corev1ac.Capabilities().WithDrop("ALL").WithAdd("SETUID", "SETGID")).
+				WithSeccompProfile(corev1ac.SeccompProfile().WithType(corev1.SeccompProfileTypeUnconfined)).
+				WithAppArmorProfile(corev1ac.AppArmorProfile().WithType(corev1.AppArmorProfileTypeUnconfined)).
+				WithProcMount(corev1.UnmaskedProcMount)).
+			WithStartupProbe(corev1ac.Probe().
+				WithExec(corev1ac.ExecAction().WithCommand("docker", "--host", "unix://"+dockerSocketPath, "version")).
+				WithPeriodSeconds(2).
+				WithTimeoutSeconds(5).
+				WithFailureThreshold(90)).
+			WithVolumeMounts(
+				homeMount(),
+				runMount,
+				corev1ac.VolumeMount().WithName(tunVolume).WithMountPath(tunPath),
+			))
+
+	ide.WithVolumeMounts(runMount)
+	// The environment ends with IDE_WORKSPACE (containerEnv); DOCKER_HOST goes right before it and
+	// replaces a value from the template.
+	env := make([]corev1ac.EnvVarApplyConfiguration, 0, len(ide.Env)+1)
+	for _, e := range ide.Env {
+		switch *e.Name {
+		case EnvDockerHost:
+		case EnvWorkspace:
+			env = append(env, *corev1ac.EnvVar().WithName(EnvDockerHost).WithValue("unix://" + dockerSocketPath), e)
+		default:
+			env = append(env, e)
+		}
+	}
+	ide.Env = env
 }
 
 // containerEnv returns the given environment without IDE_WORKSPACE, followed by IDE_WORKSPACE.

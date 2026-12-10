@@ -50,6 +50,9 @@ const testStorageClass = "test-expandable"
 // testPullNamespace holds the pull Secrets of image repositories (FP11-F-07).
 const testPullNamespace = "ide-pull-secrets"
 
+// testDockerImage is the operator's Docker sidecar image (FP12-F-04).
+const testDockerImage = "dockerd:test"
+
 var testGateway = builder.GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-system"}
 
 // testNetwork are the NetworkPolicy settings of the test operator.
@@ -142,6 +145,7 @@ func run(m *testing.M) int {
 		StorageClassName:    testStorageClass,
 		Gateway:             testGateway,
 		PullSecretNamespace: testPullNamespace,
+		DockerImage:         testDockerImage,
 		Now:                 func() time.Time { return fixedNow },
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up Workspace reconciler:", err)

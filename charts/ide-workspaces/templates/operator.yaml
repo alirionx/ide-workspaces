@@ -138,6 +138,7 @@ spec:
             - --envoy-namespace={{ .Values.gateway.envoyNamespace }}
             - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
+            - --docker-image={{ include "ide-workspaces.image" (dict "root" . "image" .Values.operator.dockerImage) }}
           ports:
             - name: probes
               containerPort: 8081

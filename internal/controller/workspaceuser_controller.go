@@ -128,7 +128,11 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, err
 	}
 
-	if err := apply(ctx, r.Client, builder.Namespace(user)); err != nil {
+	docker, err := r.usesDocker(ctx, nsName)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := apply(ctx, r.Client, builder.Namespace(user, docker)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("applying namespace %s: %w", nsName, err)
 	}
 	if err := apply(ctx, r.Client, builder.LimitRange(user, r.LimitRange)); err != nil {
@@ -151,6 +155,22 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	setCondition(&user.Status.Conditions, user.Generation, idev1alpha1.ConditionNamespaceReady,
 		metav1.ConditionTrue, idev1alpha1.ReasonNamespaceReady, "")
 	return ctrl.Result{}, r.patchStatus(ctx, orig, user)
+}
+
+// usesDocker reports whether a workspace of the namespace runs Docker; the namespace then enforces
+// the Pod Security level privileged, which the Docker sidecar needs (FP12-F-03, ADR-0020). A
+// workspace being deleted still counts until it is gone, so its pod is never refused midway.
+func (r *WorkspaceUserReconciler) usesDocker(ctx context.Context, nsName string) (bool, error) {
+	list := &idev1alpha1.WorkspaceList{}
+	if err := r.List(ctx, list, client.InNamespace(nsName)); err != nil {
+		return false, fmt.Errorf("listing the workspaces in %s: %w", nsName, err)
+	}
+	for i := range list.Items {
+		if list.Items[i].Spec.Docker != nil {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // apiServerAddrs returns the addresses of the Kubernetes API server from the EndpointSlices of the
