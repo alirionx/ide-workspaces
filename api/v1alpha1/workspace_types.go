@@ -63,6 +63,18 @@ type WorkspaceSpec struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://') && isURL(self)",message="gitRepo must be an https URL"
 	GitRepo string `json:"gitRepo,omitempty"`
+
+	// dotfilesRepo is cloned into /home/coder/.dotfiles and installed once, on the first start;
+	// public HTTPS repositories only (FP12-F-07).
+	// +optional
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://') && isURL(self)",message="dotfilesRepo must be an https URL"
+	DotfilesRepo string `json:"dotfilesRepo,omitempty"`
+
+	// docker runs Docker inside the workspace with these sidecar resources; copied from the
+	// template at creation and on a template switch (FP12-F-02, ADR-0020).
+	// +optional
+	Docker *DockerSpec `json:"docker,omitempty"`
 }
 
 // WorkspaceResources are the CPU and memory of a workspace.
@@ -110,7 +122,8 @@ type WorkspaceStatus struct {
 	// +optional
 	URL string `json:"url,omitempty"`
 
-	// updateAvailable is true when the template now points to another image.
+	// updateAvailable is true when the template now points to another image or another Docker
+	// setting (FP12-F-02).
 	// +optional
 	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 

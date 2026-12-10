@@ -1,0 +1,21 @@
+# A template with Docker inside its workspaces: rootless dockerd in a sidecar with fixed resources
+# (FP12-F-01, ADR-0020). The nodes need Kubernetes v1.36+ and ID-mapped mounts (install guide).
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: docker
+spec:
+  displayName: Docker
+  description: The base image with Docker inside the workspace
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  defaults:
+    cpu: "1"
+    memory: 2Gi
+    storage: 20Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+    storage: 50Gi
+  docker:
+    cpu: "2"
+    memory: 4Gi

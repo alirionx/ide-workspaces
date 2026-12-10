@@ -8,6 +8,7 @@ spec:
   displayName: Alice Example
   email: alice@example.org
   role: user
+  dotfilesRepo: https://git.example.org/alice/dotfiles.git
   auth:
     type: oidc
     oidc:

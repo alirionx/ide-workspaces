@@ -58,6 +58,43 @@ spec:
           spec:
             description: spec defines the desired state of the Workspace.
             properties:
+              docker:
+                description: |-
+                  docker runs Docker inside the workspace with these sidecar resources; copied from the
+                  template at creation and on a template switch (FP12-F-02, ADR-0020).
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu in cores, e.g. "2" or "500m".
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory, e.g. 4Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                required:
+                - cpu
+                - memory
+                type: object
+                x-kubernetes-validations:
+                - message: docker.cpu must be greater than 0
+                  rule: quantity(string(self.cpu)).isGreaterThan(quantity('0'))
+                - message: docker.memory must be greater than 0
+                  rule: quantity(string(self.memory)).isGreaterThan(quantity('0'))
+              dotfilesRepo:
+                description: |-
+                  dotfilesRepo is cloned into /home/coder/.dotfiles and installed once, on the first start;
+                  public HTTPS repositories only (FP12-F-07).
+                maxLength: 2048
+                type: string
+                x-kubernetes-validations:
+                - message: dotfilesRepo must be an https URL
+                  rule: self.startsWith('https://') && isURL(self)
               gitRepo:
                 description: gitRepo is cloned into /home/coder/project on the first
                   start; public HTTPS repositories only.
@@ -227,8 +264,9 @@ spec:
                 - Failed
                 type: string
               updateAvailable:
-                description: updateAvailable is true when the template now points
-                  to another image.
+                description: |-
+                  updateAvailable is true when the template now points to another image or another Docker
+                  setting (FP12-F-02).
                 type: boolean
               url:
                 description: url is the workspace's URL.

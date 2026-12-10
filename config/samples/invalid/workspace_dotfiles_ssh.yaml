@@ -1,0 +1,15 @@
+# expect: dotfilesRepo must be an https URL
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: dotfiles-ssh
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: base
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "1"
+    memory: 2Gi
+  storage: 20Gi
+  dotfilesRepo: git@github.com:alice/dotfiles.git

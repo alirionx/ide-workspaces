@@ -1,0 +1,17 @@
+# expect: docker.cpu must be greater than 0
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: docker-zero-cpu
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: docker
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  resources:
+    cpu: "1"
+    memory: 2Gi
+  storage: 20Gi
+  docker:
+    cpu: "0"
+    memory: 4Gi

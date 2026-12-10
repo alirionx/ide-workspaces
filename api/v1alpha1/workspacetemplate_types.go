@@ -66,6 +66,25 @@ type WorkspaceTemplateSpec struct {
 	// +kubebuilder:validation:MaxLength=40
 	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$')",message="imageRepository must be the name of an image repository"
 	ImageRepository string `json:"imageRepository,omitempty"`
+
+	// docker enables Docker inside the template's workspaces: a rootless dockerd in a sidecar with
+	// these fixed resources (FP12-F-01, ADR-0020). New workspaces and template switches copy it.
+	// +optional
+	Docker *DockerSpec `json:"docker,omitempty"`
+}
+
+// DockerSpec are the fixed CPU and memory of the Docker sidecar; requests equal limits, and all
+// containers started inside the workspace share them (ADR-0020).
+// +kubebuilder:validation:XValidation:rule="quantity(string(self.cpu)).isGreaterThan(quantity('0'))",message="docker.cpu must be greater than 0"
+// +kubebuilder:validation:XValidation:rule="quantity(string(self.memory)).isGreaterThan(quantity('0'))",message="docker.memory must be greater than 0"
+type DockerSpec struct {
+	// cpu in cores, e.g. "2" or "500m".
+	// +required
+	CPU resource.Quantity `json:"cpu"`
+
+	// memory, e.g. 4Gi.
+	// +required
+	Memory resource.Quantity `json:"memory"`
 }
 
 // TemplateResources are CPU, memory and storage of a template.
@@ -107,6 +126,7 @@ type EnvVar struct {
 // +kubebuilder:printcolumn:name="Image",type=string,JSONPath=`.spec.image`,priority=1
 // +kubebuilder:printcolumn:name="Deprecated",type=boolean,JSONPath=`.spec.deprecated`
 // +kubebuilder:printcolumn:name="Repository",type=string,JSONPath=`.spec.imageRepository`,priority=1
+// +kubebuilder:printcolumn:name="Docker CPU",type=string,JSONPath=`.spec.docker.cpu`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="quantity(string(self.spec.defaults.cpu)).compareTo(quantity(string(self.spec.limits.cpu))) <= 0",message="defaults.cpu must not exceed limits.cpu"
 // +kubebuilder:validation:XValidation:rule="quantity(string(self.spec.defaults.memory)).compareTo(quantity(string(self.spec.limits.memory))) <= 0",message="defaults.memory must not exceed limits.memory"

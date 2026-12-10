@@ -31,6 +31,10 @@ spec:
       name: Repository
       priority: 1
       type: string
+    - jsonPath: .spec.docker.cpu
+      name: Docker CPU
+      priority: 1
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -110,6 +114,34 @@ spec:
                 maxLength: 100
                 minLength: 1
                 type: string
+              docker:
+                description: |-
+                  docker enables Docker inside the template's workspaces: a rootless dockerd in a sidecar with
+                  these fixed resources (FP12-F-01, ADR-0020). New workspaces and template switches copy it.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu in cores, e.g. "2" or "500m".
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory, e.g. 4Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                required:
+                - cpu
+                - memory
+                type: object
+                x-kubernetes-validations:
+                - message: docker.cpu must be greater than 0
+                  rule: quantity(string(self.cpu)).isGreaterThan(quantity('0'))
+                - message: docker.memory must be greater than 0
+                  rule: quantity(string(self.memory)).isGreaterThan(quantity('0'))
               env:
                 description: env is set in the workspace container.
                 items:

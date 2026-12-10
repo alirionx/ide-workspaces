@@ -1,0 +1,20 @@
+# A workspace of alice with Docker and her dotfiles, as the web UI creates it from the template
+# "docker" (FP12-F-02, FP12-F-07).
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: Workspace
+metadata:
+  name: containers
+  namespace: ws-alice
+spec:
+  owner: alice
+  template: docker
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  running: true
+  resources:
+    cpu: "1"
+    memory: 2Gi
+  storage: 20Gi
+  dotfilesRepo: https://git.example.org/alice/dotfiles.git
+  docker:
+    cpu: "2"
+    memory: 4Gi

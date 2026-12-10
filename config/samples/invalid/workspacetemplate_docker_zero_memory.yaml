@@ -1,0 +1,19 @@
+# expect: docker.memory must be greater than 0
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: docker-zero-memory
+spec:
+  displayName: Docker without memory
+  image: ghcr.io/alirionx/ide-workspaces-devbox-base:latest
+  defaults:
+    cpu: "1"
+    memory: 2Gi
+    storage: 10Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+    storage: 50Gi
+  docker:
+    cpu: "1"
+    memory: "0"

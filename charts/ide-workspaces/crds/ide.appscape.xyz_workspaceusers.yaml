@@ -126,6 +126,15 @@ spec:
                 description: displayName is the name shown in the UI.
                 maxLength: 100
                 type: string
+              dotfilesRepo:
+                description: |-
+                  dotfilesRepo is the user's dotfiles repository, prefilled for new workspaces; public HTTPS
+                  repositories only (FP12-F-08).
+                maxLength: 2048
+                type: string
+                x-kubernetes-validations:
+                - message: dotfilesRepo must be an https URL
+                  rule: self.startsWith('https://') && isURL(self)
               email:
                 description: email is the user's email address, informational only;
                   accounts are never linked by email.

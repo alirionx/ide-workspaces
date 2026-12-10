@@ -1,0 +1,13 @@
+# expect: dotfilesRepo must be an https URL
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: bob
+spec:
+  role: user
+  dotfilesRepo: http://git.example.org/bob/dotfiles.git
+  auth:
+    type: oidc
+    oidc:
+      issuer: https://login.example.org
+      subject: bob

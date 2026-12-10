@@ -69,6 +69,13 @@ type WorkspaceUserSpec struct {
 	// auth is the user's single auth source.
 	// +required
 	Auth UserAuth `json:"auth"`
+
+	// dotfilesRepo is the user's dotfiles repository, prefilled for new workspaces; public HTTPS
+	// repositories only (FP12-F-08).
+	// +optional
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://') && isURL(self)",message="dotfilesRepo must be an https URL"
+	DotfilesRepo string `json:"dotfilesRepo,omitempty"`
 }
 
 // UserAuth is the auth source of a user; exactly the block matching type is set.
