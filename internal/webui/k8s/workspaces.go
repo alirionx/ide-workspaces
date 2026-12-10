@@ -18,13 +18,16 @@ package k8s
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -98,15 +101,66 @@ func (s *Store) ListAllWorkspaces(ctx context.Context) ([]idev1alpha1.Workspace,
 func (s *Store) CreateWorkspace(ctx context.Context, ws *idev1alpha1.Workspace, dryRun bool) error {
 	opts := []client.CreateOption{client.FieldOwner(FieldManager)}
 	if dryRun {
-		opts = append(opts, client.DryRunAll)
+		return s.Client.Create(ctx, ws, append(opts, client.DryRunAll)...)
 	}
-	return s.Client.Create(ctx, ws, opts...)
+	if err := s.Client.Create(ctx, ws, opts...); err != nil {
+		return err
+	}
+	// ApplyWorkspace repeats this when it fails here; the workspace exists either way.
+	_ = s.adoptCreatedFields(ctx, ws)
+	return nil
+}
+
+// adoptCreatedFields turns the web UI's ownership of the fields it set at creation into the
+// ownership of its server-side apply (FP12-F-02). A create records them as an Update; a later
+// apply that leaves a field out gives up only fields its Apply entry owns, so it could never
+// remove, e.g., the Docker setting of a template switch or a cleared Git repository. It changes
+// only the operation of the web UI's Update entry, and only while the web UI has no Apply entry
+// yet: the state right after CreateWorkspace. The JSON patch tests the entry it changes, so a
+// stale ws fails instead of changing another entry.
+func (s *Store) adoptCreatedFields(ctx context.Context, ws *idev1alpha1.Workspace) error {
+	update := -1
+	for i, m := range ws.ManagedFields {
+		if m.Manager != FieldManager || m.Subresource != "" {
+			continue
+		}
+		if m.Operation == metav1.ManagedFieldsOperationApply {
+			return nil
+		}
+		if m.Operation == metav1.ManagedFieldsOperationUpdate {
+			update = i
+		}
+	}
+	if update < 0 {
+		return nil
+	}
+	type op struct {
+		Op    string `json:"op"`
+		Path  string `json:"path"`
+		Value any    `json:"value"`
+	}
+	entry := fmt.Sprintf("/metadata/managedFields/%d", update)
+	patch, err := json.Marshal([]op{
+		{"test", entry + "/manager", FieldManager},
+		{"test", entry + "/operation", metav1.ManagedFieldsOperationUpdate},
+		{"replace", entry + "/operation", metav1.ManagedFieldsOperationApply},
+	})
+	if err != nil {
+		return err
+	}
+	return s.Client.Patch(ctx, ws, client.RawPatch(types.JSONPatchType, patch), client.FieldOwner(FieldManager))
 }
 
 // ApplyWorkspace applies the web UI's part of a workspace with server-side apply (FP5-F-12): the
 // whole spec and the annotations the web UI sets. Fields left out are given up, so callers always
 // pass the complete desired state. With dryRun nothing is stored. It returns the result.
 func (s *Store) ApplyWorkspace(ctx context.Context, ws *idev1alpha1.Workspace, dryRun bool) (*idev1alpha1.Workspace, error) {
+	live := &idev1alpha1.Workspace{}
+	if err := s.Client.Get(ctx, client.ObjectKeyFromObject(ws), live); err == nil {
+		if err := s.adoptCreatedFields(ctx, live); err != nil {
+			return nil, fmt.Errorf("taking over the fields set at creation: %w", err)
+		}
+	}
 	spec, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&ws.Spec)
 	if err != nil {
 		return nil, err

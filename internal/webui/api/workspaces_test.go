@@ -157,7 +157,7 @@ func newWorkspaceEnv(t *testing.T) (*env, *Hub) {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
 		WithStatusSubresource(&idev1alpha1.WorkspaceUser{}, &idev1alpha1.Workspace{}).
 		WithIndex(&idev1alpha1.WorkspaceUser{}, k8s.OIDCIdentityIndex, k8s.IndexOIDCIdentity).
-		WithInterceptorFuncs(interceptor.Funcs{Apply: dryRunApply}).Build()
+		WithInterceptorFuncs(interceptor.Funcs{Apply: dryRunApply}).WithReturnManagedFields().Build()
 	store := &k8s.Store{Client: c, SystemNamespace: testSystemNS, Logs: fakeLogs{}}
 	codec, err := auth.NewCodec([]byte(strings.Repeat("k", auth.MasterKeyLength)))
 	if err != nil {
