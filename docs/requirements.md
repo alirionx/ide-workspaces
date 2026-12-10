@@ -761,6 +761,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Templates from Helm and the UI | Templates of the Helm values are read-only in the UI; templates created in the UI are fully editable (FP-8, ADR-0017, 2026-12-08) |
 | Retiring templates | `spec.deprecated` hides a template for new workspaces; existing ones keep it; delete only while unused (FP-8, ADR-0017, 2026-12-08) |
 | Order after FP-8 | FP-11 image management (stage 1) before FP-12; the user's choice (2026-12-09) |
+| Order after FP-11 | FP-12 developer extras next, as planned; FP-15 image components is placed in the order afterwards. The user's choice (2026-12-10) |
 | Image management stages | Stage 1 (FP-11): link repositories, bootstrap the workflow, edit images from the base image and Dev Container Features, build status, rebuild, use in templates, pull secrets; stage 2 (FP-15): own components, catalog search, impact view, webhooks, GitHub App (ADR-0019, 2026-12-09) |
 | Git providers in FP-11 | GitHub with a fine-grained PAT and Gitea with an access token, behind one interface; the GitHub App follows in FP-15 (ADR-0019, 2026-12-09) |
 | Build status | The web UI polls the provider's Actions API on demand instead of receiving webhooks, so it works on kind and behind firewalls (ADR-0019, 2026-12-09) |
