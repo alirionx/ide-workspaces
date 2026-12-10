@@ -138,8 +138,34 @@ describe('TemplatesView (FP8-F-07 to FP8-F-09)', () => {
       limits: { cpu: '8', memory: '8Gi', storage: '50Gi' },
       env: [{ name: 'TZ', value: 'UTC' }],
       deprecated: false,
+      docker: null,
     });
     expect(wrapper.find('[data-testid="template-rust"]').exists()).toBe(true);
+  });
+
+  it('enables Docker with its resources and shows it (FP12-F-01)', async () => {
+    const docker = { cpu: '3', memory: '4Gi' };
+    const fetch = mockRoutes({
+      'GET /api/admin/templates': [200, [tmpl('go')]],
+      'PATCH /api/admin/templates/go': [200, tmpl('go', { docker })],
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="docker"]').exists()).toBe(false);
+
+    await wrapper.get('[data-testid="actions-go"]').trigger('click');
+    await flushPromises();
+    document.body.querySelector<HTMLElement>('.v-list-item')?.click();
+    await flushPromises();
+    expect(q('field-docker-cpu')).toBeNull();
+    q('field-docker')?.querySelector('input')?.click();
+    await nextTick();
+    await type('field-docker-cpu', '3');
+    q('save-template')?.click();
+    await flushPromises();
+
+    expect(bodyOf(fetch, 'PATCH', '/api/admin/templates/go')).toMatchObject({ docker });
+    expect(wrapper.find('[data-testid="docker"]').exists()).toBe(true);
   });
 
   it('shows the refusal of the server in the dialog', async () => {

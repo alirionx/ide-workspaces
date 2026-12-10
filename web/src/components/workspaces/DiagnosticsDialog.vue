@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { mdiRefresh } from '@mdi/js';
 import { ref, watch } from 'vue';
-import { workspacesApiFor, type Diagnostics, type Workspace } from '../../api/workspaces';
+import {
+  workspacesApiFor,
+  type ContainerLog,
+  type Diagnostics,
+  type Workspace,
+} from '../../api/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
 
 // Events of the workspace's resources and the last lines of its containers' logs (FP5-F-08).
@@ -30,6 +35,19 @@ watch(open, (value) => {
   data.value = null;
   void load();
 });
+
+// What each container of a workspace pod does; the Docker sidecar is an init container that keeps
+// running (FP12-F-06).
+const containerTitles: Record<string, string> = {
+  'git-clone': 'First clone',
+  dotfiles: 'Dotfiles',
+  docker: 'Docker daemon',
+  ide: 'code-server',
+};
+
+function logTitle(l: ContainerLog): string {
+  return containerTitles[l.container] ?? (l.init ? 'Init container' : 'Container');
+}
 
 const headers = [
   { title: 'Last seen', key: 'lastSeen' },
@@ -86,8 +104,7 @@ const headers = [
           <v-expansion-panels v-else multiple variant="accordion" data-testid="logs">
             <v-expansion-panel v-for="l in data.logs" :key="l.container">
               <v-expansion-panel-title>
-                {{ l.init ? 'First clone (init container)' : 'code-server' }} ·
-                {{ l.container }}
+                {{ logTitle(l) }} · {{ l.container }}
               </v-expansion-panel-title>
               <v-expansion-panel-text>
                 <v-alert v-if="l.error" type="info" variant="tonal" density="compact" class="mb-2">

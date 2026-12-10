@@ -12,7 +12,7 @@ import { onMounted, ref } from 'vue';
 import { templatesApi, type AdminTemplate } from '../api/templates';
 import ErrorAlert from '../components/ErrorAlert.vue';
 import TemplateDialog from '../components/templates/TemplateDialog.vue';
-import { shortImage } from '../components/workspaces/phase';
+import { dockerLabel, shortImage } from '../components/workspaces/phase';
 
 // The template administration for admins (FP8-F-07 to FP8-F-09): templates of the chart are
 // read-only (FP8-F-08); a template in use can be deprecated but not deleted. The server enforces
@@ -156,6 +156,17 @@ function triple(r: { cpu: string; memory: string; storage: string }): string {
         </v-chip>
         <v-chip v-if="item.deprecated" size="small" label color="warning" data-testid="deprecated">
           Deprecated
+        </v-chip>
+        <v-chip
+          v-if="item.docker"
+          size="small"
+          label
+          color="info"
+          variant="tonal"
+          :title="dockerLabel(item.docker)"
+          data-testid="docker"
+        >
+          Docker
         </v-chip>
         <span v-if="!item.managedByHelm && !item.deprecated">Active</span>
       </div>

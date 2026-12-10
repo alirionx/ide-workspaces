@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   mdiAccountCircle,
+  mdiAccountCog,
   mdiAccountGroup,
   mdiKeyVariant,
   mdiLogout,
@@ -112,6 +113,12 @@ async function signOut(everywhere: boolean): Promise<void> {
               :subtitle="auth.me.email || roleTitle(auth.me.role)"
             />
             <v-divider />
+            <v-list-item
+              :prepend-icon="mdiAccountCog"
+              title="Account"
+              :to="{ name: 'account' }"
+              data-testid="nav-account"
+            />
             <v-list-item
               v-if="auth.me.authType === 'local'"
               :prepend-icon="mdiKeyVariant"

@@ -160,8 +160,9 @@ func (a *Workspaces) diagnostics(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// podLogs reads the last lines of the init container (the first clone) and of code-server. A
-// container that has not started has no log; the error says why, e.g. a failing image pull.
+// podLogs reads the last lines of the init containers (first clone, dotfiles, the Docker sidecar,
+// FP12-F-06) and of code-server. A container that has not started has no log; the error says why,
+// e.g. a failing image pull.
 func (a *Workspaces) podLogs(r *http.Request, pod *corev1.Pod) []LogResponse {
 	logs := make([]LogResponse, 0, len(pod.Spec.InitContainers)+len(pod.Spec.Containers))
 	read := func(name string, init bool) {

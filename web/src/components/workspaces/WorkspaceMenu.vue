@@ -53,7 +53,7 @@ const emit = defineEmits<{
       <v-list-item
         v-if="workspace.updateAvailable"
         :prepend-icon="mdiArrowUpBoldCircleOutline"
-        title="Update the image"
+        title="Update from the template"
         :disabled="workspace.deleting"
         @click="emit('change', 'image')"
       />

@@ -7,7 +7,7 @@ import ErrorAlert from '../ErrorAlert.vue';
 
 // Creates a template, or edits one created in the UI (FP8-F-07). The server validates every field
 // and answers with a readable message (422); templates of the chart never reach this dialog
-// (FP8-F-08).
+// (FP8-F-08). Docker is enabled per template with the sidecar's fixed resources (FP12-F-01).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ template: AdminTemplate | null }>();
 const emit = defineEmits<{ saved: [t: AdminTemplate] }>();
@@ -23,6 +23,9 @@ const defaults = ref<Resources>(empty());
 const limits = ref<Resources>(empty());
 const env = ref<EnvVar[]>([]);
 const deprecated = ref(false);
+const docker = ref(false);
+const dockerCPU = ref('');
+const dockerMemory = ref('');
 const busy = ref(false);
 const error = ref<unknown>(null);
 
@@ -34,7 +37,8 @@ const valid = computed(
   () =>
     (editing.value || nameRule(name.value) === true) &&
     displayName.value.trim() !== '' &&
-    image.value.trim() !== '',
+    image.value.trim() !== '' &&
+    (!docker.value || (dockerCPU.value.trim() !== '' && dockerMemory.value.trim() !== '')),
 );
 
 watch(open, (value) => {
@@ -48,6 +52,9 @@ watch(open, (value) => {
   limits.value = t ? { ...t.limits } : { cpu: '4', memory: '8Gi', storage: '50Gi' };
   env.value = t ? t.env.map((e) => ({ ...e })) : [];
   deprecated.value = t?.deprecated ?? false;
+  docker.value = !!t?.docker;
+  dockerCPU.value = t?.docker?.cpu ?? '2';
+  dockerMemory.value = t?.docker?.memory ?? '4Gi';
   error.value = null;
 });
 
@@ -68,6 +75,7 @@ async function save(): Promise<void> {
     limits: limits.value,
     env: env.value.filter((e) => e.name.trim() !== ''),
     deprecated: deprecated.value,
+    docker: docker.value ? { cpu: dockerCPU.value, memory: dockerMemory.value } : null,
   };
   try {
     const saved = props.template
@@ -185,6 +193,34 @@ async function save(): Promise<void> {
             size="small"
             :aria-label="`Remove ${e.name || 'the variable'}`"
             @click="env.splice(i, 1)"
+          />
+        </div>
+
+        <v-switch
+          v-model="docker"
+          label="Docker"
+          color="primary"
+          hint="Runs a rootless Docker daemon next to each workspace, so users can run docker and docker compose. It needs nodes with Kubernetes 1.36 or later and user namespaces (install guide). Workspaces using the template are offered the change. Default: off."
+          persistent-hint
+          class="mt-4"
+          data-testid="field-docker"
+        />
+        <div v-if="docker" class="d-flex flex-wrap ga-3 mt-2">
+          <v-text-field
+            v-model="dockerCPU"
+            label="Docker CPU"
+            hint="Fixed CPU of the Docker daemon and all its containers, in addition to the workspace's; e.g. 2 or 500m. Default: 2."
+            persistent-hint
+            class="resource-field"
+            data-testid="field-docker-cpu"
+          />
+          <v-text-field
+            v-model="dockerMemory"
+            label="Docker memory"
+            hint="Fixed memory of the Docker daemon and all its containers, in addition to the workspace's; e.g. 4Gi. Default: 4Gi."
+            persistent-hint
+            class="resource-field"
+            data-testid="field-docker-memory"
           />
         </div>
 

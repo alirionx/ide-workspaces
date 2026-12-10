@@ -7,6 +7,12 @@ export interface Resources {
   storage: string;
 }
 
+// The fixed resources of the Docker sidecar (FP12-F-01).
+export interface DockerResources {
+  cpu: string;
+  memory: string;
+}
+
 export interface Template {
   name: string;
   displayName: string;
@@ -14,6 +20,8 @@ export interface Template {
   image: string;
   defaults: Resources;
   limits: Resources;
+  // Set when the template's workspaces run Docker (FP12-F-01).
+  docker?: DockerResources;
   // Refused for new workspaces and template switches (FP8-F-09).
   deprecated: boolean;
 }
@@ -35,6 +43,10 @@ export interface Workspace {
   running: boolean;
   resources: Resources;
   gitRepo?: string;
+  // Applied once at the first start; read-only afterwards (FP12-F-07).
+  dotfilesRepo?: string;
+  // Set when the workspace runs Docker (FP12-F-02).
+  docker?: DockerResources;
   phase: Phase;
   host: string;
   url: string;
@@ -69,6 +81,8 @@ export interface CreateWorkspaceRequest {
   memory?: string;
   storage?: string;
   gitRepo?: string;
+  // Prefilled with the owner's setting (FP12-F-08).
+  dotfilesRepo?: string;
   adoptVolume?: boolean;
 }
 

@@ -12,6 +12,8 @@ export interface User {
   mustChangePassword: boolean;
   namespace?: string;
   namespaceReady: boolean;
+  // Prefilled when an admin creates a workspace for the user (FP12-F-08).
+  dotfilesRepo?: string;
   lastLogin?: string;
   createdAt: string;
 }
@@ -35,6 +37,7 @@ const path = (username: string) => `/api/users/${encodeURIComponent(username)}`;
 
 export const usersApi = {
   list: () => getJSON<User[]>('/api/users'),
+  get: (username: string) => getJSON<User>(path(username)),
   create: (req: CreateUserRequest) => request<User>('POST', '/api/users', req),
   update: (username: string, req: UpdateUserRequest) => request<User>('PATCH', path(username), req),
   resetPassword: (username: string, password: string) =>

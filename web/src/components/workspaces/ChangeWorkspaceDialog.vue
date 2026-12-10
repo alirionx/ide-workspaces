@@ -9,6 +9,7 @@ import {
 } from '../../api/workspaces';
 import { useWorkspacesStore } from '../../stores/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
+import { dockerLabel, sameDocker } from './phase';
 import ResourceFields from './ResourceFields.vue';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
@@ -16,7 +17,8 @@ const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 export type ChangeMode = 'resources' | 'image' | 'template' | 'settings';
 
 // Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
-// (NF-09). Resize (FP5-F-06), image update and template switch (FP5-F-05), settings (FP5-F-07).
+// (NF-09). Resize (FP5-F-06), update from the template and template switch (FP5-F-05, with the
+// template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08).
 const open = defineModel<boolean>({ required: true });
 // owner: change another user's workspace through the admin routes (FP8-F-03).
 const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode; owner?: string }>();
@@ -26,7 +28,7 @@ const store = useWorkspacesStore();
 
 const titles: Record<ChangeMode, string> = {
   resources: 'Change resources',
-  image: 'Update the image',
+  image: 'Update from the template',
   template: 'Switch the template',
   settings: 'Settings',
 };
@@ -50,6 +52,13 @@ const targetTemplate = computed(() =>
     props.mode === 'template' ? templateName.value : (ws.value?.template ?? ''),
   ),
 );
+// The Docker setting the change brings, when it differs from the workspace's (FP12-F-02).
+const dockerChange = computed(() => {
+  if (!ws.value || props.mode === 'resources' || props.mode === 'settings') return null;
+  const target = targetTemplate.value;
+  if (!target || sameDocker(target.docker, ws.value.docker)) return null;
+  return { from: ws.value.docker, to: target.docker };
+});
 // Deprecated templates are not offered for a switch (FP8-F-09).
 const otherTemplates = computed(() =>
   store.templates.filter((t) => t.name !== ws.value?.template && !t.deprecated),
@@ -155,9 +164,9 @@ async function apply(): Promise<void> {
           </v-alert>
 
           <template v-if="mode === 'image'">
-            <p class="text-body-2 mb-2">The template {{ ws.template }} now uses a newer image:</p>
-            <p class="text-body-2">
-              <code>{{ ws.image }}</code> → <code>{{ currentTemplate?.image }}</code>
+            <p class="text-body-2 mb-2">The template {{ ws.template }} has changed:</p>
+            <p v-if="currentTemplate && currentTemplate.image !== ws.image" class="text-body-2">
+              Image: <code>{{ ws.image }}</code> → <code>{{ currentTemplate.image }}</code>
             </p>
             <p class="text-body-2 mt-2">Your home directory is kept.</p>
           </template>
@@ -182,12 +191,37 @@ async function apply(): Promise<void> {
             />
           </template>
 
+          <v-alert
+            v-if="dockerChange"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mt-4"
+            data-testid="docker-change"
+          >
+            {{ dockerLabel(dockerChange.from) }} → {{ dockerLabel(dockerChange.to) }}.
+            <template v-if="!dockerChange.to">
+              Docker's images and volumes stay in ~/.local/share/docker and keep using space in your
+              home; run <code>docker system prune -a --volumes</code> first if you no longer need
+              them.
+            </template>
+          </v-alert>
+
           <template v-if="mode === 'settings'">
             <v-text-field
               v-model="gitRepo"
               label="Git repository"
               hint="Public https:// repository, cloned into ~/project at the next start, but only while that folder is empty. Default: none."
               persistent-hint
+              class="mb-3"
+            />
+            <v-text-field
+              :model-value="ws.dotfilesRepo || 'none'"
+              label="Dotfiles repository"
+              hint="Applied once at the first start and therefore read-only; the log is in ~/.dotfiles.log. Change the default for new workspaces under Account."
+              persistent-hint
+              readonly
+              data-testid="field-dotfiles"
             />
           </template>
         </template>

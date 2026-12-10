@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { usersApi } from '../../api/users';
+import { useAuthStore } from '../../stores/auth';
 import {
   workspacesApiFor,
   type Preview,
@@ -14,9 +15,11 @@ import ResourceFields from './ResourceFields.vue';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
-// The create wizard (FP5-F-03): template, then name, resources and Git repository with a live check
-// through the server's dry run (host preview, retained volume), then the resulting Workspace.
-// Admins may create the workspace for another user (FP8-F-04).
+// The create wizard (FP5-F-03): template, then name, resources, Git and dotfiles repository with a
+// live check through the server's dry run (host preview, retained volume), then the resulting
+// Workspace. Admins may create the workspace for another user (FP8-F-04). The dotfiles repository
+// is prefilled with the owner's setting (FP12-F-08); a template with Docker is pointed out
+// (FP12-F-06).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{
   // Reuse the retained volume of this name (FP5-F-09).
@@ -29,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{ created: [ws: Workspace] }>();
 
 const store = useWorkspacesStore();
+const auth = useAuthStore();
 
 // Wait this long after the last keystroke before asking the server.
 const previewDelay = 400;
@@ -36,10 +40,13 @@ const previewDelay = 400;
 const step = ref(1);
 const chosenOwner = ref<string | null>(null);
 const owners = ref<string[]>([]);
+// The dotfiles repositories of the users an admin may choose, for the prefill (FP12-F-08).
+const ownerDotfiles = ref<Record<string, string>>({});
 const template = ref<Template | null>(null);
 const name = ref('');
 const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
 const gitRepo = ref('');
+const dotfilesRepo = ref('');
 const adoptVolume = ref(false);
 
 const preview = ref<Preview | null>(null);
@@ -59,6 +66,7 @@ const request = computed(() => ({
   memory: resources.value.memory,
   storage: resources.value.storage,
   gitRepo: gitRepo.value.trim(),
+  dotfilesRepo: dotfilesRepo.value.trim(),
   adoptVolume: adoptVolume.value,
 }));
 
@@ -78,18 +86,28 @@ watch(open, async (value) => {
   template.value = null;
   name.value = props.reuse ?? '';
   gitRepo.value = '';
+  dotfilesRepo.value = props.owner ? '' : (auth.me?.dotfilesRepo ?? '');
   adoptVolume.value = !!props.reuse;
   preview.value = previewError.value = error.value = loadError.value = null;
   try {
     await store.loadTemplates();
     if (props.chooseOwner) {
-      owners.value = (await usersApi.list())
-        .filter((u) => !u.disabled && u.namespaceReady)
-        .map((u) => u.username);
+      const users = (await usersApi.list()).filter((u) => !u.disabled && u.namespaceReady);
+      owners.value = users.map((u) => u.username);
+      ownerDotfiles.value = Object.fromEntries(
+        users.map((u) => [u.username, u.dotfilesRepo ?? '']),
+      );
+    } else if (props.owner) {
+      dotfilesRepo.value = (await usersApi.get(props.owner)).dotfilesRepo ?? '';
     }
   } catch (e) {
     loadError.value = e;
   }
+});
+
+// An admin choosing the owner gets that user's dotfiles repository (FP12-F-08).
+watch(chosenOwner, (owner) => {
+  if (props.chooseOwner && owner) dotfilesRepo.value = ownerDotfiles.value[owner] ?? '';
 });
 
 function choose(t: Template): void {
@@ -171,6 +189,17 @@ function formatDate(value?: string): string {
               @click="choose(t)"
             >
               <template #append>
+                <v-chip
+                  v-if="t.docker"
+                  size="x-small"
+                  label
+                  color="info"
+                  variant="tonal"
+                  class="mr-2"
+                  data-testid="template-docker"
+                >
+                  Docker
+                </v-chip>
                 <span class="text-caption text-medium-emphasis">
                   up to {{ t.limits.cpu }} CPU · {{ t.limits.memory }} · {{ t.limits.storage }}
                 </span>
@@ -190,6 +219,19 @@ function formatDate(value?: string): string {
             Template <strong>{{ template.displayName }}</strong>
             <v-btn variant="text" size="small" @click="step = 1">Change</v-btn>
           </p>
+          <v-alert
+            v-if="template.docker"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-4"
+            data-testid="docker-hint"
+          >
+            This template includes Docker: <code>docker</code> and <code>docker compose</code> work
+            in the terminal. The Docker daemon gets {{ template.docker.cpu }} CPU and
+            {{ template.docker.memory }} memory in addition to the resources below; images and
+            volumes are stored in the home volume and count against its size.
+          </v-alert>
           <v-text-field
             v-model="name"
             label="Name"
@@ -234,6 +276,14 @@ function formatDate(value?: string): string {
             hint="Public https:// repository, cloned into ~/project on the first start while that folder is empty. Default: none."
             persistent-hint
             class="mb-3"
+          />
+          <v-text-field
+            v-model="dotfilesRepo"
+            label="Dotfiles repository"
+            hint="Public https:// repository with your shell and tool settings, applied once at the first start: its install script runs, or its dotfiles are linked into your home. Default: the setting of your account."
+            persistent-hint
+            class="mb-3"
+            data-testid="field-dotfiles"
           />
           <ErrorAlert :error="previewError" data-testid="preview-error" />
         </template>

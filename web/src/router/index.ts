@@ -31,6 +31,11 @@ export const router = createRouter({
       meta: { public: true },
     },
     {
+      path: '/account',
+      name: 'account',
+      component: () => import('../views/AccountView.vue'),
+    },
+    {
       path: '/account/password',
       name: 'change-password',
       component: () => import('../views/ChangePasswordView.vue'),

@@ -23,6 +23,19 @@ export function problem(ws: Workspace): string {
   return failed?.message ?? '';
 }
 
+// dockerLabel describes the Docker setting of a template or workspace (FP12-F-06).
+export function dockerLabel(docker?: { cpu: string; memory: string }): string {
+  return docker ? `Docker with ${docker.cpu} CPU · ${docker.memory}` : 'no Docker';
+}
+
+// sameDocker reports whether two Docker settings are equal (FP12-F-02).
+export function sameDocker(
+  a?: { cpu: string; memory: string },
+  b?: { cpu: string; memory: string },
+): boolean {
+  return a?.cpu === b?.cpu && a?.memory === b?.memory;
+}
+
 // shortImage drops the registry and the digest, e.g. ghcr.io/org/devbox:1.2@sha256:… → devbox:1.2.
 export function shortImage(image: string): string {
   const withoutDigest = image.split('@')[0] ?? image;

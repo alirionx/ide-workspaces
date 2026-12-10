@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { authApi, type AuthConfig, type Me } from '../api/auth';
+import { authApi, type AuthConfig, type Me, type UpdateMeRequest } from '../api/auth';
 import { ApiError, setCsrfToken } from '../api/client';
 
 // The signed-in user (FP4-F-13). The session itself is an HttpOnly cookie; the app only knows
@@ -49,6 +49,13 @@ export const useAuthStore = defineStore('auth', () => {
     return result;
   }
 
+  // updateSettings changes the own settings (FP12-F-08).
+  async function updateSettings(req: UpdateMeRequest): Promise<Me> {
+    const result = await authApi.updateMe(req);
+    setMe(result);
+    return result;
+  }
+
   async function logout(): Promise<void> {
     try {
       await authApi.logout();
@@ -79,6 +86,7 @@ export const useAuthStore = defineStore('auth', () => {
     loadConfig,
     login,
     changePassword,
+    updateSettings,
     logout,
     logoutEverywhere,
     forget,

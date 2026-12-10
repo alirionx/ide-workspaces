@@ -2,7 +2,7 @@
 import { mdiArrowUpBoldCircleOutline, mdiOpenInNew, mdiPlay, mdiStop } from '@mdi/js';
 import { computed } from 'vue';
 import type { Workspace } from '../../api/workspaces';
-import { phaseInfo, problem, shortImage } from './phase';
+import { dockerLabel, phaseInfo, problem, shortImage } from './phase';
 import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
 import WorkspaceMenu from './WorkspaceMenu.vue';
 
@@ -71,6 +71,7 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
           {{ workspace.resources.cpu }} CPU · {{ workspace.resources.memory }} memory ·
           {{ workspace.resources.storage }} storage
         </div>
+        <div v-if="workspace.docker" data-testid="docker">{{ dockerLabel(workspace.docker) }}</div>
       </div>
       <v-alert
         v-if="hint"
