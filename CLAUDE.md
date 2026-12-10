@@ -41,8 +41,9 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | done |
 | FP-8 | Administration in the UI (ADR-0017) | done |
 | FP-11 | Image management, stage 1 (ADR-0019) | done |
+| FP-12 | Developer extras: Docker inside workspaces, dotfiles (ADR-0020) | in progress |
 
-Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-12 developer extras, FP-15 image components, …) in section 8 of the requirements.
+Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-13 private Git repositories, FP-14 backups, FP-15 image components, …) in section 8 of the requirements.
 
 ## Architecture in short
 
@@ -76,7 +77,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 4. **Names come from `internal/naming` only.** Never format a namespace, host or resource name anywhere else.
 5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. The single exception are the admin routes under `/api/admin/users/{owner}`, where the owner comes from the path only after the admin check (ADR-0017). Frontend hiding is only cosmetic.
 6. **Host-only cookies.** Never set a cookie with a `Domain` attribute; app and workspace sessions follow ADR-0002.
-7. **Workspaces stay locked down.** Workspace pods run as UID 1000 without privileges, capabilities or ServiceAccount token; code-server (`--auth none`) is reachable only through the Gateway with extAuth.
+7. **Workspaces stay locked down.** Workspace pods run as UID 1000 without privileges, capabilities or ServiceAccount token; code-server (`--auth none`) is reachable only through the Gateway with extAuth. The single exception is the rootless Docker sidecar of templates with Docker (ADR-0020): still UID 1000 and never privileged, but with seccomp and AppArmor unconfined, unmasked `/proc` and `/dev/net/tun`; the container `ide` itself never changes.
 8. **Data safety.** Never delete a home volume without the explicit `delete-data` choice; never shrink storage.
 9. **Configuration, not hard-coding.** Base domain, GatewayClass, StorageClass, OIDC settings and registries are Helm values or flags.
 10. **Secrets stay secret.** Password hashes, client secrets, session keys and tokens never appear in logs, API responses or the frontend.

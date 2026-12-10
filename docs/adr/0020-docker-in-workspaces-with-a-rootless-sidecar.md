@@ -1,0 +1,109 @@
+# ADR-0020: Docker inside workspaces with a rootless sidecar
+
+- Status: accepted
+- Date: 2026-12-10
+- Pack: FP-12
+- Supersedes: the decision "Docker inside workspaces: Sysbox `RuntimeClass`" of 2026-12-08
+  (requirements section 8)
+- Refines: hard rule 7 (CLAUDE.md), NF-02, requirements section 5 "Child resources of a workspace"
+
+## Context
+
+On 2026-12-08, Docker inside workspaces was decided to run through the Sysbox runtime as a
+`RuntimeClass`, opt-in per template, with Sysbox on RKE2 to be verified first. Checking the
+current state on 2026-12-10 (`versions.yaml`) showed:
+
+- Sysbox v0.7.2 (2026-11-23) supports Kubernetes v1.32 to v1.35 only: "Other versions of
+  Kubernetes are not supported." ide-workspaces needs at least v1.34 (Envoy Gateway) and tests on
+  v1.37 (kind, envtest).
+- Its installer is a privileged DaemonSet that changes the nodes. It supports Ubuntu nodes (and
+  Debian since v0.6.3); RKE2 is listed with Ubuntu Focal only, and there it installs CRI-O and
+  restarts the kubelet. kind is not mentioned, and Sysbox inside Sysbox is unsupported, so it
+  could be tested neither on kind nor in CI.
+- Its sample pod runs Docker as root of the pod's user namespace (systemd as PID 1). Our
+  workspace container runs as UID 1000 without capabilities, so Docker would have needed a
+  separate container anyway.
+- User namespaces for pods (`hostUsers: false`) are GA since Kubernetes v1.36. They need
+  containerd 2.0 or later (or CRI-O 1.25 or later), runc 1.2 or crun 1.9, and filesystems with
+  ID-mapped mounts for every volume of the pod (Linux 6.3 or later because of tmpfs; NFS is not
+  supported).
+- `docker:dind` needs `privileged`, which would give a workspace user root on the node through
+  the Docker socket. `docker:dind-rootless` runs as UID 1000 but needs seccomp and AppArmor
+  unconfined, unmasked `/proc` and `/dev/net/tun`.
+
+A spike on kind (Kubernetes v1.37.0, containerd 2.3.4, kernel 6.18) tested both Docker images as a
+sidecar of a pod with `hostUsers: false`, next to a container like the workspace container (UID
+1000, all capabilities dropped, seccomp `RuntimeDefault`) that reached the daemon only through a
+Unix socket on a shared `emptyDir`:
+
+- Rootful `dockerd` (as root of the pod's user namespace, with `SYS_ADMIN` and `NET_ADMIN`, without
+  `privileged`) starts, but cannot run a container: the pod's cgroup is owned by the host's root and
+  mounted read-only, and a remount is refused. Only a runtime such as Sysbox delegates it.
+- Rootless `dockerd` works with four changes:
+  - sub-UIDs inside the pod's range 0–65535 (`rootless:1001:64535`), since the image's default
+    range starting at 100000 lies outside it;
+  - seccomp and AppArmor `Unconfined` and `procMount: Unmasked`;
+  - `/dev/net/tun` as a `hostPath` volume of type `CharDevice` for slirp4netns. containerd allows
+    this device in the device cgroup; the alternative network mode `host` cannot give inner
+    containers a network, because the inner user namespace may not enter the pod's network
+    namespace;
+  - a data root on a volume owned by UID 1000 (an `emptyDir` owned by root fails).
+- With these, `docker run`, `docker build` with internet access, published ports (`-p`, reachable
+  inside the pod) and `docker compose` with service DNS work.
+- Isolation holds:
+  - inner containers' traffic leaves through the pod's network namespace, so the user namespace's
+    `workspace-isolation` NetworkPolicy applies (API server and web UI blocked, internet reachable);
+  - `-v /:/host` shows the sidecar's own filesystem, not the node's;
+  - `--privileged` sees no host block devices.
+- Limits of inner containers (`--memory`) have no effect, as rootless Docker gets no cgroup
+  delegation; all inner containers share the sidecar's limits.
+- The image's entrypoint also listens on TCP port 2375 without TLS when `DOCKER_TLS_CERTDIR` is
+  empty.
+
+## Decision
+
+- **Rootless sidecar.** A template may enable Docker (`spec.docker` with the sidecar's CPU and
+  memory, fixed by the template). Workspaces of such a template get:
+  - `hostUsers: false` for the whole pod;
+  - a native sidecar container `docker` (an init container with `restartPolicy: Always`) that runs
+    rootless `dockerd` as UID 1000 and listens only on the Unix socket
+    `/run/user/1000/docker.sock` in an `emptyDir` shared with the workspace container, which gets
+    `DOCKER_HOST`;
+  - Docker's data root on the home volume (`~/.local/share/docker`), so images and volumes survive
+    restarts, count against the home size, and follow the home volume's retention (ADR-0005).
+- **Sidecar image.** ide-workspaces builds its own image `ide-workspaces-dockerd` from the pinned
+  `docker:<version>-dind-rootless`: sub-UIDs `1001:64535`, and an entrypoint that starts rootless
+  `dockerd` with the Unix socket only, never TCP.
+- **Sidecar security context:** UID and GID 1000, `runAsNonRoot`, seccomp and AppArmor
+  `Unconfined`, `procMount: Unmasked`, no `privileged`, no added capabilities. It keeps only the
+  capabilities `newuidmap` and `newgidmap` need; the implementation verifies the minimum set and
+  records it here. `/dev/net/tun` is mounted from the node with `hostPath` (`CharDevice`).
+- **Workspace container unchanged.** The container `ide` keeps the security context of section 5
+  (UID 1000, no privileges, all capabilities dropped, seccomp `RuntimeDefault`). No ServiceAccount
+  token is mounted into any container of the pod.
+- **Opt-in per template.** Templates without Docker keep today's pod, without `hostUsers: false`,
+  so clusters without user-namespace support and home volumes on NFS keep working.
+- **Node requirements for Docker templates:** Kubernetes v1.36 or later, containerd 2.0 or later
+  (or CRI-O 1.25 or later), Linux 6.3 or later, and a StorageClass whose filesystem supports
+  ID-mapped mounts. The install guide names them, and the end-to-end test runs on kind.
+
+## Consequences
+
+- Hard rule 7 gets an exception for the `docker` sidecar of Docker templates: it runs without
+  privileges and as UID 1000, but with seccomp and AppArmor unconfined, unmasked `/proc` and a
+  `hostPath` device. A workspace user controls this daemon, so the kernel's attack surface for them
+  grows by the syscalls seccomp would block and by nested user namespaces; the pod's user namespace
+  maps all of it to unprivileged host IDs. This is an accepted risk, documented in the install
+  guide, and the reason Docker stays opt-in per template.
+- The Pod Security Standard "baseline" forbids `hostPath`, unconfined seccomp and AppArmor, and
+  unmasked `/proc`. Clusters that enforce it on user namespaces cannot run Docker templates.
+- Limits per inner container are not available; the sidecar's limits bound all of them.
+- Docker data counts against the home volume; users free space with `docker system prune`.
+- A template switch that turns Docker on or off changes `hostUsers` and therefore recreates the pod,
+  like any other change of the pod template.
+- To verify in the implementation, before relying on it: the minimum capabilities of the sidecar;
+  the home volume under `hostUsers: false` (ownership of existing files, `fsGroup`) on kind and on
+  the RKE2 test cluster; whether Ubuntu's `kernel.apparmor_restrict_unprivileged_userns` (24.04 and
+  later, also on GitHub's runners) blocks rootlesskit and must be relaxed on such nodes.
+- Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
+  that adds cgroup limits per inner container; it would get its own ADR.

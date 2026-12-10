@@ -83,6 +83,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-09** As an admin, I want to create local users, grant the admin role, disable users and reset passwords.
 - **US-10** As an admin, I want to enter a user's workspace to help with a problem.
 - **US-11** As an admin or image maintainer, I want to compose workspace images from a base image and ready-made features in the browser, have them built by our Git repository's CI, and offer them in templates, also from a private registry.
+- **US-12** As a developer, I want to run Docker inside my workspace where the template allows it, and have my dotfiles applied to new workspaces.
 
 ## 4. Architecture and tech stack
 
@@ -230,6 +231,7 @@ spec:
   email: alice@appscape.xyz
   role: user                   # user | image-maintainer (FP-11) | admin
   disabled: false
+  dotfilesRepo: https://github.com/alice/dotfiles.git   # FP-12, optional, set by the user
   auth:
     type: oidc                 # local | oidc, immutable (ADR-0003)
     oidc:                      # only for type oidc
@@ -266,6 +268,9 @@ spec:
     storage: 50Gi
   deprecated: false            # FP-8: not offered for new workspaces; existing ones keep it
   imageRepository: devboxes    # FP-11, optional: its pull credentials are used for the image
+  docker:                      # FP-12, optional: Docker inside workspaces (ADR-0020)
+    cpu: "2"                   # the Docker sidecar's CPU and memory, fixed by the template
+    memory: 4Gi
   env:
     - name: TZ
       value: Europe/Berlin
@@ -314,12 +319,14 @@ spec:
     memory: 4Gi
   storage: 20Gi                # grow only, never shrink
   gitRepo: https://github.com/appscape/backend.git        # optional, public HTTPS only in 0.1.0
+  dotfilesRepo: https://github.com/alice/dotfiles.git     # FP-12, optional, from the user's setting
+  docker: { cpu: "2", memory: 4Gi }                       # FP-12, copied from the template
 status:
   phase: Running               # Pending | Starting | Running | Stopping | Stopped | Failed
   observedGeneration: 3
   host: alice-backend.ide-workspace.appscape.xyz
   url: https://alice-backend.ide-workspace.appscape.xyz
-  updateAvailable: false       # the template now points to another image
+  updateAvailable: false       # the template now points to another image (from FP-12: or Docker setting)
   conditions: []               # TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady
 ```
 
@@ -348,6 +355,7 @@ status:
 - An init container clones `spec.gitRepo` into `/home/coder/project` only while that directory is empty; the URL is passed in an environment variable, never interpolated into a script; a failed clone is logged and does not block the start (ADR-0008).
 - Readiness and liveness probes on code-server's `/healthz`.
 - Environment from the template's `env`, plus `IDE_WORKSPACE=<workspace name>`; while the template is missing, the operator keeps the environment of the running pod, so deleting a template restarts nothing.
+- From FP-12, an init container `dotfiles` applies `spec.dotfilesRepo` once (FP12-F-07), and workspaces with `spec.docker` get `hostUsers: false` and the native sidecar `docker` with rootless `dockerd` (FP12-F-03, ADR-0020). The container `ide` keeps the security context above in both cases.
 
 ### Workspace image
 
@@ -373,8 +381,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | FP-5 |
 | FP-8 | Administration in the UI | FP-6 |
 | FP-11 | Image management, stage 1 | FP-8 |
+| FP-12 | Developer extras: Docker inside workspaces and dotfiles | FP-11 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8 and FP-11 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11 and FP-12 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -649,6 +658,46 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] Tokens and pull credentials appear in no API response, log line or page.
 - [x] A user gets 403 on every image route; an image maintainer gets 403 on the admin routes of users, workspaces and templates; table-driven unit tests cover every handler against fake providers and registries.
 
+### FP-12: Developer extras
+
+**Goal:** developers run Docker inside their workspace where a template allows it, and bring their own shell setup with a dotfiles repository (US-12). Docker runs as a rootless daemon in a sidecar of a pod with its own user namespace, without privileged containers and without a special runtime (ADR-0020); the workspace container stays as locked down as before. The concept draft's devcontainer support is dropped: FP-11 already composes images from Dev Container Features (decisions, 2026-12-10).
+
+**Docker inside workspaces**
+
+- **FP12-F-01** MUST add the optional `spec.docker` with `cpu` and `memory` to `WorkspaceTemplate` (section 5): its presence enables Docker for the template's workspaces, and its values are the Docker sidecar's fixed resources (requests equal limits). CEL requires positive quantities. Admins set it in the Helm values (`workspaceTemplates.<name>.docker`) and on the **Templates** page (FP-8).
+- **FP12-F-02** MUST copy `spec.docker` into the `Workspace` at creation and on a template switch, like the image, so the workspace stays self-contained. `status.updateAvailable` is also set when the template's Docker setting differs from the workspace's, and applying the update copies both image and Docker setting.
+- **FP12-F-03** MUST build the pod of a workspace with `spec.docker` (ADR-0020): `hostUsers: false`; a native sidecar `docker` (init container with `restartPolicy: Always`) from the configured sidecar image, running rootless `dockerd` as UID/GID 1000 with seccomp and AppArmor `Unconfined`, `procMount: Unmasked`, no `privileged`, only the capabilities `newuidmap` needs, `/dev/net/tun` from a `hostPath` volume (`CharDevice`), the home volume with Docker's data root `~/.local/share/docker`, resources from `spec.docker`, and a startup probe on its socket; the socket `/run/user/1000/docker.sock` in an `emptyDir` shared with the container `ide`, which gets `DOCKER_HOST` and keeps its security context (section 5). Workspaces without `spec.docker` keep their pod unchanged. Golden-file tests cover both.
+- **FP12-F-04** MUST build and publish the sidecar image `ghcr.io/alirionx/ide-workspaces-dockerd` with the other images: from the pinned `docker:<version>-dind-rootless`, with sub-UIDs `1001:64535` inside the pod's user namespace and an entrypoint that serves the Unix socket only, never TCP. The chart's value `docker.image` selects it; versions in `versions.yaml`.
+- **FP12-F-05** MUST ship the Docker CLI with the `compose` and `buildx` plugins in the base image `ide-workspaces-devbox-base`, so images built on it in FP-11 have them too.
+- **FP12-F-06** MUST treat the sidecar like the workspace container: early failure on a crash loop of the sidecar (ADR-0018), its logs and events in **Diagnostics**, and a hint on the workspace card and in the wizard that the template includes Docker, with its resources.
+
+**Dotfiles**
+
+- **FP12-F-07** MUST apply a dotfiles repository once, at the first start of a workspace with `spec.dotfilesRepo`: an init container `dotfiles` after `git-clone`, with the workspace image and the security context of the container `ide`, clones the repository into `~/.dotfiles` only while that directory does not exist, then runs the first executable of `install.sh`, `install`, `bootstrap.sh`, `bootstrap`, `script/bootstrap`, `setup.sh`, `setup` and `script/setup`, or, without any, links the repository's top-level files and directories starting with `.` (except `.git`) into the home, moving files they replace into `~/.dotfiles-backup/`. The output goes to `~/.dotfiles.log`; the step ends after 5 minutes at the latest, and a failure never blocks the start. As for `gitRepo`, the URL is passed in an environment variable, never interpolated into a script, and must be a public HTTPS URL (private repositories in FP-13).
+- **FP12-F-08** MUST let users set their dotfiles repository on a new **Account** page (`PATCH /api/me` with `dotfilesRepo`, empty removes it), stored in their `WorkspaceUser` as `spec.dotfilesRepo`. The create wizard prefills it, and the user may change or clear it for that workspace; workspace details show it read-only afterwards, because it is applied only once. Admins creating a workspace for someone else (FP-8) get that user's setting prefilled.
+
+**Tests and documentation**
+
+- **FP12-F-09** MUST extend the end-to-end test on kind: a workspace of a Docker template runs `docker run` and `docker build`, and its inner containers cannot reach the API server; the dotfiles script is tested against a local repository, including the 5-minute limit and a failing install script.
+- **FP12-F-10** MUST document in the install guide the node requirements of Docker templates (Kubernetes v1.36 or later, containerd 2.0 or later or CRI-O 1.25 or later, Linux 6.3 or later, ID-mapped mounts on the StorageClass's filesystem, so no NFS) and the accepted risks of ADR-0020, and the dotfiles conventions for users.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| PATCH | `/api/me` | Change the own settings: `dotfilesRepo` |
+| POST | `/api/workspaces`, `/api/admin/users/{owner}/workspaces` | Additionally accept `dotfilesRepo`; copy `docker` from the template |
+| POST, PATCH | `/api/admin/templates`, `/api/admin/templates/{name}` | Additionally accept `docker` with `cpu` and `memory` (null removes it) |
+
+**Acceptance criteria**
+
+- [ ] An admin enables Docker in a template; a user's workspace of that template runs `docker run hello-world`, builds an image, publishes a port inside the workspace and runs `docker compose`, while the container `ide` runs unchanged as UID 1000 without capabilities.
+- [ ] Inner containers reach the internet but not the API server, the web UI or other user namespaces; `-v /:/host` and `--privileged` give no access to the node.
+- [ ] Images and volumes survive a restart; deleting the workspace with its data removes them; a template switch turns Docker on and off.
+- [ ] Workspaces of templates without Docker have the same pod as before (golden files unchanged).
+- [ ] A user sets a dotfiles repository on the Account page; a new workspace applies it once (install script, or links with backups), a failing or hanging script does not block the start, and a restart does not apply it again.
+- [ ] `make lint test` and the end-to-end test on kind pass; the install guide names the node requirements and risks.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -656,7 +705,7 @@ These requirements apply to all feature packs and are checked in every pack.
 ### Security
 
 - **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token, repository tokens and pull credentials) only in Kubernetes Secrets and never output them, nor session cookies or callback tokens, in logs or API responses.
-- **NF-02** MUST run workspace pods without privileges as in section 5 and never mount a ServiceAccount token into them.
+- **NF-02** MUST run workspace pods without privileges as in section 5 and never mount a ServiceAccount token into them. The Docker sidecar of templates with Docker deviates as ADR-0020 describes (FP-12).
 - **NF-03** MUST protect writes with a CSRF token and an `Origin` check, send a content security policy, and rate-limit sign-in.
 - **NF-04** MUST grant every component only the RBAC permissions listed in section 4.
 - **NF-05** MUST enforce authorization in the backend; hiding controls in the frontend is only cosmetic.
@@ -702,7 +751,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
 - **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
 - **FP-11: Image management.** Specified in section 6 (stage 1).
-- **FP-12: Developer extras.** Dotfiles, Docker inside workspaces, devcontainer support. Docker runs through the Sysbox runtime as a `RuntimeClass`, opt-in per template; no privileged containers (hard rule 7, NF-02). Sysbox on RKE2 is verified on the test cluster first (2026-12-08).
+- **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces and dotfiles; devcontainer support dropped).
 - **FP-13: Private Git repositories** for the first clone (credentials per user).
 - **FP-14: Backups** of home volumes to S3, as a platform function in the UI: an S3 target per user (credentials in a Secret), backup jobs run by the operator on demand or on a schedule, restore into a new workspace. No interim solution with tools in the image (2026-12-08).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
@@ -754,7 +803,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | End-to-end tests in CI | The Playwright test on kind runs on pushes to `main` and on version tags, not on pull requests (FP6-F-03, 2026-12-08) |
 | Test cluster for 0.1.0 | kind only; a real cluster follows after the release (2026-12-08) |
 | Order after 0.1.0 | FP-8 administration, then FP-12 Docker inside workspaces, then FP-14 backups; FP-7 idle shutdown in between as needed (2026-12-08) |
-| Docker inside workspaces | Sysbox `RuntimeClass`, opt-in per template; no privileged containers (FP-12, 2026-12-08) |
+| Docker inside workspaces | Sysbox `RuntimeClass`, opt-in per template; no privileged containers (FP-12, 2026-12-08). Superseded on 2026-12-10 by ADR-0020, see below |
 | Backups of home volumes | Platform function in the UI with an S3 target per user, operator-run backup jobs and restore into a new workspace (FP-14, 2026-12-08) |
 | Admin view of workspaces | Own page "All workspaces" with a table and filters; actions reuse the dialogs of FP-5 (FP-8, 2026-12-08) |
 | Workspaces for other users | Admins may create workspaces for enabled users, choosing the owner in the wizard (FP-8, 2026-12-08) |
@@ -762,6 +811,12 @@ These requirements apply to all feature packs and are checked in every pack.
 | Retiring templates | `spec.deprecated` hides a template for new workspaces; existing ones keep it; delete only while unused (FP-8, ADR-0017, 2026-12-08) |
 | Order after FP-8 | FP-11 image management (stage 1) before FP-12; the user's choice (2026-12-09) |
 | Order after FP-11 | FP-12 developer extras next, as planned; FP-15 image components is placed in the order afterwards. The user's choice (2026-12-10) |
+| Docker inside workspaces (revised) | Rootless `dockerd` in a native sidecar of a pod with `hostUsers: false`, opt-in per template, instead of Sysbox, which supports Kubernetes v1.32 to v1.35 only and cannot be tested on kind; verified by a spike on kind (FP-12, ADR-0020, 2026-12-10) |
+| Docker data | On the home volume under `~/.local/share/docker`: survives restarts, counts against the home size, follows its retention (FP-12, ADR-0020, 2026-12-10) |
+| Docker resources | Fixed per template (`spec.docker.cpu`, `memory`), not chosen by users (FP-12, 2026-12-10) |
+| Dotfiles repository | Per user on the Account page, prefilled in the wizard and changeable per workspace (FP-12, 2026-12-10) |
+| Applying dotfiles | Once at the first start: clone into `~/.dotfiles`, run an install script or link the dotfiles, never block the start (FP-12, 2026-12-10) |
+| Devcontainer support | Dropped from FP-12; Dev Container Features are covered by FP-11 (2026-12-10) |
 | Image management stages | Stage 1 (FP-11): link repositories, bootstrap the workflow, edit images from the base image and Dev Container Features, build status, rebuild, use in templates, pull secrets; stage 2 (FP-15): own components, catalog search, impact view, webhooks, GitHub App (ADR-0019, 2026-12-09) |
 | Git providers in FP-11 | GitHub with a fine-grained PAT and Gitea with an access token, behind one interface; the GitHub App follows in FP-15 (ADR-0019, 2026-12-09) |
 | Build status | The web UI polls the provider's Actions API on demand instead of receiving webhooks, so it works on kind and behind firewalls (ADR-0019, 2026-12-09) |
@@ -775,7 +830,7 @@ These requirements apply to all feature packs and are checked in every pack.
 
 - [ ] Which OIDC provider in production (Keycloak, Authentik, Google, Entra ID)? Not blocking: any OIDC provider works.
 - [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0. A QA run on an RKE2 test cluster at Infomaniak (OpenStack, Calico, Cinder CSI with volume expansion) passed on 2026-12-08: end-to-end test, network isolation and online volume growth; it is not part of CI.
-- [x] Docker inside workspaces (FP-12)? Yes, with Sysbox, see the decisions (2026-12-08).
+- [x] Docker inside workspaces (FP-12)? Yes, with Sysbox, see the decisions (2026-12-08); revised to a rootless sidecar with user namespaces (ADR-0020, 2026-12-10).
 - [x] Backups of home volumes (FP-14) before the first productive use? As a platform function with S3 after FP-8 and FP-12, see the decisions (2026-12-08).
 - [ ] Per-user limits (FP-9)?
 

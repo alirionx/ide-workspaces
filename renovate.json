@@ -26,8 +26,8 @@
       "groupName": "Kubernetes Go libraries"
     },
     {
-      "description": "The minimum Kubernetes version in versions.yaml is a floor, not a pin (FP1-F-07).",
-      "matchDepNames": ["cluster.kubernetes-minimum"],
+      "description": "Minimum Kubernetes versions in versions.yaml are floors, not pins (FP1-F-07, FP-12).",
+      "matchDepNames": ["cluster.kubernetes-minimum", "workspace.pod-user-namespaces"],
       "enabled": false
     }
   ],
