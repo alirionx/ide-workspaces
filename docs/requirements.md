@@ -84,6 +84,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-10** As an admin, I want to enter a user's workspace to help with a problem.
 - **US-11** As an admin or image maintainer, I want to compose workspace images from a base image and ready-made features in the browser, have them built by our Git repository's CI, and offer them in templates, also from a private registry.
 - **US-12** As a developer, I want to run Docker inside my workspace where the template allows it, and have my dotfiles applied to new workspaces.
+- **US-13** As an admin or image maintainer, I want to import an existing `devcontainer.json` into a workspace image, so I need not re-enter its features.
 
 ## 4. Architecture and tech stack
 
@@ -381,7 +382,7 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | FP-5 |
 | FP-8 | Administration in the UI | FP-6 |
 | FP-11 | Image management, stage 1 | FP-8 |
-| FP-12 | Developer extras: Docker inside workspaces and dotfiles | FP-11 |
+| FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import | FP-11 |
 
 After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11 and FP-12 are specified below, the further packs are in the outlook.
 
@@ -660,7 +661,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 ### FP-12: Developer extras
 
-**Goal:** developers run Docker inside their workspace where a template allows it, and bring their own shell setup with a dotfiles repository (US-12). Docker runs as a rootless daemon in a sidecar of a pod with its own user namespace, without privileged containers and without a special runtime (ADR-0020); the workspace container stays as locked down as before. The concept draft's devcontainer support is dropped: FP-11 already composes images from Dev Container Features (decisions, 2026-12-10).
+**Goal:** developers run Docker inside their workspace where a template allows it, and bring their own shell setup with a dotfiles repository (US-12); image maintainers import an existing `devcontainer.json` (US-13). Docker runs as a rootless daemon in a sidecar of a pod with its own user namespace, without privileged containers and without a special runtime (ADR-0020); the workspace container stays as locked down as before. Of the concept draft's devcontainer support, FP-12 imports an existing `devcontainer.json` into an image of FP-11; workspaces do not evaluate a project's `devcontainer.json` (decisions, 2026-12-10).
 
 **Docker inside workspaces**
 
@@ -676,10 +677,18 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - **FP12-F-07** MUST apply a dotfiles repository once, at the first start of a workspace with `spec.dotfilesRepo`: an init container `dotfiles` after `git-clone`, with the workspace image and the security context of the container `ide`, clones the repository into `~/.dotfiles` only while that directory does not exist, then runs the first executable of `install.sh`, `install`, `bootstrap.sh`, `bootstrap`, `script/bootstrap`, `setup.sh`, `setup` and `script/setup`, or, without any, links the repository's top-level files and directories starting with `.` (except `.git`) into the home, moving files they replace into `~/.dotfiles-backup/`. The output goes to `~/.dotfiles.log`; the step ends after 5 minutes at the latest, and a failure never blocks the start. As for `gitRepo`, the URL is passed in an environment variable, never interpolated into a script, and must be a public HTTPS URL (private repositories in FP-13).
 - **FP12-F-08** MUST let users set their dotfiles repository on a new **Account** page (`PATCH /api/me` with `dotfilesRepo`, empty removes it), stored in their `WorkspaceUser` as `spec.dotfilesRepo`. The create wizard prefills it, and the user may change or clear it for that workspace; workspace details show it read-only afterwards, because it is applied only once. Admins creating a workspace for someone else (FP-8) get that user's setting prefilled.
 
+**Import of a devcontainer.json**
+
+- **FP12-F-09** MUST let admins and image maintainers import a `devcontainer.json` into a new image of a linked repository (FP-11): pasted or chosen as a file in the image dialog and read in the browser, so the web UI fetches no URLs. The reader accepts JSON with comments and trailing commas (JSONC, without a new dependency). It prefills the dialog and changes nothing until the user saves through the API of FP11-F-04:
+  - `features` with their options, for features referenced as OCI artifacts (`<registry>/<path>:<tag>`);
+  - `name` as the suggested image name, adjusted to the naming rules;
+  - the base image stays the default of FP11-F-04; the imported `image` is shown as a hint, and the user may enter it by hand;
+  - everything else is listed as not imported, with the reason: `build` (Dockerfile builds), local or legacy feature IDs and tarball URLs, lifecycle commands (`onCreateCommand`, `postCreateCommand`, `postStartCommand`, …), `forwardPorts`, `containerEnv` and `remoteEnv`, `mounts`, `runArgs`, `remoteUser` and `containerUser`, and `customizations`.
+
 **Tests and documentation**
 
-- **FP12-F-09** MUST extend the end-to-end test on kind: a workspace of a Docker template runs `docker run` and `docker build`, and its inner containers cannot reach the API server; the dotfiles script is tested against a local repository, including the 5-minute limit and a failing install script.
-- **FP12-F-10** MUST document in the install guide the node requirements of Docker templates (Kubernetes v1.36 or later, containerd 2.0 or later or CRI-O 1.25 or later, Linux 6.3 or later, ID-mapped mounts on the StorageClass's filesystem, so no NFS) and the accepted risks of ADR-0020, and the dotfiles conventions for users.
+- **FP12-F-10** MUST extend the end-to-end test on kind: a workspace of a Docker template runs `docker run` and `docker build`, and its inner containers cannot reach the API server; the dotfiles script is tested against a local repository, including the 5-minute limit and a failing install script.
+- **FP12-F-11** MUST document in the install guide the node requirements of Docker templates (Kubernetes v1.36 or later, containerd 2.0 or later or CRI-O 1.25 or later, Linux 6.3 or later, ID-mapped mounts on the StorageClass's filesystem, so no NFS) and the accepted risks of ADR-0020, and the dotfiles conventions for users.
 
 **REST API**
 
@@ -695,6 +704,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [ ] Inner containers reach the internet but not the API server, the web UI or other user namespaces; `-v /:/host` and `--privileged` give no access to the node.
 - [ ] Images and volumes survive a restart; deleting the workspace with its data removes them; a template switch turns Docker on and off.
 - [ ] Workspaces of templates without Docker have the same pod as before (golden files unchanged).
+- [ ] An image maintainer imports a `devcontainer.json` with comments, features, an `image`, a `build` and lifecycle commands: the dialog takes the features and the name, shows the image as a hint, lists the rest as not imported, and the saved image builds in CI.
 - [ ] A user sets a dotfiles repository on the Account page; a new workspace applies it once (install script, or links with backups), a failing or hanging script does not block the start, and a restart does not apply it again.
 - [ ] `make lint test` and the end-to-end test on kind pass; the install guide names the node requirements and risks.
 
@@ -751,7 +761,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
 - **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
 - **FP-11: Image management.** Specified in section 6 (stage 1).
-- **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces and dotfiles; devcontainer support dropped).
+- **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
 - **FP-13: Private Git repositories** for the first clone (credentials per user).
 - **FP-14: Backups** of home volumes to S3, as a platform function in the UI: an S3 target per user (credentials in a Secret), backup jobs run by the operator on demand or on a schedule, restore into a new workspace. No interim solution with tools in the image (2026-12-08).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
@@ -816,7 +826,8 @@ These requirements apply to all feature packs and are checked in every pack.
 | Docker resources | Fixed per template (`spec.docker.cpu`, `memory`), not chosen by users (FP-12, 2026-12-10) |
 | Dotfiles repository | Per user on the Account page, prefilled in the wizard and changeable per workspace (FP-12, 2026-12-10) |
 | Applying dotfiles | Once at the first start: clone into `~/.dotfiles`, run an install script or link the dotfiles, never block the start (FP-12, 2026-12-10) |
-| Devcontainer support | Dropped from FP-12; Dev Container Features are covered by FP-11 (2026-12-10) |
+| Devcontainer support | First dropped from FP-12, as FP-11 covers Dev Container Features; then, on the same day, narrowed to an import of a `devcontainer.json` into an image of FP-11. Workspaces do not evaluate a project's `devcontainer.json` (FP-12, 2026-12-10) |
+| Devcontainer import | Pasted or uploaded and read in the browser, no fetching of URLs by the web UI (no SSRF); features and name are taken, the base image stays ours and the imported image is a hint; the rest is listed as not imported (FP12-F-09, 2026-12-10) |
 | Image management stages | Stage 1 (FP-11): link repositories, bootstrap the workflow, edit images from the base image and Dev Container Features, build status, rebuild, use in templates, pull secrets; stage 2 (FP-15): own components, catalog search, impact view, webhooks, GitHub App (ADR-0019, 2026-12-09) |
 | Git providers in FP-11 | GitHub with a fine-grained PAT and Gitea with an access token, behind one interface; the GitHub App follows in FP-15 (ADR-0019, 2026-12-09) |
 | Build status | The web UI polls the provider's Actions API on demand instead of receiving webhooks, so it works on kind and behind firewalls (ADR-0019, 2026-12-09) |

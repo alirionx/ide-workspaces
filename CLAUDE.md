@@ -41,7 +41,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-6 | Release 0.1.0: Helm chart, end-to-end tests, install guide | done |
 | FP-8 | Administration in the UI (ADR-0017) | done |
 | FP-11 | Image management, stage 1 (ADR-0019) | done |
-| FP-12 | Developer extras: Docker inside workspaces, dotfiles (ADR-0020) | in progress |
+| FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import (ADR-0020) | in progress |
 
 Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-13 private Git repositories, FP-14 backups, FP-15 image components, …) in section 8 of the requirements.
 
