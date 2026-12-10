@@ -59,21 +59,25 @@ func (u *Users) Register(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/users/{username}", admin(u.update))
 	mux.Handle("POST /api/users/{username}/password", admin(u.resetPassword))
 	mux.Handle("DELETE /api/users/{username}", admin(u.delete))
+	// The own settings, for every signed-in user (FP12-F-08).
+	mux.Handle("PATCH /api/me", u.auth.RequireSession(http.HandlerFunc(u.updateMe)))
 }
 
 // UserResponse is a user as the API shows it; it never contains password data (hard rule 10).
 type UserResponse struct {
-	Username           string     `json:"username"`
-	DisplayName        string     `json:"displayName,omitempty"`
-	Email              string     `json:"email,omitempty"`
-	Role               string     `json:"role"`
-	AuthType           string     `json:"authType"`
-	Disabled           bool       `json:"disabled"`
-	MustChangePassword bool       `json:"mustChangePassword"`
-	Namespace          string     `json:"namespace,omitempty"`
-	NamespaceReady     bool       `json:"namespaceReady"`
-	LastLogin          *time.Time `json:"lastLogin,omitempty"`
-	CreatedAt          time.Time  `json:"createdAt"`
+	Username           string `json:"username"`
+	DisplayName        string `json:"displayName,omitempty"`
+	Email              string `json:"email,omitempty"`
+	Role               string `json:"role"`
+	AuthType           string `json:"authType"`
+	Disabled           bool   `json:"disabled"`
+	MustChangePassword bool   `json:"mustChangePassword"`
+	Namespace          string `json:"namespace,omitempty"`
+	NamespaceReady     bool   `json:"namespaceReady"`
+	// DotfilesRepo is prefilled when an admin creates a workspace for the user (FP12-F-08).
+	DotfilesRepo string     `json:"dotfilesRepo,omitempty"`
+	LastLogin    *time.Time `json:"lastLogin,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
 }
 
 func userResponse(user *idev1alpha1.WorkspaceUser) UserResponse {
@@ -81,7 +85,7 @@ func userResponse(user *idev1alpha1.WorkspaceUser) UserResponse {
 		Username: user.Name, DisplayName: user.Spec.DisplayName, Email: user.Spec.Email,
 		Role: string(user.Spec.Role), AuthType: string(user.Spec.Auth.Type), Disabled: user.Spec.Disabled,
 		MustChangePassword: user.Status.MustChangePassword, Namespace: user.Status.Namespace,
-		CreatedAt: user.CreationTimestamp.UTC(),
+		DotfilesRepo: user.Spec.DotfilesRepo, CreatedAt: user.CreationTimestamp.UTC(),
 	}
 	if r.Role == "" {
 		r.Role = string(idev1alpha1.RoleUser)
@@ -261,6 +265,47 @@ func (u *Users) update(w http.ResponseWriter, r *http.Request) {
 	}
 	u.audit(r, "User changed", user.Name, "role", string(user.Spec.Role), "disabled", user.Spec.Disabled)
 	httpx.WriteJSON(w, http.StatusOK, userResponse(user))
+}
+
+// UpdateMeRequest is the body of PATCH /api/me: the user's own settings; fields left out stay
+// unchanged.
+type UpdateMeRequest struct {
+	// DotfilesRepo is applied once to each new workspace; "" removes it (FP12-F-08).
+	DotfilesRepo *string `json:"dotfilesRepo"`
+}
+
+// updateMe changes the signed-in user's own settings (FP12-F-08). The user always comes from the
+// session (hard rule 5).
+func (u *Users) updateMe(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	if p.User.Status.MustChangePassword {
+		httpx.WriteError(w, http.StatusForbidden, httpx.CodePasswordChangeRequired, "change your password first")
+		return
+	}
+	var req UpdateMeRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, err.Error())
+		return
+	}
+	user := p.User.DeepCopy()
+	repo := user.Spec.DotfilesRepo
+	if req.DotfilesRepo != nil {
+		repo = strings.TrimSpace(*req.DotfilesRepo)
+		if err := checkDotfilesRepo(repo); err != nil {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, err.Error())
+			return
+		}
+	}
+	if repo != user.Spec.DotfilesRepo {
+		if err := u.store.PatchUser(r.Context(), user, func(x *idev1alpha1.WorkspaceUser) {
+			x.Spec.DotfilesRepo = repo
+		}); err != nil {
+			httpx.WriteKubeError(w, u.log, "changing your settings", err)
+			return
+		}
+		u.log.Info("Settings changed", logKeyAudit, true, logKeyUser, user.Name, "dotfilesRepo", repo != "")
+	}
+	httpx.WriteJSON(w, http.StatusOK, auth.Me(user, p.Session))
 }
 
 // ResetPasswordRequest is the body of POST /api/users/{username}/password.

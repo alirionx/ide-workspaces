@@ -144,9 +144,25 @@ type TemplateResponse struct {
 	Image       string    `json:"image"`
 	Defaults    Resources `json:"defaults"`
 	Limits      Resources `json:"limits"`
+	// Docker is set when the template runs Docker in its workspaces, with the sidecar's fixed
+	// resources (FP12-F-01, FP12-F-06).
+	Docker *DockerResources `json:"docker,omitempty"`
 	// Deprecated templates are refused for new workspaces and switches (FP8-F-09); they stay
 	// listed, as the workspaces using them need their limits.
 	Deprecated bool `json:"deprecated"`
+}
+
+// DockerResources are the fixed resources of the Docker sidecar (FP12-F-01).
+type DockerResources struct {
+	CPU    string `json:"cpu"`
+	Memory string `json:"memory"`
+}
+
+func dockerResources(d *idev1alpha1.DockerSpec) *DockerResources {
+	if d == nil {
+		return nil
+	}
+	return &DockerResources{CPU: d.CPU.String(), Memory: d.Memory.String()}
 }
 
 // ConditionResponse is a status condition of a workspace.
@@ -159,17 +175,21 @@ type ConditionResponse struct {
 
 // WorkspaceResponse is a workspace as the API shows it.
 type WorkspaceResponse struct {
-	Owner           string    `json:"owner"`
-	Name            string    `json:"name"`
-	Template        string    `json:"template"`
-	Image           string    `json:"image"`
-	Running         bool      `json:"running"`
-	Resources       Resources `json:"resources"`
-	GitRepo         string    `json:"gitRepo,omitempty"`
-	Phase           string    `json:"phase"`
-	Host            string    `json:"host"`
-	URL             string    `json:"url"`
-	UpdateAvailable bool      `json:"updateAvailable"`
+	Owner     string    `json:"owner"`
+	Name      string    `json:"name"`
+	Template  string    `json:"template"`
+	Image     string    `json:"image"`
+	Running   bool      `json:"running"`
+	Resources Resources `json:"resources"`
+	GitRepo   string    `json:"gitRepo,omitempty"`
+	// DotfilesRepo was applied once at the first start (FP12-F-07); it cannot be changed.
+	DotfilesRepo string `json:"dotfilesRepo,omitempty"`
+	// Docker is set when the workspace runs Docker (FP12-F-02, FP12-F-06).
+	Docker          *DockerResources `json:"docker,omitempty"`
+	Phase           string           `json:"phase"`
+	Host            string           `json:"host"`
+	URL             string           `json:"url"`
+	UpdateAvailable bool             `json:"updateAvailable"`
 	// TemplateDeprecated is set while the workspace's template is deprecated (FP8-F-09).
 	TemplateDeprecated bool                `json:"templateDeprecated"`
 	Deleting           bool                `json:"deleting"`
@@ -187,7 +207,8 @@ func (a *Workspaces) workspaceResponse(ctx context.Context, ws *idev1alpha1.Work
 		Resources: Resources{
 			CPU: ws.Spec.Resources.CPU.String(), Memory: ws.Spec.Resources.Memory.String(), Storage: ws.Spec.Storage.String(),
 		},
-		GitRepo: ws.Spec.GitRepo, Phase: string(ws.Status.Phase),
+		GitRepo: ws.Spec.GitRepo, DotfilesRepo: ws.Spec.DotfilesRepo, Docker: dockerResources(ws.Spec.Docker),
+		Phase:           string(ws.Status.Phase),
 		Host:            naming.WorkspaceHost(ws.Spec.Owner, ws.Name, a.baseDomain),
 		URL:             naming.WorkspaceURL(ws.Spec.Owner, ws.Name, a.baseDomain),
 		UpdateAvailable: ws.Status.UpdateAvailable, Deleting: ws.DeletionTimestamp != nil,
@@ -415,13 +436,16 @@ type PreviewResponse struct {
 // CreateWorkspaceRequest is the body of POST /api/workspaces. Empty resources take the template's
 // defaults; the image always comes from the template (FP5-F-12).
 type CreateWorkspaceRequest struct {
-	Name        string `json:"name"`
-	Template    string `json:"template"`
-	CPU         string `json:"cpu"`
-	Memory      string `json:"memory"`
-	Storage     string `json:"storage"`
-	GitRepo     string `json:"gitRepo"`
-	AdoptVolume bool   `json:"adoptVolume"`
+	Name     string `json:"name"`
+	Template string `json:"template"`
+	CPU      string `json:"cpu"`
+	Memory   string `json:"memory"`
+	Storage  string `json:"storage"`
+	GitRepo  string `json:"gitRepo"`
+	// DotfilesRepo is applied once at the first start; the wizard prefills the owner's setting
+	// (FP12-F-07, FP12-F-08).
+	DotfilesRepo string `json:"dotfilesRepo"`
+	AdoptVolume  bool   `json:"adoptVolume"`
 }
 
 func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
@@ -500,6 +524,7 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 	*idev1alpha1.Workspace, *corev1.PersistentVolumeClaim, error) {
 	req.Name = strings.TrimSpace(req.Name)
 	req.GitRepo = strings.TrimSpace(req.GitRepo)
+	req.DotfilesRepo = strings.TrimSpace(req.DotfilesRepo)
 	if err := naming.ValidateWorkspaceName(req.Name); err != nil {
 		return nil, nil, invalidError{msg: strings.TrimPrefix(err.Error(), naming.ErrInvalidName.Error()+": ")}
 	}
@@ -527,12 +552,18 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 	if err := checkGitRepo(req.GitRepo); err != nil {
 		return nil, nil, err
 	}
+	if err := checkDotfilesRepo(req.DotfilesRepo); err != nil {
+		return nil, nil, err
+	}
 
+	// The template's image and Docker setting are copied, so the workspace stays self-contained
+	// (FP5-F-12, FP12-F-02).
 	ws := &idev1alpha1.Workspace{
 		Name: req.Name, Namespace: naming.Namespace(user),
 		Spec: idev1alpha1.WorkspaceSpec{
 			Owner: user, Template: t.Name, Image: t.Spec.Image, Running: true,
-			Resources: res, Storage: storage, GitRepo: req.GitRepo,
+			Resources: res, Storage: storage, GitRepo: req.GitRepo, DotfilesRepo: req.DotfilesRepo,
+			Docker: t.Spec.Docker.DeepCopy(),
 		},
 	}
 	if _, err := a.store.GetWorkspace(r.Context(), user, req.Name); err == nil {
@@ -579,7 +610,9 @@ type UpdateWorkspaceRequest struct {
 	Memory   *string `json:"memory"`
 	Storage  *string `json:"storage"`
 	Template *string `json:"template"`
-	// Image may only be the current image of the (new) template (FP5-F-05, FP5-F-12).
+	// Image may only be the current image of the (new) template (FP5-F-05, FP5-F-12). The
+	// template's current image applies the template's update: its Docker setting is copied too
+	// (FP12-F-02).
 	Image   *string `json:"image"`
 	GitRepo *string `json:"gitRepo"`
 }
@@ -625,7 +658,8 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 
 	resourcesChange := req.CPU != nil || req.Memory != nil || req.Storage != nil
 	templateChange := req.Template != nil && *req.Template != ws.Spec.Template
-	imageChange := req.Image != nil && *req.Image != ws.Spec.Image
+	// An update may change only the Docker setting, with the image unchanged (FP12-F-02).
+	imageChange := req.Image != nil && (*req.Image != ws.Spec.Image || ws.Status.UpdateAvailable)
 	if !resourcesChange && !templateChange && !imageChange {
 		return d, nil
 	}
@@ -644,18 +678,8 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 	if templateChange && t.Spec.Deprecated {
 		return nil, deprecatedError(t)
 	}
-	// The image rule (FP5-F-12): the current image of the template, or the image the workspace has.
-	switch {
-	case templateChange:
-		if req.Image != nil && *req.Image != t.Spec.Image {
-			return nil, invalidf("switching to the template %s also switches to its image %s", t.Name, t.Spec.Image)
-		}
-		spec.Image = t.Spec.Image
-	case req.Image != nil:
-		if *req.Image != t.Spec.Image && *req.Image != ws.Spec.Image {
-			return nil, invalidf("the image must be the current image of the template %s", t.Name)
-		}
-		spec.Image = *req.Image
+	if err := takeTemplate(spec, ws, t, req.Image, templateChange); err != nil {
+		return nil, err
 	}
 
 	if spec.Resources.CPU, err = parseQuantity(fieldCPU, deref(req.CPU), ws.Spec.Resources.CPU); err != nil {
@@ -679,6 +703,29 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 		}
 	}
 	return d, nil
+}
+
+// takeTemplate applies the image rule (FP5-F-12): the current image of the template, or the image
+// the workspace has. A template switch or the template's current image also takes the template's
+// Docker setting (FP12-F-02).
+func takeTemplate(spec *idev1alpha1.WorkspaceSpec, ws *idev1alpha1.Workspace, t *idev1alpha1.WorkspaceTemplate,
+	image *string, templateChange bool) error {
+	switch {
+	case templateChange:
+		if image != nil && *image != t.Spec.Image {
+			return invalidf("switching to the template %s also switches to its image %s", t.Name, t.Spec.Image)
+		}
+		spec.Image, spec.Docker = t.Spec.Image, t.Spec.Docker.DeepCopy()
+	case image != nil:
+		if *image != t.Spec.Image && *image != ws.Spec.Image {
+			return invalidf("the image must be the current image of the template %s", t.Name)
+		}
+		spec.Image = *image
+		if *image == t.Spec.Image {
+			spec.Docker = t.Spec.Docker.DeepCopy()
+		}
+	}
+	return nil
 }
 
 // checkExpandable refuses growing storage when the StorageClass of the home volume does not allow
@@ -718,7 +765,7 @@ func (a *Workspaces) apply(w http.ResponseWriter, r *http.Request, ws, d *idev1a
 	}
 	if !dryRun {
 		a.audit(r, auditMsg, ws.Name, "running", result.Spec.Running, "template", result.Spec.Template,
-			"image", result.Spec.Image, fieldCPU, result.Spec.Resources.CPU.String(),
+			"image", result.Spec.Image, "docker", result.Spec.Docker != nil, fieldCPU, result.Spec.Resources.CPU.String(),
 			fieldMemory, result.Spec.Resources.Memory.String(), fieldStorage, result.Spec.Storage.String())
 		httpx.WriteJSON(w, http.StatusOK, a.workspaceResponse(r.Context(), result))
 		return

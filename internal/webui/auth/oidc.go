@@ -402,5 +402,5 @@ func (s *Service) handleOnboarding(w http.ResponseWriter, r *http.Request) {
 	}
 	clearCookie(w, CookieOnboarding)
 	s.recordLogin(r, user)
-	httpx.WriteJSON(w, http.StatusOK, OnboardingResult{Me: me(user, sess), Next: ob.Next})
+	httpx.WriteJSON(w, http.StatusOK, OnboardingResult{Me: Me(user, sess), Next: ob.Next})
 }

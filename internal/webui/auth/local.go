@@ -69,21 +69,25 @@ type MeResponse struct {
 	Role               string `json:"role"`
 	AuthType           string `json:"authType"`
 	MustChangePassword bool   `json:"mustChangePassword"`
+	// DotfilesRepo is the user's dotfiles repository, prefilled in the create wizard (FP12-F-08).
+	DotfilesRepo string `json:"dotfilesRepo,omitempty"`
 	// CSRFToken goes into the X-CSRF-Token header of every write (NF-03).
 	CSRFToken string `json:"csrfToken"`
 }
 
-func me(user *idev1alpha1.WorkspaceUser, sess Session) MeResponse {
+// Me returns the body of GET /api/me for a user and session.
+func Me(user *idev1alpha1.WorkspaceUser, sess Session) MeResponse {
 	return MeResponse{
 		Username: user.Name, DisplayName: user.Spec.DisplayName, Email: user.Spec.Email,
 		Role: string(user.Spec.Role), AuthType: string(user.Spec.Auth.Type),
-		MustChangePassword: user.Status.MustChangePassword, CSRFToken: sess.CSRF,
+		MustChangePassword: user.Status.MustChangePassword, DotfilesRepo: user.Spec.DotfilesRepo,
+		CSRFToken: sess.CSRF,
 	}
 }
 
 func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	httpx.WriteJSON(w, http.StatusOK, me(p.User, p.Session))
+	httpx.WriteJSON(w, http.StatusOK, Me(p.User, p.Session))
 }
 
 // LoginRequest is the body of POST /api/auth/login.
@@ -139,7 +143,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordLogin(r, user)
 	s.log.Info("Signed in", "user", user.Name, "method", "local")
-	httpx.WriteJSON(w, http.StatusOK, me(user, sess))
+	httpx.WriteJSON(w, http.StatusOK, Me(user, sess))
 }
 
 // checkPassword returns the local user if the password matches. It hashes a dummy password for
@@ -249,7 +253,7 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("Password changed", "user", p.User.Name)
-	httpx.WriteJSON(w, http.StatusOK, me(p.User, sess))
+	httpx.WriteJSON(w, http.StatusOK, Me(p.User, sess))
 }
 
 func (s *Service) tooMany(w http.ResponseWriter, retryAfter time.Duration) {

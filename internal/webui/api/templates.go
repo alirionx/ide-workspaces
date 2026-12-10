@@ -17,6 +17,7 @@ limitations under the License.
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -87,6 +88,31 @@ type TemplateRequest struct {
 	// ImageRepository links the template to an image repository, "" removes the link; "Use in
 	// template" sets it with image (FP11-F-06).
 	ImageRepository *string `json:"imageRepository"`
+	// Docker enables Docker in the template's workspaces with the sidecar's resources; null
+	// removes it, and leaving it out keeps it (FP12-F-01).
+	Docker DockerField `json:"docker,omitzero"`
+}
+
+// DockerField is the optional, nullable docker of a template request: Set tells a JSON null
+// (Value nil) from a field left out.
+type DockerField struct {
+	Set   bool
+	Value *DockerResources
+}
+
+// UnmarshalJSON is only called for a field that is present, also for null.
+func (f *DockerField) UnmarshalJSON(b []byte) error {
+	f.Set, f.Value = true, nil
+	if string(b) == "null" {
+		return nil
+	}
+	f.Value = &DockerResources{}
+	return json.Unmarshal(b, f.Value)
+}
+
+// MarshalJSON writes the value or null; omitzero leaves out a field that is not set.
+func (f DockerField) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Value)
 }
 
 // auditTemplate logs a template change with the acting admin (NF-21, FP8-F-06).
@@ -99,7 +125,7 @@ func templateResponse(t *idev1alpha1.WorkspaceTemplate) TemplateResponse {
 	return TemplateResponse{
 		Name: t.Name, DisplayName: t.Spec.DisplayName, Description: t.Spec.Description, Image: t.Spec.Image,
 		Defaults: templateResources(t.Spec.Defaults), Limits: templateResources(t.Spec.Limits),
-		Deprecated: t.Spec.Deprecated,
+		Docker: dockerResources(t.Spec.Docker), Deprecated: t.Spec.Deprecated,
 	}
 }
 
@@ -190,7 +216,7 @@ func (a *Workspaces) createTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auditTemplate(r, "Template created", t.Name, "image", t.Spec.Image, "imageRepository", t.Spec.ImageRepository,
-		"deprecated", t.Spec.Deprecated)
+		"deprecated", t.Spec.Deprecated, "docker", t.Spec.Docker != nil)
 	httpx.WriteJSON(w, http.StatusCreated, a.adminTemplateResponse(t, nil))
 }
 
@@ -246,7 +272,7 @@ func (a *Workspaces) updateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auditTemplate(r, "Template changed", t.Name, "image", t.Spec.Image, "imageRepository", t.Spec.ImageRepository,
-		"deprecated", t.Spec.Deprecated)
+		"deprecated", t.Spec.Deprecated, "docker", t.Spec.Docker != nil)
 	httpx.WriteJSON(w, http.StatusOK, a.adminTemplateResponse(t, usage))
 }
 
@@ -323,7 +349,37 @@ func applyTemplateRequest(spec *idev1alpha1.WorkspaceTemplateSpec, req *Template
 	if req.ImageRepository != nil {
 		spec.ImageRepository = strings.TrimSpace(*req.ImageRepository)
 	}
+	if req.Docker.Set {
+		if spec.Docker, err = templateDocker(req.Docker.Value); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// templateDocker validates the Docker setting of a template (FP12-F-01): both resources are
+// required, as they are the sidecar's requests and limits.
+func templateDocker(req *DockerResources) (*idev1alpha1.DockerSpec, error) {
+	if req == nil {
+		return nil, nil
+	}
+	out := &idev1alpha1.DockerSpec{}
+	for _, f := range []struct {
+		field, value string
+		into         *resource.Quantity
+	}{
+		{fieldCPU, req.CPU, &out.CPU}, {fieldMemory, req.Memory, &out.Memory},
+	} {
+		if strings.TrimSpace(f.value) == "" {
+			return nil, invalidf("docker.%s is required", f.field)
+		}
+		q, err := parseQuantity(f.field, f.value, resource.Quantity{})
+		if err != nil {
+			return nil, invalidError{msg: "docker." + err.Error()}
+		}
+		*f.into = q
+	}
+	return out, nil
 }
 
 // checkImageRepository refuses a template that names an image repository that does not exist

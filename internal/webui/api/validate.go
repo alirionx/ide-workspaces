@@ -26,7 +26,7 @@ import (
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 )
 
-// maxGitRepoLength matches the CRD's limit of spec.gitRepo.
+// maxGitRepoLength matches the CRD's limit of spec.gitRepo and spec.dotfilesRepo.
 const maxGitRepoLength = 2048
 
 // Field names of resources in messages and requests.
@@ -89,18 +89,28 @@ func checkLimits(t *idev1alpha1.WorkspaceTemplate, res idev1alpha1.WorkspaceReso
 // checkGitRepo checks the repository of the first clone: a public HTTPS URL without credentials
 // (FP-13 brings private repositories).
 func checkGitRepo(repo string) error {
+	return checkRepoURL("Git repository", "https://github.com/org/repo.git", repo)
+}
+
+// checkDotfilesRepo checks a dotfiles repository like checkGitRepo (FP12-F-07, FP12-F-08).
+func checkDotfilesRepo(repo string) error {
+	return checkRepoURL("dotfiles repository", "https://github.com/me/dotfiles.git", repo)
+}
+
+// checkRepoURL accepts an empty value or a public HTTPS URL without credentials, as the CRDs do.
+func checkRepoURL(what, example, repo string) error {
 	if repo == "" {
 		return nil
 	}
 	if len(repo) > maxGitRepoLength {
-		return invalidf("the Git repository URL may have at most %d characters", maxGitRepoLength)
+		return invalidf("the %s URL may have at most %d characters", what, maxGitRepoLength)
 	}
 	u, err := url.Parse(repo)
 	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" || u.Opaque != "" {
-		return invalidf("the Git repository must be an https:// URL, e.g. https://github.com/org/repo.git")
+		return invalidf("the %s must be an https:// URL, e.g. %s", what, example)
 	}
 	if u.User != nil {
-		return invalidf("the Git repository URL must not contain credentials; only public repositories are supported")
+		return invalidf("the %s URL must not contain credentials; only public repositories are supported", what)
 	}
 	return nil
 }
