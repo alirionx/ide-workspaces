@@ -127,22 +127,6 @@ workspace:
       GET /healthz answers 200 with status and lastHeartbeat (also used by FP-7 idle shutdown).
       v4.149.0 taken one day after its release, against the three-day rule, because it fixes a
       CRITICAL finding in its bundled cross-spawn (decision of 2026-12-08, release 0.1.0).
-  docker-dind-rootless:
-    version: 29.10.1
-    source:
-      datasource: docker
-      package: docker
-    verified: 2026-12-10
-    note: >-
-      Base of the Docker sidecar image ide-workspaces-dockerd (FP-12, ADR-0020); tag
-      <version>-dind-rootless. Spike on kind (Kubernetes v1.37.0, containerd 2.3.4, kernel 6.18):
-      rootless dockerd runs in a pod with hostUsers: false with sub-UIDs 1001:64535 (the image's
-      100000:65536 lies outside the pod's range 0-65535), seccomp and AppArmor Unconfined,
-      procMount Unmasked and /dev/net/tun as hostPath CharDevice for slirp4netns; storage driver
-      overlayfs, cgroup driver none (no limits per inner container). The entrypoint
-      dockerd-entrypoint.sh also listens on TCP 2375 without TLS when DOCKER_TLS_CERTDIR is empty,
-      so the sidecar uses its own entrypoint. Rootful docker:dind fails without privileged: the
-      pod's cgroup is read-only and owned by the host's root.
   sysbox:
     version: v0.7.2
     source:

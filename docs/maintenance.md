@@ -21,7 +21,7 @@ before every release and otherwise on demand, with local scripts; there is no up
 ```bash
 make versions-report   # Renovate in Docker, read-only; writes docs/versions-report.md
 make vulncheck         # govulncheck and pnpm audit --prod
-make docker-build docker-build-devbox image-scan   # Trivy over the three images
+make docker-build docker-build-devbox docker-build-dockerd image-scan   # Trivy over the four images
 ```
 
 - `make versions-report` uses your `gh` login for GitHub lookups if there is one. Updates released

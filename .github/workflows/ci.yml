@@ -186,8 +186,9 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
 
+  # The workspace images: the base image and the Docker sidecar of templates with Docker (FP12-F-04).
   devbox:
-    name: Image (devbox-base)
+    name: Image (${{ matrix.image }})
     needs: [e2e]
     if: >-
       !cancelled() && (needs.e2e.result == 'success' ||
@@ -196,6 +197,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        image: [devbox-base, dockerd]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,7 +211,7 @@ jobs:
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ghcr.io/${{ github.repository_owner }}/ide-workspaces-devbox-base
+          images: ghcr.io/${{ github.repository_owner }}/ide-workspaces-${{ matrix.image }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -222,14 +226,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: images/devbox-base
+          context: images/${{ matrix.image }}
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Only the base image uses it; the sidecar's Dockerfile declares no such argument.
           build-args: |
             CODE_SERVER_VERSION=${{ steps.versions.outputs.code-server }}
-          cache-from: type=gha,scope=devbox-base
-          cache-to: type=gha,mode=max,scope=devbox-base
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
   # The release of a version tag, once its images are on GHCR (FP6-F-06): the chart as OCI artifact
   # at ghcr.io/<owner>/charts/ide-workspaces and as .tgz with checksum on the GitHub release, with
@@ -279,7 +284,7 @@ jobs:
             echo "## Artifacts"
             echo
             echo "- Chart: \`oci://ghcr.io/${owner}/charts/ide-workspaces\` version \`${VERSION}\`, also attached as \`$(basename "$FILE")\` with its SHA-256 checksum"
-            echo "- Images: \`ghcr.io/${owner}/ide-workspaces-operator:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-webui:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-devbox-base:${VERSION}\`"
+            echo "- Images: \`ghcr.io/${owner}/ide-workspaces-operator:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-webui:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-devbox-base:${VERSION}\`, \`ghcr.io/${owner}/ide-workspaces-dockerd:${VERSION}\`"
           } > notes.md
           gh release create "$GITHUB_REF_NAME" "$FILE" "$FILE.sha256" \
             --title "ide-workspaces ${VERSION}" --notes-file notes.md --verify-tag

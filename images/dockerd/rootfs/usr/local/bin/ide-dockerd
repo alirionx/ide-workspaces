@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts rootless dockerd for a workspace (FP12-F-04, docs/adr/0020).
+#
+# It hands an explicit `dockerd` command to the image's dockerd-entrypoint.sh, which then sets up
+# rootlesskit (slirp4netns, builtin port driver) but skips its default arguments: those would also
+# listen on TCP port 2375 without TLS. dockerd serves only the Unix socket in XDG_RUNTIME_DIR, an
+# emptyDir the workspace container shares, and keeps its data on the home volume. Extra arguments
+# are passed on to dockerd.
+set -eu
+
+: "${XDG_RUNTIME_DIR:=/run/user/1000}"
+: "${HOME:=/home/coder}"
+export XDG_RUNTIME_DIR HOME
+
+exec dockerd-entrypoint.sh dockerd \
+  --host="unix://${XDG_RUNTIME_DIR}/docker.sock" \
+  --data-root="${HOME}/.local/share/docker" \
+  "$@"

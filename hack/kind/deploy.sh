@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Loads the locally built images into kind and installs the chart (`make kind-deploy`).
 #
-# Usage: hack/kind/deploy.sh <operator image> <webui image> [<devbox image>]
+# Usage: hack/kind/deploy.sh <operator image> <webui image> [<devbox image> [<dockerd image>]]
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 require kind helm kubectl curl
 
@@ -15,6 +15,10 @@ if [[ -n "${3:-}" ]]; then
   docker tag "$3" "${3%:*}:latest"
   images+=("$3" "${3%:*}:latest")
   template_args=(--set workspaceTemplates.base.image.repository="${3%:*}" --set-string workspaceTemplates.base.image.tag="${3##*:}")
+fi
+# The Docker sidecar of templates with Docker (images/dockerd, ADR-0020).
+if [[ -n "${4:-}" ]]; then
+  images+=("$4")
 fi
 
 log "Loading images into kind"

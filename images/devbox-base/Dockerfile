@@ -2,6 +2,12 @@
 # user coder (UID/GID 1000). Template images build on top of it and keep its entrypoint contract:
 # the entrypoint seeds /home/coder, then runs the arguments the operator passes (code-server ...).
 ARG DEBIAN_IMAGE=debian:trixie-slim
+# The Docker CLI with its compose and buildx plugins (FP12-F-05); it talks to the rootless dockerd
+# of the Docker sidecar (images/dockerd, ADR-0020) through DOCKER_HOST, which the operator sets only
+# for templates with Docker. Keep it on the major version of images/dockerd.
+ARG DOCKER_CLI_IMAGE=docker:29.10.1-cli
+
+FROM ${DOCKER_CLI_IMAGE} AS docker-cli
 
 FROM ${DEBIAN_IMAGE}
 # code-server version without the leading "v", from versions.yaml (workspace.code-server).
@@ -31,6 +37,10 @@ RUN test -n "${CODE_SERVER_VERSION}" || { echo "CODE_SERVER_VERSION is required"
     && groupadd --gid 1000 coder \
     && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash coder
 
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-compose \
+     /usr/local/libexec/docker/cli-plugins/
+RUN docker completion bash > /usr/share/bash-completion/completions/docker
 COPY rootfs/ /
 # The home skeleton: Debian's shell files plus the ide-workspaces additions.
 RUN chmod 0755 /usr/local/bin/ide-entrypoint \

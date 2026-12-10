@@ -8,6 +8,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 IMG_OPERATOR ?= $(REGISTRY)/ide-workspaces-operator:$(VERSION)
 IMG_WEBUI ?= $(REGISTRY)/ide-workspaces-webui:$(VERSION)
 IMG_DEVBOX ?= $(REGISTRY)/ide-workspaces-devbox-base:$(VERSION)
+IMG_DOCKERD ?= $(REGISTRY)/ide-workspaces-dockerd:$(VERSION)
 
 YEAR ?= $(shell date +%Y)
 CONTAINER_TOOL ?= docker
@@ -112,7 +113,7 @@ vulncheck: ## Check Go and npm dependencies for known vulnerabilities (govulnche
 
 .PHONY: image-scan
 image-scan: ## Scan the locally built images for known vulnerabilities (Trivy in Docker).
-	hack/image-scan.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX)
+	hack/image-scan.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX) $(IMG_DOCKERD)
 
 ##@ Build
 
@@ -152,6 +153,10 @@ docker-build-devbox: ## Build the base workspace image (images/devbox-base).
 	$(CONTAINER_TOOL) build --build-arg CODE_SERVER_VERSION=$$(hack/version.sh workspace.code-server | sed 's/^v//') \
 		-t $(IMG_DEVBOX) images/devbox-base
 
+.PHONY: docker-build-dockerd
+docker-build-dockerd: ## Build the Docker sidecar image of workspaces with Docker (images/dockerd).
+	$(CONTAINER_TOOL) build -t $(IMG_DOCKERD) images/dockerd
+
 ##@ Local cluster
 # The kind targets use their own kubeconfig: export KUBECONFIG=.kube/kind-ide-workspaces.kubeconfig
 
@@ -164,8 +169,8 @@ kind-down: ## Delete the local kind cluster.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/down.sh
 
 .PHONY: kind-deploy
-kind-deploy: docker-build docker-build-devbox ## Build all images, load them into kind and install the chart.
-	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/deploy.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX)
+kind-deploy: docker-build docker-build-devbox docker-build-dockerd ## Build all images, load them into kind and install the chart.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/deploy.sh $(IMG_OPERATOR) $(IMG_WEBUI) $(IMG_DEVBOX) $(IMG_DOCKERD)
 
 .PHONY: dex-up
 dex-up: ## Install Dex with test users in kind and switch the web UI to OIDC sign-in.

@@ -108,7 +108,7 @@ make secrets-scan         # gitleaks over history and working tree; run before h
 make versions-report      # newer versions of all dependencies (Renovate in Docker, read-only) -> docs/versions-report.md
 make deps-update          # Go patch and npm in-range updates; the rest by hand (docs/maintenance.md, ADR-0016)
 make vulncheck            # govulncheck and pnpm audit --prod
-make image-scan           # Trivy over the locally built images (after docker-build docker-build-devbox)
+make image-scan           # Trivy over the locally built images (after docker-build docker-build-devbox docker-build-dockerd)
 export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig   # the kind cluster has its own kubeconfig
 ```
 
