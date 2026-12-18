@@ -22,12 +22,14 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Security updates of the base image's packages come in with every build (apt-get upgrade), not
 # only with a new base image (make image-scan, FP6-F-05).
+# libatomic1: Node.js 26 and later need it, so the Node Feature fails without it (FP-11).
 # hadolint ignore=DL3005,DL3008
 RUN test -n "${CODE_SERVER_VERSION}" || { echo "CODE_SERVER_VERSION is required" >&2; exit 1; } \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
-         bash-completion ca-certificates curl git less locales openssh-client procps tini \
+         bash-completion ca-certificates curl git less libatomic1 locales openssh-client procps \
+         tini \
     && arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
     && curl -fsSL -o /tmp/code-server.deb \
          "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server_${CODE_SERVER_VERSION}_${arch}.deb" \
