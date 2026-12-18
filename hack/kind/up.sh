@@ -9,6 +9,8 @@ require kind kubectl helm docker
 for port in 80 443; do
   if ! kind get clusters 2>/dev/null | grep -qx "${KIND_CLUSTER}" &&
     ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "(^|:)${port}$"; then
+    # Name the listener: with its process where sudo needs no password (CI), else without.
+    { sudo -n ss -ltnp 2>/dev/null || ss -ltnp 2>/dev/null; } | awk -v p=":${port}\$" 'NR == 1 || $4 ~ p' >&2
     die "host port ${port} is in use; the local gateway needs ports 80 and 443"
   fi
 done
