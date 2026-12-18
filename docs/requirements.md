@@ -704,7 +704,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [ ] Inner containers reach the internet but not the API server, the web UI or other user namespaces; `-v /:/host` and `--privileged` give no access to the node.
 - [ ] Images and volumes survive a restart; deleting the workspace with its data removes them; a template switch turns Docker on and off.
 - [x] Workspaces of templates without Docker have the same pod as before (golden files unchanged).
-- [ ] An image maintainer imports a `devcontainer.json` with comments, features, an `image`, a `build` and lifecycle commands: the dialog takes the features and the name, shows the image as a hint, lists the rest as not imported, and the saved image builds in CI.
+- [x] An image maintainer imports a `devcontainer.json` with comments, features, an `image`, a `build` and lifecycle commands: the dialog takes the features and the name, shows the image as a hint, lists the rest as not imported, and the saved image builds in CI.
 - [ ] A user sets a dotfiles repository on the Account page; a new workspace applies it once (install script, or links with backups), a failing or hanging script does not block the start, and a restart does not apply it again.
 - [ ] `make lint test` and the end-to-end test on kind pass; the install guide names the node requirements and risks.
 

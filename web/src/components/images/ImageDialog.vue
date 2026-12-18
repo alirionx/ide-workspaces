@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { mdiDelete, mdiPlus } from '@mdi/js';
+import { mdiDelete, mdiFileImport, mdiPlus } from '@mdi/js';
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { imagesApi, type Image, type ImageRequest } from '../../api/images';
 import ErrorAlert from '../ErrorAlert.vue';
+import { importDevcontainer, type ImportResult } from './devcontainer';
 import {
   compareVersions,
   fromRows,
@@ -34,6 +35,12 @@ const preview = ref<Image | null>(null);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref<unknown>(null);
+// The import of a devcontainer.json, for new images only (FP12-F-09).
+const importing = ref(false);
+const importText = ref('');
+const importError = ref('');
+const imported = ref<ImportResult | null>(null);
+const fileInput = ref<HTMLInputElement | null>(null);
 
 const editing = computed(() => props.image !== null);
 const versionHint = computed(() =>
@@ -65,6 +72,10 @@ watch(open, async (value) => {
   version.value = '1.0.0';
   baseImage.value = props.defaultBaseImage;
   rows.value = [];
+  importing.value = false;
+  importText.value = '';
+  importError.value = '';
+  imported.value = null;
   if (!props.image) return;
   loading.value = true;
   try {
@@ -80,6 +91,30 @@ watch(open, async (value) => {
     loading.value = false;
   }
 });
+
+// runImport prefills the form from the pasted or chosen devcontainer.json; it saves nothing.
+function runImport(): void {
+  try {
+    const result = importDevcontainer(importText.value);
+    if (result.name) name.value = result.name;
+    rows.value = result.features;
+    imported.value = result;
+    importing.value = false;
+    importError.value = '';
+  } catch (e) {
+    importError.value = (e as Error).message;
+  }
+}
+
+// chooseFile reads the chosen file in the browser and imports it.
+async function chooseFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  importText.value = await file.text();
+  runImport();
+}
 
 function request(dryRun: boolean): ImageRequest {
   return {
@@ -135,6 +170,92 @@ async function commit(): Promise<void> {
       <v-card-text>
         <v-progress-linear v-if="loading" indeterminate class="mb-3" />
         <template v-if="!preview">
+          <template v-if="!editing">
+            <div class="d-flex justify-end mb-2">
+              <v-btn
+                variant="text"
+                size="small"
+                :prepend-icon="mdiFileImport"
+                data-testid="import-devcontainer"
+                @click="importing = !importing"
+              >
+                Import devcontainer.json
+              </v-btn>
+            </div>
+            <div v-if="importing" class="mb-4" data-testid="import-panel">
+              <v-textarea
+                v-model="importText"
+                label="devcontainer.json"
+                rows="6"
+                class="mono"
+                :error-messages="importError"
+                hint="Paste the file or choose it; it is read in your browser only. Comments and trailing commas are fine. The import takes the name and the Features and saves nothing. Default: empty."
+                persistent-hint
+                data-testid="import-text"
+              />
+              <div class="d-flex ga-2 mt-2">
+                <input
+                  ref="fileInput"
+                  type="file"
+                  accept=".json,.jsonc,application/json"
+                  hidden
+                  data-testid="import-file"
+                  @change="chooseFile"
+                />
+                <v-btn variant="text" @click="fileInput?.click()">Choose file</v-btn>
+                <v-spacer />
+                <v-btn
+                  color="primary"
+                  variant="tonal"
+                  :disabled="importText.trim() === ''"
+                  data-testid="run-import"
+                  @click="runImport"
+                >
+                  Import
+                </v-btn>
+              </div>
+            </div>
+            <template v-if="imported">
+              <v-alert
+                type="success"
+                variant="tonal"
+                density="compact"
+                class="mb-2"
+                data-testid="import-result"
+              >
+                Imported {{ imported.features.length }} Feature(s){{
+                  imported.name ? ' and the name' : ''
+                }}. Check the form; nothing is saved before the commit.
+              </v-alert>
+              <v-alert
+                v-if="imported.image"
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="mb-2"
+                data-testid="import-image"
+              >
+                The file uses the image <code>{{ imported.image }}</code>. The base image stays the
+                default, because an image must build on ide-workspaces-devbox-base; enter it by hand
+                only if it does.
+              </v-alert>
+              <v-alert
+                v-if="imported.skipped.length"
+                type="warning"
+                variant="tonal"
+                density="compact"
+                class="mb-3"
+                data-testid="import-skipped"
+              >
+                Not imported:
+                <ul class="ml-4">
+                  <li v-for="s in imported.skipped" :key="s.key">
+                    <code>{{ s.key }}</code>: {{ s.reason }}
+                  </li>
+                </ul>
+              </v-alert>
+            </template>
+          </template>
           <v-text-field
             v-if="!editing"
             v-model="name"
@@ -269,5 +390,9 @@ async function commit(): Promise<void> {
 }
 .feature-options {
   flex: 1 1 220px;
+}
+.mono :deep(textarea) {
+  font-family: monospace;
+  font-size: 0.85rem;
 }
 </style>

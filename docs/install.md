@@ -344,6 +344,12 @@ builds and pushes them (ADR-0019).
   builds every changed image on a push and pushes `<registry>/<name>:<version>`. The page shows
   the last builds with a link to each run, and **Rebuild** repeats a failed one. A version that is
   already in the registry is never built again.
+- **Import:** **New image** → **Import devcontainer.json** takes a project's existing
+  `devcontainer.json`, pasted or chosen as a file and read in the browser only (comments and
+  trailing commas are fine). It fills in the name and the Features from an OCI registry and saves
+  nothing by itself. The file's `image` is shown as a hint only, because an image must build on
+  `ide-workspaces-devbox-base`; everything else (`build`, local Features, lifecycle commands, ports,
+  environment, mounts, users, customizations) is listed as not imported, with the reason (FP12-F-09).
 - **Use in template:** for a built version, the page resolves the digest and sets the template's
   image to `<registry>/<name>:<version>@sha256:…`. Workspaces of the template then show **Update
   available**.

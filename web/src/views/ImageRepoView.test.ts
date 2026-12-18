@@ -191,6 +191,68 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
     expect(wrapper.find('[data-testid="image-go"]').exists()).toBe(true);
   });
 
+  it('imports a devcontainer.json into a new image (FP12-F-09)', async () => {
+    const { fetch } = mountView({
+      'POST /api/image-repos/devboxes/images': [200, { ...python, name: 'my-app', sha: undefined }],
+    });
+    await flushPromises();
+    q('new-image')?.click();
+    await flushPromises();
+    q('import-devcontainer')?.click();
+    await nextTick();
+    const text = q('import-text')?.querySelector('textarea');
+    if (!text) throw new Error('no textarea');
+    text.value = `{
+      // comment
+      "name": "My App",
+      "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+      "features": { "ghcr.io/devcontainers/features/node:1": "22", "./local": {}, },
+      "postCreateCommand": "npm ci",
+    }`;
+    text.dispatchEvent(new Event('input'));
+    await nextTick();
+    q('run-import')?.click();
+    await nextTick();
+
+    expect(q('import-panel')).toBeNull();
+    expect(q('import-image')?.textContent).toContain('mcr.microsoft.com/devcontainers/base:ubuntu');
+    expect(q('import-skipped')?.textContent).toContain('./local');
+    expect(q('import-skipped')?.textContent).toContain('postCreateCommand');
+    expect((q('field-image-name')?.querySelector('input') as HTMLInputElement).value).toBe(
+      'my-app',
+    );
+    expect((q('feature-id-0')?.querySelector('input') as HTMLInputElement).value).toBe(
+      'ghcr.io/devcontainers/features/node:1',
+    );
+    // Nothing is sent before the preview, and the base image stays the default.
+    expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')).toEqual([]);
+    q('preview-image')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')[0]).toMatchObject({
+      name: 'my-app',
+      image: 'ghcr.io/alirionx/ide-workspaces-devbox-base:0.2.0',
+      features: [{ id: 'ghcr.io/devcontainers/features/node:1', options: { version: '22' } }],
+      dryRun: true,
+    });
+  });
+
+  it('shows why a pasted text cannot be imported (FP12-F-09)', async () => {
+    mountView({});
+    await flushPromises();
+    q('new-image')?.click();
+    await flushPromises();
+    q('import-devcontainer')?.click();
+    await nextTick();
+    const text = q('import-text')?.querySelector('textarea') as HTMLTextAreaElement;
+    text.value = '{"name": ';
+    text.dispatchEvent(new Event('input'));
+    await nextTick();
+    q('run-import')?.click();
+    await nextTick();
+    expect(q('import-panel')?.textContent).toContain('no valid devcontainer.json');
+    expect(q('import-result')).toBeNull();
+  });
+
   it('changes an image only with a higher version and shows the diff', async () => {
     const { fetch, wrapper } = mountView({
       'GET /api/image-repos/devboxes/images/python': [200, python],
