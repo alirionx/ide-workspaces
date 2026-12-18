@@ -31,7 +31,7 @@ RUN test -n "${CODE_SERVER_VERSION}" || { echo "CODE_SERVER_VERSION is required"
          bash-completion ca-certificates curl git less libatomic1 locales openssh-client procps \
          tini \
     && arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
-    && curl -fsSL -o /tmp/code-server.deb \
+    && curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/code-server.deb \
          "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server_${CODE_SERVER_VERSION}_${arch}.deb" \
     && apt-get install -y --no-install-recommends /tmp/code-server.deb \
     && sed -i 's/^# *\(en_US.UTF-8\)/\1/' /etc/locale.gen && locale-gen \
