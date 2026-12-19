@@ -20,10 +20,14 @@ export function startRun(run: string): void {
   process.env[runKey] = run;
 }
 
-// templateName is the template the admin flow creates; hack/e2e-users deletes only names with the
-// prefix "e2e".
+// templateName is the template the admin flow creates, dockerTemplateName the one of the flow of
+// FP-12; hack/e2e-users deletes only names with the prefix "e2e".
 export function templateName(): string {
   return `${process.env[runKey] ?? 'e2e'}t`;
+}
+
+export function dockerTemplateName(): string {
+  return `${process.env[runKey] ?? 'e2e'}d`;
 }
 
 // createUsers creates local users; "name:admin" makes an admin.
@@ -38,10 +42,12 @@ export function deleteUsers(): void {
   if (names.length > 0) execFileSync(command, ['delete', ...names], { stdio: 'inherit' });
 }
 
-// deleteTemplate removes the admin flow's template, also after a failure.
-export function deleteTemplate(): void {
+// deleteTemplates removes the templates the flows created, also after a failure.
+export function deleteTemplates(): void {
   if (process.env[runKey]) {
-    execFileSync(command, ['delete-template', templateName()], { stdio: 'inherit' });
+    execFileSync(command, ['delete-template', templateName(), dockerTemplateName()], {
+      stdio: 'inherit',
+    });
   }
 }
 

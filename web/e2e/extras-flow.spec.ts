@@ -1,0 +1,154 @@
+import { expect, test } from '@playwright/test';
+import { newPage, signIn, startTimeout } from './helpers';
+import { execInWorkspace, kubectl, userNamespace } from './kube';
+import { dockerTemplateName, users } from './users';
+
+// The developer extras (FP12-F-10): an admin enables Docker in a template; a user sets a dotfiles
+// repository on the Account page and creates a workspace of that template. In the workspace,
+// docker run and docker build work, while the container ide stays UID 1000 without capabilities and
+// inner containers reach the internet but not the API server. The dotfiles repository cannot be
+// cloned (.invalid never resolves), which must not block the start; the dotfiles script itself is
+// tested against local repositories in internal/builder. Deleting the workspace returns the
+// namespace to Pod Security restricted.
+test.describe.configure({ mode: 'serial' });
+
+const workspace = 'docker';
+const dotfiles = 'https://dotfiles.invalid/dotfiles.git';
+// A small image from a registry without the rate limits of Docker Hub.
+const busybox = 'public.ecr.aws/docker/library/busybox:1.37';
+const enforceLabel = 'pod-security\\.kubernetes\\.io/enforce';
+
+test('a user runs Docker in a workspace and gets the dotfiles step', async ({
+  browser,
+  baseURL,
+}) => {
+  const [, , admin, user] = users();
+  if (!admin || !user) throw new Error('the global setup created no users');
+  const template = dockerTemplateName();
+  const display = `E2E Docker ${template}`;
+  const page = await newPage(browser, baseURL);
+  const card = page.getByTestId(`workspace-${workspace}`);
+  let namespace = '';
+  const run = (script: string) => execInWorkspace(namespace, workspace, script);
+  const enforced = () =>
+    kubectl('get', 'namespace', namespace, '-o', `jsonpath={.metadata.labels.${enforceLabel}}`);
+
+  await test.step('an admin creates a template with Docker', async () => {
+    const adminPage = await newPage(browser, baseURL);
+    await signIn(adminPage, admin);
+    await adminPage.getByRole('link', { name: 'Templates' }).click();
+    const base = adminPage.locator('tr', { has: adminPage.getByTestId('template-base') });
+    const image = (await base.locator('code').getAttribute('title')) ?? '';
+    expect(image).not.toBe('');
+
+    await adminPage.getByTestId('new-template').click();
+    const dialog = adminPage.getByTestId('template-dialog');
+    await dialog.getByTestId('field-template-name').locator('input').fill(template);
+    await dialog.getByTestId('field-display-name').locator('input').fill(display);
+    await dialog.getByTestId('field-image').locator('input').fill(image);
+    await dialog.getByTestId('field-docker').locator('input').check();
+    // Small enough for the CI runner next to the workspace itself.
+    await dialog.getByTestId('field-docker-cpu').locator('input').fill('1');
+    await dialog.getByTestId('field-docker-memory').locator('input').fill('2Gi');
+    await dialog.getByTestId('save-template').click();
+    await expect(dialog).toBeHidden();
+    const row = adminPage.locator('tr', { has: adminPage.getByTestId(`template-${template}`) });
+    await expect(row.getByTestId('docker')).toBeVisible();
+    await adminPage.context().close();
+  });
+
+  await test.step('the user sets a dotfiles repository on the Account page', async () => {
+    await signIn(page, user);
+    namespace = userNamespace(user.username);
+    expect(namespace).not.toBe('');
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('nav-account').click();
+    await page.getByTestId('field-dotfiles').locator('input').fill(dotfiles);
+    await page.getByTestId('save-dotfiles').click();
+    await expect(page.getByTestId('saved')).toBeVisible();
+  });
+
+  await test.step('the user creates a workspace of the Docker template', async () => {
+    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await expect(page.getByTestId('stream-state')).toHaveText('Live');
+    await page.getByTestId('new').click();
+    const dialog = page.getByTestId('create-dialog');
+    await dialog.getByTestId('template-list').getByText(display, { exact: true }).click();
+    await dialog.getByTestId('field-name').locator('input').fill(workspace);
+    await expect(dialog.getByTestId('docker-hint')).toBeVisible();
+    await expect(dialog.getByTestId('field-dotfiles').locator('input')).toHaveValue(dotfiles);
+    await dialog.getByTestId('next').click();
+    await expect(dialog.locator('.monaco-editor')).toContainText('dotfilesRepo:');
+    await dialog.getByTestId('create').click();
+    await expect(dialog).toBeHidden();
+    await expect(card.getByTestId('phase')).toHaveText('Running', { timeout: startTimeout });
+    expect(enforced()).toBe('privileged');
+  });
+
+  await test.step('the container ide runs unchanged', async () => {
+    const r = run('id -u; grep CapEff /proc/self/status');
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain('1000');
+    expect(r.output).toMatch(/CapEff:\s+0{16}/);
+  });
+
+  await test.step('dockerd maps the inner UIDs 0-65534 into the pod', async () => {
+    const r = execInWorkspace(namespace, workspace, 'cat /proc/$(pidof dockerd)/uid_map', 'docker');
+    expect(r.code, r.output).toBe(0);
+    const map = r.output
+      .trim()
+      .split('\n')
+      .map((l) => l.trim().split(/\s+/).join(' '));
+    expect(map).toEqual(['0 1000 1', '1 1001 64535', '64536 1 999']);
+  });
+
+  await test.step('docker run and docker build work', async () => {
+    // busybox has files of nobody (65534), which need the second sub-UID range.
+    let r = run(`docker run --rm ${busybox} sh -c 'echo hello-from-docker; stat -c %u /home'`);
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain('hello-from-docker\n65534');
+
+    r = run(
+      `d=$(mktemp -d) && printf 'FROM ${busybox}\\nRUN echo built > /built\\n' > "$d/Dockerfile" && ` +
+        `docker build -q -t e2e-build "$d" >/dev/null && docker run --rm e2e-build cat /built`,
+    );
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain('built');
+  });
+
+  await test.step('inner containers reach the internet but not the API server', async () => {
+    const apiServer = kubectl(
+      '-n',
+      'default',
+      'get',
+      'service',
+      'kubernetes',
+      '-o',
+      'jsonpath={.spec.clusterIP}',
+    );
+    const probe = (host: string) => run(`docker run --rm ${busybox} nc -z -w 5 ${host} 443`);
+    let r = probe('1.1.1.1');
+    expect(r.code, r.output).toBe(0);
+    r = probe(apiServer);
+    expect(r.code, `the API server ${apiServer} answered: ${r.output}`).not.toBe(0);
+  });
+
+  await test.step('the unreachable dotfiles repository did not block the start', async () => {
+    const r = run('cat "$HOME/.dotfiles.log"; test ! -e "$HOME/.dotfiles"');
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain(`cloning ${dotfiles} failed`);
+  });
+
+  await test.step('deleting the workspace returns the namespace to restricted', async () => {
+    await card.getByTestId('more').click();
+    await page.locator('.v-overlay--active .v-list-item', { hasText: 'Delete' }).click();
+    const dialog = page.getByTestId('delete-dialog');
+    await dialog.getByTestId('delete-data').locator('input').check();
+    await dialog.getByTestId('confirm-name').locator('input').fill(workspace);
+    await dialog.getByTestId('confirm-delete').click();
+    await expect(card).toBeHidden({ timeout: startTimeout });
+    await expect.poll(enforced, { timeout: 60_000 }).toBe('restricted');
+  });
+
+  await page.context().close();
+});
