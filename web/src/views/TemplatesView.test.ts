@@ -139,8 +139,57 @@ describe('TemplatesView (FP8-F-07 to FP8-F-09)', () => {
       env: [{ name: 'TZ', value: 'UTC' }],
       deprecated: false,
       docker: null,
+      imageRepository: '',
     });
     expect(wrapper.find('[data-testid="template-rust"]').exists()).toBe(true);
+  });
+
+  it('links the image repository of the image, or warns without it (FP11-F-07)', async () => {
+    const repo = (name: string, registry: string, pullCredentials: boolean) => ({
+      name,
+      provider: 'github',
+      url: `https://github.com/acme/${name}`,
+      branch: 'main',
+      registry,
+      workflowPath: '.github/workflows/ide-images.yaml',
+      pullCredentials,
+      templates: [],
+      access: { ok: true },
+    });
+    const fetch = mockRoutes({
+      'GET /api/admin/templates': [200, [tmpl('fastapi', { image: 'ghcr.io/acme/fastapi:sha-1' })]],
+      'GET /api/image-repos': [
+        200,
+        [repo('devboxes', 'ghcr.io/acme', true), repo('other', 'gitea.example.com/x', false)],
+      ],
+      'PATCH /api/admin/templates/fastapi': [200, tmpl('fastapi')],
+    });
+    const wrapper = mountView();
+    await flushPromises();
+
+    // An existing template without the link gets it prefilled from its image.
+    await wrapper.get('[data-testid="actions-fastapi"]').trigger('click');
+    await flushPromises();
+    document.body.querySelector<HTMLElement>('.v-list-item')?.click();
+    await flushPromises();
+    expect(q('field-image-repository')?.textContent).toContain('devboxes');
+    expect(q('image-repository-warning')).toBeNull();
+
+    // Cleared by hand, the dialog warns that a private image would not be pulled.
+    q('field-image-repository')?.querySelector<HTMLElement>('.v-field__clearable i')?.click();
+    await flushPromises();
+    expect(q('image-repository-warning')?.textContent).toContain('registry of devboxes');
+
+    // A changed image in that registry fills the empty link again.
+    await type('field-image', 'ghcr.io/acme/fastapi:1.0.0');
+    await flushPromises();
+    expect(q('image-repository-warning')).toBeNull();
+    q('save-template')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'PATCH', '/api/admin/templates/fastapi')).toMatchObject({
+      image: 'ghcr.io/acme/fastapi:1.0.0',
+      imageRepository: 'devboxes',
+    });
   });
 
   it('enables Docker with its resources and shows it (FP12-F-01)', async () => {

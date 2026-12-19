@@ -376,6 +376,12 @@ are stored as a `kubernetes.io/dockerconfigjson` Secret in the pull-secret names
 copies it as `ws-pull-<repository>` into each user namespace whose workspaces use a template of the
 repository, and removes the copy with the last such workspace.
 
+A template gets the pull credentials only while it is linked to the repository: **Use in template**
+sets the link, and the template dialog's field **Image repository** shows it. The dialog prefills
+the field when the image is in the registry of exactly one linked repository, and warns when an
+image in a registry with pull credentials is not linked; without the link, pulling a private
+image fails with `401 Unauthorized`.
+
 A repository can be unlinked only while no template uses it. Unlinking deletes its tokens and pull
 credentials; the Git repository and the built images stay.
 

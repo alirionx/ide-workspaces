@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { mdiDelete, mdiPlus } from '@mdi/js';
 import { computed, ref, watch } from 'vue';
+import { imagesApi, type ImageRepo } from '../../api/images';
 import { templatesApi, type AdminTemplate, type EnvVar } from '../../api/templates';
 import type { Resources } from '../../api/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
+import { linkWarning, suggestRepo } from './imagerepo';
 
 // Creates a template, or edits one created in the UI (FP8-F-07). The server validates every field
 // and answers with a readable message (422); templates of the chart never reach this dialog
-// (FP8-F-08). Docker is enabled per template with the sidecar's fixed resources (FP12-F-01).
+// (FP8-F-08). Docker is enabled per template with the sidecar's fixed resources (FP12-F-01). The
+// link to an image repository gives workspaces its pull credentials; it is prefilled when the image
+// is in the registry of exactly one linked repository (FP11-F-07).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ template: AdminTemplate | null }>();
 const emit = defineEmits<{ saved: [t: AdminTemplate] }>();
@@ -26,6 +30,8 @@ const deprecated = ref(false);
 const docker = ref(false);
 const dockerCPU = ref('');
 const dockerMemory = ref('');
+const imageRepository = ref<string | null>('');
+const repos = ref<ImageRepo[]>([]);
 const busy = ref(false);
 const error = ref<unknown>(null);
 
@@ -40,6 +46,17 @@ const valid = computed(
     image.value.trim() !== '' &&
     (!docker.value || (dockerCPU.value.trim() !== '' && dockerMemory.value.trim() !== '')),
 );
+const repoWarning = computed(() =>
+  linkWarning(image.value, imageRepository.value ?? '', repos.value),
+);
+
+// suggest fills an empty link from the image when the dialog opens or the image changes; a chosen
+// link stays.
+function suggest(): void {
+  if (!imageRepository.value) imageRepository.value = suggestRepo(image.value, repos.value);
+}
+
+watch(image, suggest);
 
 watch(open, (value) => {
   if (!value) return;
@@ -55,8 +72,20 @@ watch(open, (value) => {
   docker.value = !!t?.docker;
   dockerCPU.value = t?.docker?.cpu ?? '2';
   dockerMemory.value = t?.docker?.memory ?? '4Gi';
+  imageRepository.value = t?.imageRepository ?? '';
   error.value = null;
+  void loadRepos();
 });
+
+// loadRepos reads the linked image repositories for the link; without them the field stays empty.
+async function loadRepos(): Promise<void> {
+  try {
+    repos.value = await imagesApi.listRepos();
+  } catch {
+    repos.value = [];
+  }
+  suggest();
+}
 
 const resourceFields = [
   { key: 'cpu', label: 'CPU', example: 'cores, e.g. 2 or 500m' },
@@ -76,6 +105,7 @@ async function save(): Promise<void> {
     env: env.value.filter((e) => e.name.trim() !== ''),
     deprecated: deprecated.value,
     docker: docker.value ? { cpu: dockerCPU.value, memory: dockerMemory.value } : null,
+    imageRepository: imageRepository.value ?? '',
   };
   try {
     const saved = props.template
@@ -131,9 +161,31 @@ async function save(): Promise<void> {
           label="Image"
           hint="Workspace image, ideally with a digest, e.g. ghcr.io/org/devbox-python:1.2.0@sha256:…; it must build on ide-workspaces-devbox-base. New workspaces copy it; workspaces using the template are offered the update. No default."
           persistent-hint
-          class="mb-4"
+          class="mb-3"
           data-testid="field-image"
         />
+        <v-select
+          v-model="imageRepository"
+          :items="repos"
+          item-title="name"
+          item-value="name"
+          label="Image repository"
+          clearable
+          hint="The linked repository of the Images page the image comes from; workspaces then get its pull credentials, which a private image needs. Prefilled when the image is in the registry of exactly one repository. Default: none."
+          persistent-hint
+          class="mb-3"
+          data-testid="field-image-repository"
+        />
+        <v-alert
+          v-if="repoWarning"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          class="mb-4"
+          data-testid="image-repository-warning"
+        >
+          {{ repoWarning }}
+        </v-alert>
 
         <div class="text-subtitle-2 mb-2">Defaults and limits</div>
         <div v-for="f in resourceFields" :key="f.key" class="d-flex flex-wrap ga-3 mb-2">
