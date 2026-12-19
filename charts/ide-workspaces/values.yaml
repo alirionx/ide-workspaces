@@ -224,3 +224,8 @@ workspaceTemplates:
     env: []
     # Hides the template for new workspaces; existing ones keep it (FP8-F-09). Default false.
     deprecated: false
+    # Enables Docker in the template's workspaces: a rootless dockerd in a sidecar with these fixed
+    # resources (FP12-F-01, ADR-0020). It needs nodes with Kubernetes 1.36 or later and user
+    # namespaces (install guide); the sidecar image is operator.dockerImage. Default: none (off),
+    # e.g. docker: { cpu: "2", memory: 4Gi }.
+    docker: null

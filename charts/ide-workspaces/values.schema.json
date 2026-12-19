@@ -517,6 +517,29 @@
               },
               "deprecated": {
                 "type": "boolean"
+              },
+              "docker": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "cpu",
+                      "memory"
+                    ],
+                    "properties": {
+                      "cpu": {
+                        "$ref": "#/definitions/quantity"
+                      },
+                      "memory": {
+                        "$ref": "#/definitions/quantity"
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
