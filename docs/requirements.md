@@ -759,7 +759,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-7: Idle shutdown.** The setting `idleTimeoutMinutes` (template maximum, per-workspace value in the settings), a heartbeat from code-server's activity file, `status.lastActivity`, and the operator stopping idle workspaces; requeue of running workspaces every five minutes. The idle setting appears in the UI only with this pack.
 - **FP-8: Administration in the UI.** Specified in section 6.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
-- **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
+- **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Motivation found in use (2026-12-20): code-server's built-in `/proxy/<port>/` strips the prefix, so apps that build absolute URLs break, e.g. FastAPI's `/docs` loads `/openapi.json` from the root and gets 404; until FP-10, such apps need their root path set (`uvicorn … --root-path /proxy/<port>`). A host per port serves apps at `/` and needs no such setting. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
 - **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
 - **FP-13: Private Git repositories** for the first clone (credentials per user).
