@@ -6,12 +6,16 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 require kind kubectl helm docker
 
+# kind publishes the gateway on 127.0.0.1 (cluster.yaml), so only listeners on that address or on
+# all addresses conflict; others, such as the outbound proxy of GitHub runners on 127.0.0.2:443,
+# do not.
 for port in 80 443; do
+  conflict="^(127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\*|\\[::\\]|\\[::ffff:127\\.0\\.0\\.1\\]):${port}\$"
   if ! kind get clusters 2>/dev/null | grep -qx "${KIND_CLUSTER}" &&
-    ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "(^|:)${port}$"; then
+    ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "${conflict}"; then
     # Name the listener: with its process where sudo needs no password (CI), else without.
-    { sudo -n ss -ltnp 2>/dev/null || ss -ltnp 2>/dev/null; } | awk -v p=":${port}\$" 'NR == 1 || $4 ~ p' >&2
-    die "host port ${port} is in use; the local gateway needs ports 80 and 443"
+    { sudo -n ss -ltnp 2>/dev/null || ss -ltnp 2>/dev/null; } | p="${conflict}" awk 'NR == 1 || $4 ~ ENVIRON["p"]' >&2
+    die "host port ${port} is in use on 127.0.0.1; the local gateway needs ports 80 and 443"
   fi
 done
 
