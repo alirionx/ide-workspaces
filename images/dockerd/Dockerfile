@@ -18,12 +18,14 @@ LABEL org.opencontainers.image.source="https://github.com/alirionx/ide-workspace
 
 USER root
 COPY rootfs/ /
-# The user "rootless" (UID 1000) maps its containers' UIDs 1-64535 to the pod's 1001-65535; the
-# entry for dockremap (rootful user namespace remapping) is not used. Docker's data lives on the
-# workspace's home volume, mounted at /home/coder.
+# The user "rootless" (UID 1000) maps its containers' UIDs 1-64535 to the pod's 1001-65535 and
+# 64536-65534 to the pod's 1-999, so images with files of nobody (65534) unpack; the pod's 65536
+# IDs leave no room for more, and its root (0) stays unmapped. The order keeps the first range as
+# before. The entry for dockremap (rootful user namespace remapping) is not used. Docker's data
+# lives on the workspace's home volume, mounted at /home/coder.
 RUN chmod 0755 /usr/local/bin/ide-dockerd \
-    && echo "rootless:1001:64535" > /etc/subuid \
-    && echo "rootless:1001:64535" > /etc/subgid \
+    && printf "rootless:1001:64535\nrootless:1:999\n" > /etc/subuid \
+    && printf "rootless:1001:64535\nrootless:1:999\n" > /etc/subgid \
     && mkdir -p /home/coder /run/user/1000 \
     && chown 1000:1000 /home/coder /run/user/1000
 

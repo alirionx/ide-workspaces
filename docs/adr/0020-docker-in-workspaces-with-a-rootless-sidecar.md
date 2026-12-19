@@ -40,8 +40,12 @@ Unix socket on a shared `emptyDir`:
   `privileged`) starts, but cannot run a container: the pod's cgroup is owned by the host's root and
   mounted read-only, and a remount is refused. Only a runtime such as Sysbox delegates it.
 - Rootless `dockerd` works with four changes:
-  - sub-UIDs inside the pod's range 0–65535 (`rootless:1001:64535`), since the image's default
-    range starting at 100000 lies outside it;
+  - sub-UIDs inside the pod's range 0–65535, since the image's default range starting at 100000
+    lies outside it: `rootless:1001:64535` and then `rootless:1:999`, so the inner UIDs 0–65534
+    map to the pod's IDs except its root. The second range was added on 2026-12-20, when the
+    end-to-end test showed that images with files of `nobody` (65534), such as busybox, do not
+    unpack with the first range alone; rootlesskit keeps the order, so the first range maps as
+    before and existing Docker data stays valid;
   - seccomp and AppArmor `Unconfined` and `procMount: Unmasked`;
   - `/dev/net/tun` as a `hostPath` volume of type `CharDevice` for slirp4netns. containerd allows
     this device in the device cgroup; the alternative network mode `host` cannot give inner
@@ -72,7 +76,7 @@ Unix socket on a shared `emptyDir`:
   - Docker's data root on the home volume (`~/.local/share/docker`), so images and volumes survive
     restarts, count against the home size, and follow the home volume's retention (ADR-0005).
 - **Sidecar image.** ide-workspaces builds its own image `ide-workspaces-dockerd` from the pinned
-  `docker:<version>-dind-rootless`: sub-UIDs `1001:64535`, and an entrypoint that starts rootless
+  `docker:<version>-dind-rootless`: the sub-UID ranges `1001:64535` and `1:999`, and an entrypoint that starts rootless
   `dockerd` with the Unix socket only, never TCP.
 - **Sidecar security context:** UID and GID 1000, `runAsNonRoot`, seccomp and AppArmor
   `Unconfined`, `procMount: Unmasked`, no `privileged`. All capabilities are dropped except
