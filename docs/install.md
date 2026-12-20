@@ -309,6 +309,7 @@ workspaceTemplates:
       digest: sha256:…                # optional, pins the image
     defaults: { cpu: "1", memory: 2Gi, storage: 10Gi }
     limits: { cpu: "4", memory: 8Gi, storage: 50Gi }
+    docker: { cpu: "2", memory: 4Gi } # optional, Docker in the workspaces (see below)
 ```
 
 - Helm owns these templates, so change them in the values, not with `kubectl`, or the next upgrade
@@ -326,6 +327,68 @@ workspaceTemplates:
 - `deprecated: true`, or **Deprecate** on the **Templates** page, retires a template: it is no
   longer offered for new workspaces or template switches, while workspaces that use it keep running
   unchanged and show a hint.
+
+## Docker in workspaces
+
+A template can let its workspaces run Docker: `docker: { cpu, memory }` in the values, or the
+**Docker** switch on the **Templates** page. Each workspace of the template then gets a rootless
+Docker daemon in a sidecar container, with these fixed resources for the daemon and all its
+containers together. In the workspace, `docker`, `docker compose` and `docker buildx` work as
+usual; images, containers and volumes live in the home volume (`~/.local/share/docker`), survive a
+restart and count against its size (`docker system prune` frees space). The sidecar image is
+`operator.dockerImage`. Templates without Docker keep the pod as before. Design and decisions:
+ADR-0020 in the repository.
+
+**Node requirements.** The pod of a Docker workspace runs in its own user namespace
+(`hostUsers: false`). The nodes it can run on need:
+
+| What | Requirement |
+| --- | --- |
+| Kubernetes | v1.36 or later |
+| Container runtime | containerd 2.0 or later, or CRI-O 1.25 or later |
+| Linux kernel | 6.3 or later |
+| Home volumes | A StorageClass whose filesystem supports ID-mapped mounts (ext4, xfs, btrfs); **not NFS** |
+| Device | `/dev/net/tun` on the node (for the daemon's network) |
+| Ubuntu 23.10 or later | `sysctl kernel.apparmor_restrict_unprivileged_userns=0` if the daemon cannot create its user namespace; the workspace's **Docker daemon** log in **Diagnostics** shows the error |
+
+If a node cannot run the pod, the workspace shows the reason, for example `PodCreationFailed` with
+the message of an admission policy (Kyverno, Gatekeeper, a fixed Pod Security level), or a
+container that keeps restarting with its log in **Diagnostics**.
+
+**Accepted risks.** Docker stays opt-in per template because the sidecar is the one exception to
+the locked-down workspace pod:
+
+- The sidecar runs as UID 1000 without `privileged`, but with seccomp and AppArmor unconfined, an
+  unmasked `/proc`, `/dev/net/tun`, and the capabilities `SETUID` and `SETGID` (for `newuidmap`
+  and `newgidmap`). Its attack surface on the kernel is larger: system calls seccomp would block
+  and nested user namespaces. The pod's user namespace maps every ID, root included, to
+  unprivileged IDs on the node, which limits what an escape could do.
+- While a user has a workspace with Docker, the user's namespace enforces the Pod Security level
+  `privileged`; `warn` and `audit` keep reporting what `restricted` would refuse. Only the operator
+  creates pods there, and all other pods still meet `restricted`.
+- There are no limits per inner container; the sidecar's limits bound all of them together.
+- Inner containers reach the internet like the workspace, but not the cluster: the workspace's
+  NetworkPolicy applies to them, so the API server, the web UI and other users stay unreachable.
+  `-v /:/host` and `--privileged` only reach the sidecar's own namespace, not the node.
+- The container `ide`, where users work, is unchanged: UID 1000, no privileges, no capabilities.
+
+## Dotfiles
+
+Users bring their shell setup with a dotfiles repository: **Account** → **Dotfiles repository**
+(a public `https://` Git URL). The create wizard prefills it, and it can be changed or cleared per
+workspace. It is applied **once**, at the first start of a new workspace; later changes to the
+repository are pulled by the user (`git -C ~/.dotfiles pull`).
+
+- The repository is cloned into `~/.dotfiles`. If it contains one of `install.sh`, `install`,
+  `bootstrap.sh`, `bootstrap`, `script/bootstrap`, `setup.sh`, `setup` or `script/setup` (checked
+  in this order), the first one runs in the repository, without input, as user `coder`, with
+  `bash` if it is not executable.
+- Without such a script, its top-level files and directories starting with `.` (except `.git`) are
+  linked into the home; files they replace move to `~/.dotfiles-backup/`.
+- The script may take 4 minutes, the clone 1 minute; a failing or hanging script never blocks the
+  start. The output is in `~/.dotfiles.log`. A failed clone is tried again at the next start.
+- The workspace has no root rights: install into the home (`~/.local/bin`), not with `apt`.
+  Private repositories follow later (FP-13).
 
 ## Images
 

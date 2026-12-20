@@ -76,8 +76,8 @@ Unix socket on a shared `emptyDir`:
   - Docker's data root on the home volume (`~/.local/share/docker`), so images and volumes survive
     restarts, count against the home size, and follow the home volume's retention (ADR-0005).
 - **Sidecar image.** ide-workspaces builds its own image `ide-workspaces-dockerd` from the pinned
-  `docker:<version>-dind-rootless`: the sub-UID ranges `1001:64535` and `1:999`, and an entrypoint that starts rootless
-  `dockerd` with the Unix socket only, never TCP.
+  `docker:<version>-dind-rootless`: the sub-UID ranges `1001:64535` and `1:999`, and an
+  entrypoint that starts rootless `dockerd` with the Unix socket only, never TCP.
 - **Sidecar security context:** UID and GID 1000, `runAsNonRoot`, seccomp and AppArmor
   `Unconfined`, `procMount: Unmasked`, no `privileged`. All capabilities are dropped except
   `SETUID` and `SETGID`, with `allowPrivilegeEscalation: true`: `newuidmap` and `newgidmap` gain
