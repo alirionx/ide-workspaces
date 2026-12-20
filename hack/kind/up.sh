@@ -30,17 +30,24 @@ else
 fi
 
 # Pods with their own user namespace (hostUsers: false, the Docker sidecar of ADR-0020) mount a
-# fresh sysfs, which the kernel allows only if some sysfs in the node is fully visible. On hosts
-# with DMI data (cloud VMs such as GitHub runners, not WSL) kind covers the DMI product files of
-# /sys with bind mounts, and every such pod fails with "error mounting sysfs ... operation not
-# permitted". An extra read-only sysfs satisfies the check (kubernetes-sigs/kind#3436). /run is
-# a tmpfs, so a restarted node loses it: run make kind-up again.
-log "Adding an unmasked sysfs for pods with their own user namespace"
+# fresh sysfs, which the kernel allows only if some sysfs in the mount namespace is fully visible.
+# On hosts with DMI data (cloud VMs such as GitHub runners, not WSL) kind covers the DMI product
+# files of /sys with bind mounts, and the mount fails with "error mounting sysfs ... operation not
+# permitted" (kubernetes-sigs/kind#3436). Two places need a fix:
+# - the node: an extra read-only sysfs satisfies the check for the pods' own sysfs. /run is a
+#   tmpfs, so a restarted node loses it: run make kind-up again.
+# - the containers: kind's createContainer hook covers the same files in every container, which
+#   breaks the containers that rootless Docker starts inside the sidecar. The cluster has a single
+#   node, so the distinct product UUID the hook provides is not needed; the hook only drains the
+#   container state that runc passes on stdin.
+log "Letting pods with their own user namespace mount sysfs"
 for node in $(kind get nodes --name "${KIND_CLUSTER}"); do
   docker exec "${node}" sh -ec '
     dir=/run/ide-workspaces-userns-sysfs
     mkdir -p "$dir"
-    mountpoint -q "$dir" || mount -t sysfs -o ro,nosuid,nodev,noexec sysfs "$dir"'
+    mountpoint -q "$dir" || mount -t sysfs -o ro,nosuid,nodev,noexec sysfs "$dir"
+    printf "#!/bin/sh\n# Disabled by ide-workspaces (hack/kind/up.sh).\ncat >/dev/null\n" \
+      >/kind/bin/mount-product-files.sh'
 done
 
 CERT_MANAGER_VERSION="$(version cluster.cert-manager)"

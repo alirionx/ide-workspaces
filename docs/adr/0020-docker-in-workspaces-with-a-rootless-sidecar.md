@@ -134,7 +134,9 @@ Unix socket on a shared `emptyDir`:
 - kind on hosts with DMI data (cloud VMs such as GitHub's runners, not WSL) covers the DMI product
   files in `/sys` with bind mounts; the kernel then refuses the fresh sysfs of every pod with
   `hostUsers: false` ("error mounting sysfs ... operation not permitted", kubernetes-sigs/kind#3436).
-  `make kind-up` adds an extra read-only sysfs to each node so the check passes. Real nodes do not
-  cover `/sys` and need nothing.
+  Its createContainer hook covers the same files in every container, which breaks the containers
+  that rootless Docker starts in the sidecar. `make kind-up` therefore adds an extra read-only
+  sysfs to each node so the check passes, and turns the hook into a no-op (a single node needs no
+  distinct product UUID). Real nodes do not cover `/sys` and need nothing.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.
