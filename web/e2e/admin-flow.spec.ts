@@ -34,7 +34,11 @@ test('an admin manages templates and the workspaces of other users', async ({
   await test.step('create a template', async () => {
     await page.getByTestId('new-template').click();
     const dialog = page.getByTestId('template-dialog');
-    await dialog.getByTestId('field-template-name').locator('input').fill(template);
+    // The dialog focuses the name at the end of its transition; typing before that would move the
+    // focus mid-way, so another field's text would land in the name.
+    const nameInput = dialog.getByTestId('field-template-name').locator('input');
+    await expect(nameInput).toBeFocused();
+    await nameInput.fill(template);
     await dialog.getByTestId('field-display-name').locator('input').fill(`E2E ${template}`);
     await dialog.getByTestId('field-image').locator('input').fill(image);
     await dialog.getByTestId('save-template').click();

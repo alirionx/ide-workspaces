@@ -127,7 +127,9 @@ Unix socket on a shared `emptyDir`:
 - Verified on kind on 2026-12-10: the minimum capabilities (above), and the home volume under
   `hostUsers: false` (files on disk stay owned by UID 1000, existing homes keep working when Docker
   is switched on). Still to verify: the home volume on the RKE2 test cluster, and whether Ubuntu's
-  `kernel.apparmor_restrict_unprivileged_userns` (24.04 and later, also on GitHub's runners)
-  blocks rootlesskit and must be relaxed on such nodes.
+  `kernel.apparmor_restrict_unprivileged_userns` (24.04 and later) blocks rootlesskit inside the
+  pod. GitHub's runners (Ubuntu 26.04, 2026-12-20) set it to 1, and an unprivileged user namespace
+  on the runner itself fails ("write failed /proc/self/uid_map: Operation not permitted"); the
+  end-to-end job therefore sets it to 0, and the install guide names the setting for such nodes.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.
