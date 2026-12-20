@@ -16,8 +16,10 @@ dumpOnFailure();
 
 const workspace = 'docker';
 const dotfiles = 'https://dotfiles.invalid/dotfiles.git';
-// A small image from a registry without the rate limits of Docker Hub.
-const busybox = 'public.ecr.aws/docker/library/busybox:1.37';
+// A small image from Google's mirror of Docker Hub, which has no pull limits; Docker Hub limits
+// anonymous pulls, and Amazon's public registry refused GitHub's shared runners ("Data limit
+// exceeded").
+const busybox = 'mirror.gcr.io/library/busybox:1.37';
 const enforceLabel = 'pod-security\\.kubernetes\\.io/enforce';
 
 test('a user runs Docker in a workspace and gets the dotfiles step', async ({
