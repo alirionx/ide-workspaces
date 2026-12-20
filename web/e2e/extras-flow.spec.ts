@@ -5,11 +5,12 @@ import { dockerTemplateName, users } from './users';
 
 // The developer extras (FP12-F-10): an admin enables Docker in a template; a user sets a dotfiles
 // repository on the Account page and creates a workspace of that template. In the workspace,
-// docker run and docker build work, while the container ide stays UID 1000 without capabilities and
-// inner containers reach the internet but not the API server. The dotfiles repository cannot be
-// cloned (.invalid never resolves), which must not block the start; the dotfiles script itself is
-// tested against local repositories in internal/builder. Deleting the workspace returns the
-// namespace to Pod Security restricted.
+// docker run, docker build, a published port and docker compose work, and images and volumes
+// survive a restart, while the container ide stays UID 1000 without capabilities, inner containers
+// reach the internet but not the API server or the web UI, and -v /:/host and --privileged stay
+// inside the sidecar. The dotfiles repository cannot be cloned (.invalid never resolves), which
+// must not block the start; the dotfiles script itself is tested against local repositories in
+// internal/builder. Deleting the workspace returns the namespace to Pod Security restricted.
 test.describe.configure({ mode: 'serial' });
 
 const workspace = 'docker';
@@ -116,21 +117,62 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     expect(r.output).toContain('built');
   });
 
-  await test.step('inner containers reach the internet but not the API server', async () => {
-    const apiServer = kubectl(
-      '-n',
-      'default',
-      'get',
-      'service',
-      'kubernetes',
-      '-o',
-      'jsonpath={.spec.clusterIP}',
+  await test.step('a published port answers in the workspace, docker compose works', async () => {
+    let r = run(
+      `docker run -d --rm --name e2e-web -p 18080:8080 ${busybox} sh -c ` +
+        `'mkdir /www && echo published > /www/index.html && httpd -f -p 8080 -h /www' >/dev/null && ` +
+        'for i in $(seq 30); do curl -fsS http://127.0.0.1:18080/ && break; sleep 1; done; ' +
+        'docker rm -f e2e-web >/dev/null',
     );
-    const probe = (host: string) => run(`docker run --rm ${busybox} nc -z -w 5 ${host} 443`);
-    let r = probe('1.1.1.1');
     expect(r.code, r.output).toBe(0);
-    r = probe(apiServer);
+    expect(r.output).toContain('published');
+
+    r = run(
+      `d=$(mktemp -d) && printf 'services:\n  hello:\n    image: ${busybox}\n    command: echo hello-from-compose\n' > "$d/compose.yaml" && ` +
+        'docker compose -f "$d/compose.yaml" run --rm hello',
+    );
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain('hello-from-compose');
+  });
+
+  await test.step('images and volumes survive a restart of the workspace', async () => {
+    let r = run('docker volume create e2e-volume');
+    expect(r.code, r.output).toBe(0);
+    await card.getByTestId('stop').click();
+    await page.getByTestId('confirm').click();
+    await expect(card.getByTestId('phase')).toHaveText('Stopped', { timeout: startTimeout });
+    await card.getByTestId('start').click();
+    await expect(card.getByTestId('phase')).toHaveText('Running', { timeout: startTimeout });
+    r = run('docker image inspect --format ok e2e-build && docker volume inspect e2e-volume');
+    expect(r.code, r.output).toBe(0);
+  });
+
+  await test.step('-v /:/host and --privileged stay inside the sidecar', async () => {
+    // The root of the sidecar (Alpine), not the one of the node (Debian on kind).
+    let r = run(`docker run --rm -v /:/host ${busybox} cat /host/etc/os-release`);
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain('Alpine');
+    // Even a privileged container's root is the unprivileged UID 1000 of the pod.
+    r = run(`docker run --rm --privileged ${busybox} head -1 /proc/self/uid_map`);
+    expect(r.code, r.output).toBe(0);
+    expect(r.output.trim().split(/\s+/).join(' ')).toBe('0 1000 1');
+  });
+
+  await test.step('inner containers reach the internet, not the API server or web UI', async () => {
+    const ip = (...args: string[]) =>
+      kubectl('get', 'service', ...args, '-o', 'jsonpath={.items[*].spec.clusterIP}');
+    const apiServer = ip('-n', 'default', '--field-selector=metadata.name=kubernetes');
+    const webUI = ip('-A', '-l', 'app.kubernetes.io/component=webui');
+    expect(apiServer).not.toBe('');
+    expect(webUI).not.toBe('');
+    const probe = (host: string, port: number) =>
+      run(`docker run --rm ${busybox} nc -z -w 5 ${host} ${port}`);
+    let r = probe('1.1.1.1', 443);
+    expect(r.code, r.output).toBe(0);
+    r = probe(apiServer, 443);
     expect(r.code, `the API server ${apiServer} answered: ${r.output}`).not.toBe(0);
+    r = probe(webUI, 80);
+    expect(r.code, `the web UI ${webUI} answered: ${r.output}`).not.toBe(0);
   });
 
   await test.step('the unreachable dotfiles repository did not block the start', async () => {
