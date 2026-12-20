@@ -370,6 +370,10 @@ the locked-down workspace pod:
 - Inner containers reach the internet like the workspace, but not the cluster: the workspace's
   NetworkPolicy applies to them, so the API server, the web UI and other users stay unreachable.
   `-v /:/host` and `--privileged` only reach the sidecar's own namespace, not the node.
+- `docker run --privileged` needs a writable sysfs, which some kernels refuse in a nested user
+  namespace (seen with 7.0 on GitHub's runners, not with 6.18); such containers then fail with
+  `error mounting "sysfs" ... operation not permitted`. Containers without `--privileged` are not
+  affected.
 - The container `ide`, where users work, is unchanged: UID 1000, no privileges, no capabilities.
 
 ## Dotfiles

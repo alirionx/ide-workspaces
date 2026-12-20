@@ -138,5 +138,12 @@ Unix socket on a shared `emptyDir`:
   that rootless Docker starts in the sidecar. `make kind-up` therefore adds an extra read-only
   sysfs to each node so the check passes, and turns the hook into a no-op (a single node needs no
   distinct product UUID). Real nodes do not cover `/sys` and need nothing.
+- `docker run --privileged` needs a writable sysfs. rootlesskit mounts one for its network
+  namespace where the kernel allows it (WSL 6.18 on 2026-12-20) and falls back to a read-only one
+  otherwise (GitHub's runners with 7.0, where the pod's `/sys` is read-only); privileged inner
+  containers then fail with "error mounting sysfs ... operation not permitted", others work. This
+  is accepted (the user's choice, 2026-12-21): a refusal keeps the container inside as well. The
+  end-to-end test accepts both outcomes and logs the kernel and the daemon's sysfs; the RKE2
+  acceptance checks the nodes' kernel.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.

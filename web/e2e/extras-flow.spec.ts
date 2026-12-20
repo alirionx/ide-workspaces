@@ -158,10 +158,22 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     let r = run(`docker run --rm -v /:/host ${busybox} cat /host/etc/os-release`);
     expect(r.code, r.output).toBe(0);
     expect(r.output).toContain('Alpine');
-    // Even a privileged container's root is the unprivileged UID 1000 of the pod.
+    // Even a privileged container's root is the unprivileged UID 1000 of the pod. A privileged
+    // container needs a writable sysfs, which rootlesskit gets only where the kernel allows it
+    // (WSL 6.18 does, GitHub's runners with 7.0 do not, ADR-0020); a refusal keeps it inside too.
+    const sysfs = execInWorkspace(
+      namespace,
+      workspace,
+      'uname -r; grep " /sys " /proc/$(pgrep -x dockerd | head -1)/mountinfo',
+      'docker',
+    );
+    console.log(`kernel and sysfs of the Docker daemon:\n${sysfs.output}`);
     r = run(`docker run --rm --privileged ${busybox} head -1 /proc/self/uid_map`);
-    expect(r.code, r.output).toBe(0);
-    expect(r.output.trim().split(/\s+/).join(' ')).toBe('0 1000 1');
+    if (r.code === 0) {
+      expect(r.output.trim().split(/\s+/).join(' ')).toBe('0 1000 1');
+    } else {
+      expect(r.output).toContain('error mounting "sysfs" to rootfs at "/sys"');
+    }
   });
 
   await test.step('inner containers reach the internet, not the API server or web UI', async () => {
