@@ -29,6 +29,20 @@ else
     --config "${ROOT_DIR}/hack/kind/cluster.yaml" --kubeconfig "${KIND_KUBECONFIG}" --wait 120s
 fi
 
+# Pods with their own user namespace (hostUsers: false, the Docker sidecar of ADR-0020) mount a
+# fresh sysfs, which the kernel allows only if some sysfs in the node is fully visible. On hosts
+# with DMI data (cloud VMs such as GitHub runners, not WSL) kind covers the DMI product files of
+# /sys with bind mounts, and every such pod fails with "error mounting sysfs ... operation not
+# permitted". An extra read-only sysfs satisfies the check (kubernetes-sigs/kind#3436). /run is
+# a tmpfs, so a restarted node loses it: run make kind-up again.
+log "Adding an unmasked sysfs for pods with their own user namespace"
+for node in $(kind get nodes --name "${KIND_CLUSTER}"); do
+  docker exec "${node}" sh -ec '
+    dir=/run/ide-workspaces-userns-sysfs
+    mkdir -p "$dir"
+    mountpoint -q "$dir" || mount -t sysfs -o ro,nosuid,nodev,noexec sysfs "$dir"'
+done
+
 CERT_MANAGER_VERSION="$(version cluster.cert-manager)"
 log "Installing cert-manager ${CERT_MANAGER_VERSION}"
 h upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \

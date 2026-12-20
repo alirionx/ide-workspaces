@@ -131,5 +131,10 @@ Unix socket on a shared `emptyDir`:
   pod. GitHub's runners (Ubuntu 26.04, 2026-12-20) set it to 1, and an unprivileged user namespace
   on the runner itself fails ("write failed /proc/self/uid_map: Operation not permitted"); the
   end-to-end job therefore sets it to 0, and the install guide names the setting for such nodes.
+- kind on hosts with DMI data (cloud VMs such as GitHub's runners, not WSL) covers the DMI product
+  files in `/sys` with bind mounts; the kernel then refuses the fresh sysfs of every pod with
+  `hostUsers: false` ("error mounting sysfs ... operation not permitted", kubernetes-sigs/kind#3436).
+  `make kind-up` adds an extra read-only sysfs to each node so the check passes. Real nodes do not
+  cover `/sys` and need nothing.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.
