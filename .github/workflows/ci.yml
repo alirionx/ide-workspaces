@@ -117,6 +117,18 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Install kind
         run: go install "sigs.k8s.io/kind@$(hack/version.sh kind.cli)"
+      # Ubuntu restricts user namespaces of unconfined processes with AppArmor; rootlesskit in the
+      # Docker sidecar needs them (ADR-0020, install guide). Logs whether the runner restricts them.
+      - name: Allow user namespaces for the Docker sidecar
+        run: |
+          key=kernel.apparmor_restrict_unprivileged_userns
+          if sysctl -n "$key" >/dev/null 2>&1; then
+            echo "$key=$(sysctl -n "$key")"
+            if unshare --user --map-root-user true; then echo "unprivileged user namespaces: allowed"; else echo "unprivileged user namespaces: restricted"; fi
+            sudo sysctl -w "$key=0"
+          else
+            echo "$key does not exist on this kernel"
+          fi
       - name: Create the kind cluster
         run: make kind-up
       - name: Build and deploy
