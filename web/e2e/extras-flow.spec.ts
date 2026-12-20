@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { newPage, signIn, startTimeout } from './helpers';
-import { execInWorkspace, kubectl, userNamespace } from './kube';
+import { dumpOnFailure, execInWorkspace, kubectl, userNamespace } from './kube';
 import { dockerTemplateName, users } from './users';
 
 // The developer extras (FP12-F-10): an admin enables Docker in a template; a user sets a dotfiles
@@ -12,6 +12,7 @@ import { dockerTemplateName, users } from './users';
 // must not block the start; the dotfiles script itself is tested against local repositories in
 // internal/builder. Deleting the workspace returns the namespace to Pod Security restricted.
 test.describe.configure({ mode: 'serial' });
+dumpOnFailure();
 
 const workspace = 'docker';
 const dotfiles = 'https://dotfiles.invalid/dotfiles.git';
@@ -51,9 +52,10 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     await nameInput.fill(template);
     await dialog.getByTestId('field-display-name').locator('input').fill(display);
     await dialog.getByTestId('field-image').locator('input').fill(image);
+    // Small enough for the four cores of a CI runner, next to the other tests' workspaces.
+    await dialog.getByTestId('field-default-cpu').locator('input').fill('500m');
     await dialog.getByTestId('field-docker').locator('input').check();
-    // Small enough for the CI runner next to the workspace itself.
-    await dialog.getByTestId('field-docker-cpu').locator('input').fill('1');
+    await dialog.getByTestId('field-docker-cpu').locator('input').fill('500m');
     await dialog.getByTestId('field-docker-memory').locator('input').fill('2Gi');
     await dialog.getByTestId('save-template').click();
     await expect(dialog).toBeHidden();

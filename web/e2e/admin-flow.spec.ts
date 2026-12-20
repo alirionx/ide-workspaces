@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { newPage, openWorkspace, signIn, startTimeout } from './helpers';
+import { dumpOnFailure } from './kube';
 import { templateName, users } from './users';
 
 // The administration (FP8-F-10): the chart's templates are read-only; an admin creates a template,
 // creates a workspace from it for another user, who sees and opens it; the admin stops and deletes
 // it, then deprecates and deletes the template.
 test.describe.configure({ mode: 'serial' });
+dumpOnFailure();
 
 const workspace = 'byadmin';
 

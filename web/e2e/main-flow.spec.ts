@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { newPage, openWorkspace, signIn, startTimeout } from './helpers';
+import { dumpOnFailure } from './kube';
 import { users } from './users';
 
 // The main flow of release 0.1.0 (FP6-F-03): sign in, create a workspace with preview, open it,
 // stop and start it, refuse a second user (403), delete it with its data. All status changes are
 // awaited on the dashboard without a reload (FP5-F-10).
 test.describe.configure({ mode: 'serial' });
+dumpOnFailure();
 
 const workspace = 'demo';
 
