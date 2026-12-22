@@ -219,9 +219,11 @@ spec:
         resources:
           limits:
             cpu: "2"
+            devic.es/tun: "1"
             memory: 4Gi
           requests:
             cpu: "2"
+            devic.es/tun: "1"
             memory: 4Gi
         restartPolicy: Always
         securityContext:
@@ -256,8 +258,6 @@ spec:
           name: home
         - mountPath: /run/user/1000
           name: docker-run
-        - mountPath: /dev/net/tun
-          name: dev-net-tun
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
@@ -272,7 +272,3 @@ spec:
           claimName: ws-backend-home
       - emptyDir: {}
         name: docker-run
-      - hostPath:
-          path: /dev/net/tun
-          type: CharDevice
-        name: dev-net-tun

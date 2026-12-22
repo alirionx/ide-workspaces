@@ -8,3 +8,6 @@ tls:
   issuerRef:
     kind: ClusterIssuer
     name: ide-workspaces-local-ca
+# Docker in workspaces gets /dev/net/tun from the chart's device plugin (ADR-0020).
+tunDevicePlugin:
+  enabled: true

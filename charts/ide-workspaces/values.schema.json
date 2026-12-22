@@ -134,6 +134,10 @@
         "dockerImage": {
           "$ref": "#/definitions/image"
         },
+        "dockerTunResource": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$"
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1
@@ -177,6 +181,31 @@
         },
         "affinity": {
           "$ref": "#/definitions/affinity"
+        }
+      }
+    },
+    "tunDevicePlugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "devicesPerNode": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "$ref": "#/definitions/containerResources"
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
         }
       }
     },

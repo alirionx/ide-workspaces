@@ -348,8 +348,24 @@ ADR-0020 in the repository.
 | Container runtime | containerd 2.0 or later, or CRI-O 1.25 or later |
 | Linux kernel | 6.3 or later |
 | Home volumes | A StorageClass whose filesystem supports ID-mapped mounts (ext4, xfs, btrfs); **not NFS** |
-| Device | `/dev/net/tun` on the node (for the daemon's network) |
+| Device | `/dev/net/tun` from a device plugin as the resource `operator.dockerTunResource` (default `devic.es/tun`): set `tunDevicePlugin.enabled: true`, or offer it with your own plugin (below) |
 | Ubuntu 23.10 or later | `sysctl kernel.apparmor_restrict_unprivileged_userns=0` if the daemon cannot create its user namespace; the workspace's **Docker daemon** log in **Diagnostics** shows the error |
+
+**The TUN device plugin.** Kubernetes refuses a `hostPath` volume of `/dev/net/tun` in pods with
+their own user namespace, so the Docker daemon gets the device from a device plugin. With
+`tunDevicePlugin.enabled: true` the chart runs
+[generic-device-plugin](https://github.com/squat/generic-device-plugin) as a DaemonSet in the
+release namespace. Its pods mount `/dev` and the kubelet's device-plugin directory from the node,
+so the release namespace must allow the Pod Security level `privileged` (namespaces without a
+`pod-security.kubernetes.io/enforce` label do). Limit it to the nodes that run workspaces with
+`tunDevicePlugin.nodeSelector` and `tolerations`. Check that the nodes offer the device:
+
+```bash
+kubectl get nodes -o custom-columns='NODE:.metadata.name,TUN:.status.allocatable.devic\.es/tun'
+```
+
+If no node offers it, a Docker workspace stays **Starting** with the scheduler's message, for
+example `Insufficient devic.es/tun`.
 
 If a node cannot run the pod, the workspace shows the reason, for example `PodCreationFailed` with
 the message of an admission policy (Kyverno, Gatekeeper, a fixed Pod Security level), or a
@@ -359,7 +375,7 @@ container that keeps restarting with its log in **Diagnostics**.
 the locked-down workspace pod:
 
 - The sidecar runs as UID 1000 without `privileged`, but with seccomp and AppArmor unconfined, an
-  unmasked `/proc`, `/dev/net/tun`, and the capabilities `SETUID` and `SETGID` (for `newuidmap`
+  unmasked `/proc`, the device `/dev/net/tun`, and the capabilities `SETUID` and `SETGID` (for `newuidmap`
   and `newgidmap`). Its attack surface on the kernel is larger: system calls seccomp would block
   and nested user namespaces. The pod's user namespace maps every ID, root included, to
   unprivileged IDs on the node, which limits what an escape could do.

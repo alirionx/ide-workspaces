@@ -21,6 +21,10 @@ operator:
     repository: ghcr.io/alirionx/ide-workspaces-dockerd
     # Defaults to the chart's appVersion, the image built with this release.
     tag: ""
+  # Extended resource "<domain>/<name>" of a device plugin that offers /dev/net/tun on the nodes;
+  # the Docker sidecar requests one (ADR-0020). tunDevicePlugin installs such a plugin; another
+  # plugin works as well when it passes the device itself, not a volume.
+  dockerTunResource: devic.es/tun
   # One active replica at a time through leader election; a second one only takes over faster.
   replicas: 1
   leaderElection: true
@@ -52,6 +56,29 @@ operator:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+# Device plugin for /dev/net/tun (generic-device-plugin, ADR-0020): workspaces with Docker request
+# the device as operator.dockerTunResource, because Kubernetes refuses a hostPath volume of it in
+# pods with their own user namespace. Enable it when templates use Docker and the cluster has no
+# such plugin yet. Its pods need hostPath volumes (/dev and the kubelet's device-plugin socket
+# directory), so the release namespace must allow the Pod Security level privileged.
+tunDevicePlugin:
+  enabled: false
+  # Verified 2026-12-22: 0.3.0 (release of 2026-12-18, Apache-2.0, amd64/arm64/arm) passes a
+  # path device as a DeviceSpec, not a mount, and --domain/--device {"name","groups":[{"count",
+  # "paths":[{"path"}]}]} give the resource <domain>/<name>; tested on kind and on RKE2.
+  image:
+    repository: ghcr.io/squat/generic-device-plugin
+    tag: "0.3.0"
+    pullPolicy: IfNotPresent
+  # Pods per node that can hold the device at the same time; each Docker workspace takes one.
+  devicesPerNode: 110
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 32Mi }
+  # Nodes that run workspaces; the plugin is not needed elsewhere.
+  nodeSelector: {}
+  tolerations: []
 
 webui:
   image:

@@ -206,8 +206,12 @@ func TestPullSecretCopy_FP11_F_07(t *testing.T) {
 	golden(t, "pullsecret", PullSecretCopy("alice", "devboxes", source))
 }
 
-// dockerImage is the Docker sidecar image of the tests.
-const dockerImage = "ghcr.io/alirionx/ide-workspaces-dockerd:0.2.0"
+// dockerImage and tunResource are the Docker sidecar image and the /dev/net/tun resource of the
+// tests.
+const (
+	dockerImage = "ghcr.io/alirionx/ide-workspaces-dockerd:0.2.0"
+	tunResource = corev1.ResourceName("devic.es/tun")
+)
 
 // TestDeploymentDotfiles_FP12_F_07 applies a dotfiles repository in an init container that runs
 // through the image's entrypoint, after the clone of the Git repository.
@@ -215,11 +219,12 @@ func TestDeploymentDotfiles_FP12_F_07(t *testing.T) {
 	ws := workspace()
 	ws.Spec.GitRepo = "https://github.com/example/backend.git"
 	ws.Spec.DotfilesRepo = "https://github.com/alice/dotfiles.git"
-	golden(t, "deployment-dotfiles", Deployment(ws, DeploymentInput{OwnerActive: true, DockerImage: dockerImage}))
+	golden(t, "deployment-dotfiles", Deployment(ws, DeploymentInput{OwnerActive: true, DockerImage: dockerImage, TunResource: tunResource}))
 }
 
 // TestDeploymentDocker_FP12_F_03 adds the rootless Docker sidecar, its own user namespace and the
-// socket to a workspace with Docker; the container ide keeps its security context (ADR-0020).
+// socket to a workspace with Docker; the sidecar requests /dev/net/tun from a device plugin, and
+// the container ide keeps its security context (ADR-0020).
 func TestDeploymentDocker_FP12_F_03(t *testing.T) {
 	ws := workspace()
 	ws.Spec.GitRepo = "https://github.com/example/backend.git"
@@ -229,15 +234,15 @@ func TestDeploymentDocker_FP12_F_03(t *testing.T) {
 		{Name: "TZ", Value: "Europe/Berlin"},
 		{Name: EnvDockerHost, Value: "tcp://elsewhere:2375"}, // from the template; replaced
 	}
-	golden(t, "deployment-docker", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage}))
+	golden(t, "deployment-docker", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
 }
 
 // TestDeploymentWithoutDockerUnchanged_FP12_F_03 keeps the pod of workspaces without Docker as it
-// was: the Docker image option alone changes nothing.
+// was: the Docker options alone change nothing.
 func TestDeploymentWithoutDockerUnchanged_FP12_F_03(t *testing.T) {
 	ws := workspace()
 	ws.Spec.GitRepo = "https://github.com/example/backend.git"
 	ws.Annotations = map[string]string{idev1alpha1.AnnotationRestartRequestedAt: "2026-12-04T10:00:00Z"}
 	env := []corev1.EnvVar{{Name: "TZ", Value: "Europe/Berlin"}, {Name: EnvWorkspace, Value: "stale"}}
-	golden(t, "deployment", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage}))
+	golden(t, "deployment", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
 }

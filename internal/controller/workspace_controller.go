@@ -67,6 +67,9 @@ type WorkspaceReconciler struct {
 	// DockerImage is the image of the Docker sidecar (FP12-F-04); empty refuses workspaces with
 	// Docker.
 	DockerImage string
+	// TunResource is the extended resource of a device plugin for /dev/net/tun, which the Docker
+	// sidecar requests (FP12-F-03, ADR-0020); empty refuses workspaces with Docker.
+	TunResource corev1.ResourceName
 	// Now returns the current time; tests may replace it.
 	Now func() time.Time
 }
@@ -146,7 +149,8 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	}
 
 	if err := apply(ctx, r.Client, wsbuilder.Deployment(ws, wsbuilder.DeploymentInput{
-		OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets, DockerImage: r.DockerImage,
+		OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets,
+		DockerImage: r.DockerImage, TunResource: r.TunResource,
 	})); err != nil {
 		return fmt.Errorf("applying Deployment: %w", err)
 	}
@@ -300,6 +304,11 @@ func (r *WorkspaceReconciler) dockerReady(ws *idev1alpha1.Workspace, ns *corev1.
 	if r.DockerImage == "" {
 		r.fail(ws, idev1alpha1.ConditionPodReady, idev1alpha1.ReasonDockerUnavailable,
 			"the workspace has Docker, but the operator has no Docker sidecar image (flag --docker-image, chart value operator.dockerImage)")
+		return false
+	}
+	if r.TunResource == "" {
+		r.fail(ws, idev1alpha1.ConditionPodReady, idev1alpha1.ReasonDockerUnavailable,
+			"the workspace has Docker, but the operator has no device resource for /dev/net/tun (flag --docker-tun-resource, chart value operator.dockerTunResource)")
 		return false
 	}
 	if level := wsbuilder.PodSecurityEnforced(ns.Labels); level != wsbuilder.PodSecurityPrivileged {
@@ -498,10 +507,43 @@ func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired in
 	case deploy.Status.ObservedGeneration == 0:
 		ws.Status.Phase = idev1alpha1.PhasePending
 		setPodReady(false, idev1alpha1.ReasonPodStarting, "the workspace is being created")
+	case unschedulable(pods) != "":
+		ws.Status.Phase = idev1alpha1.PhaseStarting
+		setPodReady(false, idev1alpha1.ReasonPodStarting,
+			"the workspace is waiting for a node: "+detail(unschedulable(pods), "Unschedulable")+r.tunHint(ws, pods))
 	default:
 		ws.Status.Phase = idev1alpha1.PhaseStarting
 		setPodReady(false, idev1alpha1.ReasonPodStarting, "the workspace is starting")
 	}
+}
+
+// unschedulable returns the scheduler's message for a pod no node can take yet, such as one that
+// requests more CPU or memory than is free, or a device resource no node offers. The workspace
+// keeps starting, as the cluster may still free or add nodes; its progress deadline ends the wait.
+func unschedulable(pods []corev1.Pod) string {
+	for i := range pods {
+		if pods[i].DeletionTimestamp != nil {
+			continue
+		}
+		for _, c := range pods[i].Status.Conditions {
+			if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse &&
+				c.Reason == corev1.PodReasonUnschedulable {
+				return c.Message
+			}
+		}
+	}
+	return ""
+}
+
+// tunHint points to the device plugin when the scheduler names the /dev/net/tun resource of a
+// workspace with Docker (FP12-F-03, ADR-0020).
+func (r *WorkspaceReconciler) tunHint(ws *idev1alpha1.Workspace, pods []corev1.Pod) string {
+	if ws.Spec.Docker == nil || r.TunResource == "" ||
+		!strings.Contains(unschedulable(pods), string(r.TunResource)) {
+		return ""
+	}
+	return fmt.Sprintf("; Docker needs a device plugin that offers %s for /dev/net/tun on the nodes "+
+		"(chart value tunDevicePlugin.enabled, install guide)", r.TunResource)
 }
 
 // failure is why a workspace's pod cannot start.
@@ -554,7 +596,7 @@ func containerFailure(s corev1.ContainerStatus) *failure {
 		case wsbuilder.ContainerName:
 			message += "; the image must build on ide-workspaces-devbox-base, which runs code-server"
 		case wsbuilder.DockerContainerName:
-			message += "; Docker needs nodes with Kubernetes v1.36 or later, user namespaces and /dev/net/tun (install guide)"
+			message += "; Docker needs nodes with Kubernetes v1.36 or later and user namespaces (install guide)"
 		}
 		return &failure{idev1alpha1.ReasonContainerFailing, message}
 	}

@@ -5,6 +5,7 @@
 #   Go and Go modules          go.mod
 #   Node, pnpm, npm packages   web/package.json (engines, packageManager, dependencies)
 #   Container base images      Dockerfile and images/*/Dockerfile (ARG lines)
+#   Third-party chart images   charts/ide-workspaces/values.yaml (with their verification note)
 # make versions-report finds newer versions of all of them with Renovate, run locally
 # (renovate.json, docs/maintenance.md, ADR-0016).
 #

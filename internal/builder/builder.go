@@ -59,8 +59,6 @@ const (
 	dockerRunVolume  = "docker-run"
 	dockerRunDir     = "/run/user/1000"
 	dockerSocketPath = dockerRunDir + "/docker.sock"
-	tunVolume        = "dev-net-tun"
-	tunPath          = "/dev/net/tun"
 
 	// EnvDockerHost points the Docker CLI of the container ide to the sidecar's socket.
 	EnvDockerHost = "DOCKER_HOST"
@@ -247,6 +245,9 @@ type DeploymentInput struct {
 	PullSecrets []string
 	// DockerImage is the image of the Docker sidecar of workspaces with spec.docker (FP12-F-04).
 	DockerImage string
+	// TunResource is the extended resource a device plugin offers for /dev/net/tun, such as
+	// devic.es/tun; the Docker sidecar requests one (FP12-F-03, ADR-0020).
+	TunResource corev1.ResourceName
 }
 
 // Replicas returns 1 when the workspace should run and 0 otherwise (FP2-F-08, FP2-F-03).
@@ -335,7 +336,7 @@ func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.Res
 		WithLivenessProbe(healthProbe(20, 6)).
 		WithVolumeMounts(homeMount())
 	if ws.Spec.Docker != nil {
-		withDocker(spec, ide, ws.Spec.Docker, in.DockerImage)
+		withDocker(spec, ide, ws.Spec.Docker, in.DockerImage, in.TunResource)
 	}
 	return spec.WithContainers(ide)
 }
@@ -364,16 +365,20 @@ func dotfilesContainer(ws *idev1alpha1.Workspace, resources corev1.ResourceList)
 // its startup probe holds the container ide back until dockerd answers. Its security context is the
 // exception of ADR-0020: still UID 1000 and never privileged, but with seccomp and AppArmor
 // unconfined, an unmasked /proc, /dev/net/tun for slirp4netns, and the capabilities newuidmap and
-// newgidmap need to map the sub-UIDs.
-func withDocker(spec *corev1ac.PodSpecApplyConfiguration, ide *corev1ac.ContainerApplyConfiguration, docker *idev1alpha1.DockerSpec, image string) {
-	resources := corev1.ResourceList{corev1.ResourceCPU: docker.CPU, corev1.ResourceMemory: docker.Memory}
+// newgidmap need to map the sub-UIDs. /dev/net/tun comes from a device plugin as an extended
+// resource: Kubernetes ID-maps every volume of a pod with its own user namespace, which the
+// devtmpfs of real nodes refuses for a hostPath volume, while a device is created without it.
+func withDocker(spec *corev1ac.PodSpecApplyConfiguration, ide *corev1ac.ContainerApplyConfiguration, docker *idev1alpha1.DockerSpec, image string, tun corev1.ResourceName) {
+	resources := corev1.ResourceList{
+		corev1.ResourceCPU:    docker.CPU,
+		corev1.ResourceMemory: docker.Memory,
+		tun:                   resource.MustParse("1"),
+	}
 	runMount := corev1ac.VolumeMount().WithName(dockerRunVolume).WithMountPath(dockerRunDir)
 
 	spec.WithHostUsers(false).
 		WithVolumes(
 			corev1ac.Volume().WithName(dockerRunVolume).WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
-			corev1ac.Volume().WithName(tunVolume).WithHostPath(corev1ac.HostPathVolumeSource().
-				WithPath(tunPath).WithType(corev1.HostPathCharDev)),
 		).
 		WithInitContainers(corev1ac.Container().
 			WithName(DockerContainerName).
@@ -396,11 +401,7 @@ func withDocker(spec *corev1ac.PodSpecApplyConfiguration, ide *corev1ac.Containe
 				WithPeriodSeconds(2).
 				WithTimeoutSeconds(5).
 				WithFailureThreshold(90)).
-			WithVolumeMounts(
-				homeMount(),
-				runMount,
-				corev1ac.VolumeMount().WithName(tunVolume).WithMountPath(tunPath),
-			))
+			WithVolumeMounts(homeMount(), runMount))
 
 	ide.WithVolumeMounts(runMount)
 	// The environment ends with IDE_WORKSPACE (containerEnv); DOCKER_HOST goes right before it and

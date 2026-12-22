@@ -170,23 +170,26 @@ func TestDockerReady_FP12_F_03(t *testing.T) {
 		name       string
 		docker     *idev1alpha1.DockerSpec
 		image      string
+		tun        corev1.ResourceName
 		labels     map[string]string
 		want       bool
 		wantPhase  idev1alpha1.WorkspacePhase
 		wantReason string
 	}{
 		{name: "without Docker", image: "", labels: restricted, want: true},
-		{name: "ready", docker: dockerSpec("1"), image: "dockerd:1", labels: privileged, want: true},
-		{name: "no sidecar image", docker: dockerSpec("1"), labels: privileged,
+		{name: "ready", docker: dockerSpec("1"), image: "dockerd:1", tun: testTunResource, labels: privileged, want: true},
+		{name: "no sidecar image", docker: dockerSpec("1"), tun: testTunResource, labels: privileged,
 			wantPhase: idev1alpha1.PhaseFailed, wantReason: idev1alpha1.ReasonDockerUnavailable},
-		{name: "namespace still restricted", docker: dockerSpec("1"), image: "dockerd:1", labels: restricted,
+		{name: "no tun resource", docker: dockerSpec("1"), image: "dockerd:1", labels: privileged,
+			wantPhase: idev1alpha1.PhaseFailed, wantReason: idev1alpha1.ReasonDockerUnavailable},
+		{name: "namespace still restricted", docker: dockerSpec("1"), image: "dockerd:1", tun: testTunResource, labels: restricted,
 			wantPhase: idev1alpha1.PhasePending, wantReason: idev1alpha1.ReasonWaitingForPodSecurity},
-		{name: "namespace without label", docker: dockerSpec("1"), image: "dockerd:1",
+		{name: "namespace without label", docker: dockerSpec("1"), image: "dockerd:1", tun: testTunResource,
 			wantPhase: idev1alpha1.PhasePending, wantReason: idev1alpha1.ReasonWaitingForPodSecurity},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &WorkspaceReconciler{DockerImage: tt.image, Recorder: events.NewFakeRecorder(10)}
+			r := &WorkspaceReconciler{DockerImage: tt.image, TunResource: tt.tun, Recorder: events.NewFakeRecorder(10)}
 			ws := newWorkspace("alice", "w", "t")
 			ws.Spec.Docker = tt.docker
 			ns := &corev1.Namespace{Name: "ws-alice", Labels: tt.labels}
@@ -202,6 +205,60 @@ func TestDockerReady_FP12_F_03(t *testing.T) {
 			c := meta.FindStatusCondition(ws.Status.Conditions, idev1alpha1.ConditionPodReady)
 			if c == nil || c.Reason != tt.wantReason {
 				t.Errorf("PodReady = %+v, want reason %s", c, tt.wantReason)
+			}
+		})
+	}
+}
+
+// TestUnschedulable_FP12_F_03 shows the scheduler's message while no node can take the pod, and
+// points to the device plugin when the /dev/net/tun resource is missing (ADR-0020).
+func TestUnschedulable_FP12_F_03(t *testing.T) {
+	pending := func(message string) []corev1.Pod {
+		return []corev1.Pod{{Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{
+			Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+			Reason: corev1.PodReasonUnschedulable, Message: message,
+		}}}}}
+	}
+	noTun := "0/2 nodes are available: 2 Insufficient devic.es/tun."
+	tests := []struct {
+		name      string
+		docker    bool
+		pods      []corev1.Pod
+		inMessage []string
+		noMessage string
+	}{
+		{name: "scheduled", docker: true, pods: []corev1.Pod{{}},
+			inMessage: []string{"the workspace is starting"}, noMessage: "waiting for a node"},
+		{name: "too little CPU", pods: pending("0/2 nodes are available: 2 Insufficient cpu."),
+			inMessage: []string{"waiting for a node", "Insufficient cpu"}, noMessage: "device plugin"},
+		{name: "no tun device", docker: true, pods: pending(noTun),
+			inMessage: []string{"waiting for a node", "Insufficient devic.es/tun", "device plugin", "tunDevicePlugin.enabled"}},
+		{name: "tun named without Docker", pods: pending(noTun),
+			inMessage: []string{"waiting for a node"}, noMessage: "device plugin"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &WorkspaceReconciler{TunResource: testTunResource}
+			ws := newWorkspace("alice", "w", "t")
+			if tt.docker {
+				ws.Spec.Docker = dockerSpec("1")
+			}
+			deploy := &appsv1.Deployment{Status: appsv1.DeploymentStatus{ObservedGeneration: 1}}
+			r.deriveStatus(ws, 1, deploy, tt.pods)
+			if ws.Status.Phase != idev1alpha1.PhaseStarting {
+				t.Errorf("phase = %q, want %q", ws.Status.Phase, idev1alpha1.PhaseStarting)
+			}
+			c := meta.FindStatusCondition(ws.Status.Conditions, idev1alpha1.ConditionPodReady)
+			if c == nil || c.Reason != idev1alpha1.ReasonPodStarting {
+				t.Fatalf("PodReady = %+v, want reason %s", c, idev1alpha1.ReasonPodStarting)
+			}
+			for _, want := range tt.inMessage {
+				if !strings.Contains(c.Message, want) {
+					t.Errorf("message %q lacks %q", c.Message, want)
+				}
+			}
+			if tt.noMessage != "" && strings.Contains(c.Message, tt.noMessage) {
+				t.Errorf("message %q contains %q", c.Message, tt.noMessage)
 			}
 		})
 	}

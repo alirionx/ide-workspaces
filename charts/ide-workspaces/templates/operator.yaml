@@ -139,6 +139,7 @@ spec:
             - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
             - --docker-image={{ include "ide-workspaces.image" (dict "root" . "image" .Values.operator.dockerImage) }}
+            - --docker-tun-resource={{ .Values.operator.dockerTunResource }}
           ports:
             - name: probes
               containerPort: 8081

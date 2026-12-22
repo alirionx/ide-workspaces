@@ -83,8 +83,22 @@ Unix socket on a shared `emptyDir`:
   `SETUID` and `SETGID`, with `allowPrivilegeEscalation: true`: `newuidmap` and `newgidmap` gain
   them as file capabilities to write the UID and GID maps of the inner user namespace. Verified on
   kind on 2026-12-10: without the two capabilities `newuidmap` fails with "operation not
-  permitted", and with `allowPrivilegeEscalation: false` with "Could not set caps". `/dev/net/tun`
-  is mounted from the node with `hostPath` (`CharDevice`).
+  permitted", and with `allowPrivilegeEscalation: false` with "Could not set caps".
+- **`/dev/net/tun` from a device plugin** (changed on 2026-12-22, the user's choice). The sidecar
+  requests one unit of an extended resource (`operator.dockerTunResource`, default
+  `devic.es/tun`) instead of a `hostPath` volume. Kubernetes ID-maps every volume of a pod with
+  `hostUsers: false`, and the devtmpfs `/dev` of real nodes refuses that: on the RKE2 test cluster
+  (Debian 13, kernel 6.12, containerd 2.3.7) the sidecar failed with "failed to set
+  MOUNT_ATTR_IDMAP on /dev/net/tun: invalid argument". kind did not show it, as `/dev` of its node
+  container is a tmpfs. A device plugin passes the device as a device, which runc creates in the
+  container without an ID-mapped mount (verified on the RKE2 cluster: a pod with
+  `hostUsers: false` opened `/dev/net/tun` as UID 1000). The chart installs
+  [generic-device-plugin](https://github.com/squat/generic-device-plugin) when
+  `tunDevicePlugin.enabled` is set (as on kind); a cluster may provide the resource with another
+  plugin. A workspace whose pod no node can take shows the scheduler's message and points to the
+  plugin when the resource is missing. The rejected alternatives: rootful `dockerd` in the pod's
+  user namespace (cannot run containers, see above) and rootlesskit without its own network
+  namespace (no Docker networks for inner containers).
 - **Workspace container unchanged.** The container `ide` keeps the security context of section 5
   (UID 1000, no privileges, all capabilities dropped, seccomp `RuntimeDefault`). No ServiceAccount
   token is mounted into any container of the pod.

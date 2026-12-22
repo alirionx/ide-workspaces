@@ -53,6 +53,9 @@ const testPullNamespace = "ide-pull-secrets"
 // testDockerImage is the operator's Docker sidecar image (FP12-F-04).
 const testDockerImage = "dockerd:test"
 
+// testTunResource is the operator's device resource for /dev/net/tun (FP12-F-03).
+const testTunResource = corev1.ResourceName("devic.es/tun")
+
 var testGateway = builder.GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-system"}
 
 // testNetwork are the NetworkPolicy settings of the test operator.
@@ -146,6 +149,7 @@ func run(m *testing.M) int {
 		Gateway:             testGateway,
 		PullSecretNamespace: testPullNamespace,
 		DockerImage:         testDockerImage,
+		TunResource:         testTunResource,
 		Now:                 func() time.Time { return fixedNow },
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up Workspace reconciler:", err)
