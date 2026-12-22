@@ -143,7 +143,7 @@ Unix socket on a shared `emptyDir`:
   otherwise (GitHub's runners with 7.0, where the pod's `/sys` is read-only); privileged inner
   containers then fail with "error mounting sysfs ... operation not permitted", others work. This
   is accepted (the user's choice, 2026-12-21): a refusal keeps the container inside as well. The
-  end-to-end test accepts both outcomes and logs the kernel and the daemon's sysfs; the RKE2
-  acceptance checks the nodes' kernel.
+  end-to-end test accepts both outcomes and logs the kernel and the daemon's sysfs (read-only on
+  the runner, confirmed on 2026-12-22); the RKE2 acceptance checks the nodes' kernel.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.
