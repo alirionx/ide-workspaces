@@ -10,7 +10,10 @@ import { dockerTemplateName, users } from './users';
 // reach the internet but not the API server or the web UI, and -v /:/host and --privileged stay
 // inside the sidecar. The dotfiles repository cannot be cloned (.invalid never resolves), which
 // must not block the start; the dotfiles script itself is tested against local repositories in
-// internal/builder. Deleting the workspace returns the namespace to Pod Security restricted.
+// internal/builder. Git credentials stored on the Account page reach the containers ide, not the
+// Docker sidecar, and deleting them empties the file in the running workspace (FP13-F-08); clone
+// and push with them are tested against a local Git server in internal/builder. Deleting the
+// workspace returns the namespace to Pod Security restricted.
 test.describe.configure({ mode: 'serial' });
 dumpOnFailure();
 
@@ -21,6 +24,12 @@ const dotfiles = 'https://dotfiles.invalid/dotfiles.git';
 // exceeded").
 const busybox = 'mirror.gcr.io/library/busybox:1.37';
 const enforceLabel = 'pod-security\\.kubernetes\\.io/enforce';
+// Git credentials of a host that never resolves; the token is a test value, not a credential.
+const gitHost = 'git.e2e.invalid';
+const gitToken = `e2e-token-${Math.random().toString(36).slice(2, 10)}`;
+// git credential fill as Git asks the helper; without credentials it fails instead of prompting.
+const fill = (host: string) =>
+  `printf 'protocol=https\\nhost=${host}\\n\\n' | GIT_TERMINAL_PROMPT=0 git credential fill`;
 
 test('a user runs Docker in a workspace and gets the dotfiles step', async ({
   browser,
@@ -75,6 +84,18 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     await page.getByTestId('field-dotfiles').locator('input').fill(dotfiles);
     await page.getByTestId('save-dotfiles').click();
     await expect(page.getByTestId('saved')).toBeVisible();
+  });
+
+  await test.step('the user stores Git credentials on the Account page', async () => {
+    await page.getByTestId('add-git-credential').click();
+    const host = page.getByTestId('field-git-host').locator('input');
+    await expect(host).toBeFocused();
+    await host.fill(gitHost);
+    await page.getByTestId('field-git-username').locator('input').fill('e2e');
+    await page.getByTestId('field-git-token').locator('input').fill(gitToken);
+    await page.getByTestId('save-git-credential').click();
+    await expect(page.getByTestId(`git-credential-${gitHost}`)).toContainText('e2e');
+    await expect(page.locator('body')).not.toContainText(gitToken);
   });
 
   await test.step('the user creates a workspace of the Docker template', async () => {
@@ -193,6 +214,31 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     expect(r.code, `the API server ${apiServer} answered: ${r.output}`).not.toBe(0);
     r = probe(webUI, 80);
     expect(r.code, `the web UI ${webUI} answered: ${r.output}`).not.toBe(0);
+  });
+
+  await test.step('Git finds the credentials in ide, the Docker sidecar has none', async () => {
+    let r = run(fill(gitHost));
+    expect(r.code, r.output).toBe(0);
+    expect(r.output).toContain('username=e2e');
+    expect(r.output).toContain(`password=${gitToken}`);
+    r = run(fill('other.e2e.invalid'));
+    expect(r.code).not.toBe(0);
+    expect(r.output).not.toContain(gitToken);
+    r = execInWorkspace(namespace, workspace, 'test ! -e /var/run/ide-workspaces/git', 'docker');
+    expect(r.code, r.output).toBe(0);
+  });
+
+  await test.step('deleting the credentials empties them in the running workspace', async () => {
+    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('nav-account').click();
+    await page.getByTestId(`delete-${gitHost}`).click();
+    await expect(page.getByTestId('git-credentials-none')).toBeVisible();
+    // The kubelet updates a mounted Secret within about a minute.
+    await expect
+      .poll(() => run(fill(gitHost)).output.includes(gitToken), { timeout: 3 * 60_000 })
+      .toBe(false);
+    await page.getByRole('link', { name: 'Workspaces' }).click();
   });
 
   await test.step('the unreachable dotfiles repository did not block the start', async () => {

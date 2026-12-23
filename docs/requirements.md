@@ -739,7 +739,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/me/git-credentials` | List the own entries: host, username, `updatedAt`; never the token |
+| GET | `/api/me/git-credentials` | List the own entries: host, username, `updatedAt`, never the token; `enabled` is false while the installation has no Git credential namespace |
 | PUT | `/api/me/git-credentials/{host}` | Add or replace an entry: `username`, `token` |
 | DELETE | `/api/me/git-credentials/{host}` | Delete an entry |
 | GET | `/api/admin/users/{owner}/git-credentials` | Admin: a user's entries, read-only (FP13-F-03) |
@@ -748,10 +748,10 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 - [ ] A user stores a token for `github.com` on the Account page; a new workspace clones a private repository into `~/project` and applies private dotfiles from the same host, and `git push` works in the terminal without entering anything.
 - [ ] Replacing the token takes effect in a running workspace without a restart; deleting it makes the next `git fetch` fail with an authentication error.
-- [ ] The token appears in no API response, no log of the web UI or operator and no audit event; the Docker sidecar and its inner containers cannot read it.
-- [ ] An admin sees the user's hosts and usernames but cannot change them; another user gets `404` or `403` on everything of that user.
-- [ ] A URL with user information is refused for `gitRepo` and `dotfilesRepo`.
-- [ ] `make lint test` and the end-to-end test on kind pass; the install guide names the namespace and the risks.
+- [x] The token appears in no API response, no log of the web UI or operator and no audit event; the Docker sidecar and its inner containers cannot read it (unit tests of the API, end-to-end test on kind, 2026-12-23).
+- [x] An admin sees the user's hosts and usernames but cannot change them; another user gets `404` or `403` on everything of that user (unit tests of the API, 2026-12-23).
+- [x] A URL with user information is refused for `gitRepo` and `dotfilesRepo`.
+- [x] `make lint test` and the end-to-end test on kind pass; the install guide names the namespace and the risks (2026-12-23).
 
 ## 7. Non-functional requirements
 

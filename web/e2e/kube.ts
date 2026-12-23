@@ -55,8 +55,8 @@ export function execInWorkspace(
 // dumpOnFailure registers an afterEach hook that prints what explains a failed start into the test's output, before the global
 // teardown removes the test's namespaces: the node's allocated resources, the pods, and in the
 // namespaces of the test's users the workspaces, the pods' details, events and container logs,
-// also of restarted containers. Workspace pods hold no credentials (ADR-0002), so their details and
-// logs may go into a CI log.
+// also of restarted containers. Workspace pods hold no session credentials (ADR-0002) and only
+// reference the Git credential Secret (ADR-0021), so their details and logs may go into a CI log.
 export function dumpOnFailure(): void {
   // Playwright requires the fixtures as an object pattern, even when none are used.
   // eslint-disable-next-line no-empty-pattern

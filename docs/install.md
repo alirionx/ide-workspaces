@@ -25,6 +25,8 @@ system namespace below (`ide-workspaces-system` in the examples):
   repositories. It stays on uninstall.
 - the namespace `ide-workspaces-pull-secrets` for the pull credentials of image repositories (see
   [Images](#images)). It stays on uninstall.
+- the namespace `ide-workspaces-git-credentials` for the users' Git tokens (see
+  [Git credentials](#git-credentials)). It stays on uninstall.
 
 All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui` and
 `-devbox-base`); no pull secret is needed.
@@ -392,10 +394,47 @@ the locked-down workspace pod:
   affected.
 - The container `ide`, where users work, is unchanged: UID 1000, no privileges, no capabilities.
 
+## Git credentials
+
+Users store HTTPS tokens for their Git hosts once, under **Account** → **Git credentials**: host
+(such as `github.com` or `git.example.com:3000`), username and token, up to 20 hosts. Every
+workspace of the user then clones private repositories (**Git repository** in the wizard) and
+dotfiles with them, and `git pull` and `git push` work in the terminal without a prompt
+(FP-13, ADR-0021).
+
+Tokens users need:
+
+| Host | Token | To clone | To push as well |
+| --- | --- | --- | --- |
+| GitHub | fine-grained personal access token, limited to the repositories needed | *Contents*: read-only | *Contents*: read and write |
+| Gitea | access token | `read:repository` | `write:repository` |
+| GitLab | personal access token | `read_repository` | `write_repository` |
+
+How it works:
+
+- The web UI keeps a user's entries in the Secret `user-<username>-git` in
+  `ide-workspaces-git-credentials` (chart value `gitCredentials.namespace`) and never shows a
+  token again; it does not contact the hosts, so a wrong token shows only when Git uses it (the
+  log of `git-clone` in **Diagnostics**, `~/.dotfiles.log`, or the terminal).
+- The operator copies the entries as `ws-git-credentials` into the user's namespace, in the
+  format of Git's credential store. Every workspace pod mounts it read-only at
+  `/var/run/ide-workspaces/git` in the containers `ide`, `git-clone` and `dotfiles`, never in the
+  Docker sidecar, and points Git to it through `GIT_CONFIG_*` variables; `~/.gitconfig` stays the
+  user's own. Changes reach running workspaces within about a minute, without a restart.
+- Git servers inside the cluster stay unreachable from workspaces (network isolation); only hosts
+  outside the cluster work.
+- Upgrading to this version restarts running workspaces once, because their pods get the mount.
+
+Accepted risks (ADR-0021): everything that runs as the user in the workspace can read the token
+file, the user's extensions and tools included, as with a token the user would store there by
+hand. Admins see only hosts and usernames in the user administration, but an admin who opens a
+user's workspace (ADR-0007) can read the file there; the audit log records such access. Ask users
+for tokens limited to the repositories and permissions they need.
+
 ## Dotfiles
 
 Users bring their shell setup with a dotfiles repository: **Account** → **Dotfiles repository**
-(a public `https://` Git URL). The create wizard prefills it, and it can be changed or cleared per
+(an `https://` Git URL; a private one needs [Git credentials](#git-credentials) for its host). The create wizard prefills it, and it can be changed or cleared per
 workspace. It is applied **once**, at the first start of a new workspace; later changes to the
 repository are pulled by the user (`git -C ~/.dotfiles pull`).
 
@@ -408,7 +447,6 @@ repository are pulled by the user (`git -C ~/.dotfiles pull`).
 - The script may take 4 minutes, the clone 1 minute; a failing or hanging script never blocks the
   start. The output is in `~/.dotfiles.log`. A failed clone is tried again at the next start.
 - The workspace has no root rights: install into the home (`~/.local/bin`), not with `apt`.
-  Private repositories follow later (FP-13).
 
 ## Images
 
@@ -518,8 +556,9 @@ What an upgrade does:
 `helm uninstall ide-workspaces -n ide-workspaces-system` removes the web UI, the operator and the
 Gateway. It leaves these in place: the CRDs, every `WorkspaceUser` and `Workspace`, the user
 namespaces with their pods, the home volumes, the namespace `ide-workspaces-passwords` with
-the local users' passwords and the repository tokens, and the linked image repositories with the
-pull-secret namespace. Workspaces are then unreachable, but no data is lost.
+the local users' passwords and the repository tokens, the namespace
+`ide-workspaces-git-credentials` with the users' Git tokens, and the linked image repositories with
+the pull-secret namespace. Workspaces are then unreachable, but no data is lost.
 
 To remove everything, delete it in this order while the operator still runs:
 
