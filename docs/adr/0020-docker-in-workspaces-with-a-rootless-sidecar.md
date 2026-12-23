@@ -140,11 +140,14 @@ Unix socket on a shared `emptyDir`:
   like any other change of the pod template.
 - Verified on kind on 2026-12-10: the minimum capabilities (above), and the home volume under
   `hostUsers: false` (files on disk stay owned by UID 1000, existing homes keep working when Docker
-  is switched on). Still to verify: the home volume on the RKE2 test cluster, and whether Ubuntu's
-  `kernel.apparmor_restrict_unprivileged_userns` (24.04 and later) blocks rootlesskit inside the
-  pod. GitHub's runners (Ubuntu 26.04, 2026-12-20) set it to 1, and an unprivileged user namespace
-  on the runner itself fails ("write failed /proc/self/uid_map: Operation not permitted"); the
-  end-to-end job therefore sets it to 0, and the install guide names the setting for such nodes.
+  is switched on). Verified on the RKE2 test cluster on 2026-12-23 (RKE2 v1.37.2, Debian 13 with
+  Linux 6.12, containerd 2.3, Calico, Cinder CSI): the end-to-end test passes with the device
+  plugin of the chart; the Cinder home volume mounts ID-mapped and the workspace sees its home as
+  UID 1000. Ubuntu's `kernel.apparmor_restrict_unprivileged_userns` (24.04 and later) blocks
+  rootlesskit: GitHub's runners (Ubuntu 26.04, 2026-12-20) set it to 1, and an unprivileged user
+  namespace on the runner itself fails ("write failed /proc/self/uid_map: Operation not
+  permitted"); the end-to-end job therefore sets it to 0, and the install guide names the setting
+  for such nodes.
 - kind on hosts with DMI data (cloud VMs such as GitHub's runners, not WSL) covers the DMI product
   files in `/sys` with bind mounts; the kernel then refuses the fresh sysfs of every pod with
   `hostUsers: false` ("error mounting sysfs ... operation not permitted", kubernetes-sigs/kind#3436).
@@ -158,6 +161,7 @@ Unix socket on a shared `emptyDir`:
   containers then fail with "error mounting sysfs ... operation not permitted", others work. This
   is accepted (the user's choice, 2026-12-21): a refusal keeps the container inside as well. The
   end-to-end test accepts both outcomes and logs the kernel and the daemon's sysfs (read-only on
-  the runner, confirmed on 2026-12-22); the RKE2 acceptance checks the nodes' kernel.
+  the runner, confirmed on 2026-12-22, and on the RKE2 test cluster with Linux 6.12, 2026-12-23),
+  so privileged inner containers are refused on both.
 - Should a later Sysbox release support the Kubernetes versions in use, it remains an alternative
   that adds cgroup limits per inner container; it would get its own ADR.

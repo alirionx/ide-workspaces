@@ -843,7 +843,7 @@ These requirements apply to all feature packs and are checked in every pack.
 ### Open questions
 
 - [ ] Which OIDC provider in production (Keycloak, Authentik, Google, Entra ID)? Not blocking: any OIDC provider works.
-- [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0. A QA run on an RKE2 test cluster at Infomaniak (OpenStack, Calico, Cinder CSI with volume expansion) passed on 2026-12-08: end-to-end test, network isolation and online volume growth; it is not part of CI.
+- [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0. A QA run on an RKE2 test cluster at Infomaniak (OpenStack, Calico, Cinder CSI with volume expansion) passed on 2026-12-08: end-to-end test, network isolation and online volume growth; it is not part of CI. The acceptance of FP-12 ran there on 2026-12-23 (RKE2 v1.37.2, Debian 13, Let's Encrypt certificates): all three end-to-end tests pass, Docker with the chart's TUN device plugin; privileged inner containers are refused there (ADR-0020).
 - [x] Docker inside workspaces (FP-12)? Yes, with Sysbox, see the decisions (2026-12-08); revised to a rootless sidecar with user namespaces (ADR-0020, 2026-12-10).
 - [x] Backups of home volumes (FP-14) before the first productive use? As a platform function with S3 after FP-8 and FP-12, see the decisions (2026-12-08).
 - [ ] Per-user limits (FP-9)?
