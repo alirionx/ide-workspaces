@@ -138,6 +138,7 @@ spec:
             - --envoy-namespace={{ .Values.gateway.envoyNamespace }}
             - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
+            - --git-credential-namespace={{ include "ide-workspaces.gitCredentialNamespace" . }}
             - --docker-image={{ include "ide-workspaces.image" (dict "root" . "image" .Values.operator.dockerImage) }}
             - --docker-tun-resource={{ .Values.operator.dockerTunResource }}
           ports:

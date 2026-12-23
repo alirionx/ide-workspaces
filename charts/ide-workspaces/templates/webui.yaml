@@ -40,7 +40,8 @@ rules:
     resources: ["workspacetemplates"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Image management (FP11-F-01): links to image repositories; their Secrets are in the password
-  # and pull-secret namespaces (passwords.yaml, pullsecrets.yaml).
+  # and pull-secret namespaces (passwords.yaml, pullsecrets.yaml). The users' Git credentials are
+  # in their own namespace (gitcredentials.yaml, FP-13).
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["imagerepositories"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -148,6 +149,7 @@ spec:
             - --initial-admin-secret={{ $adminSecret }}
             - --password-namespace={{ $passwordNS }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
+            - --git-credential-namespace={{ include "ide-workspaces.gitCredentialNamespace" . }}
             - --image-base={{ include "ide-workspaces.image" (dict "root" . "image" .Values.imageManagement.baseImage) }}
             {{- if $imageCA.name }}
             - --image-ca-file=/etc/ide-workspaces/image-ca/{{ $imageCA.key }}

@@ -162,6 +162,17 @@ webui:
   tolerations: []
   affinity: {}
 
+# Git credentials per user (FP-13, ADR-0021): users store HTTPS tokens for their Git hosts on the
+# Account page; the web UI writes them as Secrets into this namespace, and the operator copies them
+# into the user namespaces, where every workspace uses them to clone and push.
+gitCredentials:
+  namespace:
+    # Name; default <release>-git-credentials.
+    name: ""
+    # Create the namespace with the chart; default true. It is kept on uninstall
+    # (helm.sh/resource-policy: keep), so users keep their credentials across a reinstall.
+    create: true
+
 # The Gateway for the web UI and all workspaces (FP3-F-01, ADR-0001): HTTPS listeners "app" and
 # "workspaces" with the wildcard certificate, and HTTP redirecting to HTTPS. Needs Envoy Gateway.
 gateway:

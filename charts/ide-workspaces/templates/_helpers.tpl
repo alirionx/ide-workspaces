@@ -29,6 +29,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- .Values.imageManagement.pullSecretNamespace.name | default (printf "%s-pull-secrets" .Release.Name) -}}
 {{- end -}}
 
+{{/* Namespace of the users' Git credential Secrets (ADR-0021). */}}
+{{- define "ide-workspaces.gitCredentialNamespace" -}}
+{{- .Values.gitCredentials.namespace.name | default (printf "%s-git-credentials" .Release.Name) -}}
+{{- end -}}
+
 {{/* Namespace of the users' password Secrets (ADR-0014). */}}
 {{- define "ide-workspaces.passwordNamespace" -}}
 {{- .Values.webui.passwordNamespace.name | default (printf "%s-passwords" .Release.Name) -}}
