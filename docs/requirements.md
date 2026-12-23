@@ -85,6 +85,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-11** As an admin or image maintainer, I want to compose workspace images from a base image and ready-made features in the browser, have them built by our Git repository's CI, and offer them in templates, also from a private registry.
 - **US-12** As a developer, I want to run Docker inside my workspace where the template allows it, and have my dotfiles applied to new workspaces.
 - **US-13** As an admin or image maintainer, I want to import an existing `devcontainer.json` into a workspace image, so I need not re-enter its features.
+- **US-14** As a developer, I want to store my Git tokens once, so my workspaces clone private repositories and dotfiles and I can push without entering a token.
 
 ## 4. Architecture and tech stack
 
@@ -99,7 +100,7 @@ Browser ──HTTPS──▶ Envoy Gateway ─── app.<base domain> ───
                                                HTTPRoute                     Workspace
 ```
 
-The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplate` and from FP-11 `ImageRepository` resources (plus password, repository token and pull Secrets, ADR-0019); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
+The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplate` and from FP-11 `ImageRepository` resources (plus password, repository token and pull Secrets, ADR-0019, and from FP-13 Git credential Secrets, ADR-0021); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
 
 | Component | Responsibility |
 | --- | --- |
@@ -164,6 +165,7 @@ The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplat
 | Linked image repositories | `ImageRepository` (cluster-scoped); image definitions and build runs stay in the Git repository and its CI (FP-11) |
 | Repository tokens | Secret `imagerepo-<name>-token` in the password namespace (ADR-0019) |
 | Pull credentials | Secret `imagerepo-<name>-pull` in the pull-secret namespace `<release>-pull-secrets`, copied as `ws-pull-<name>` into user namespaces by the operator (ADR-0019) |
+| Git credentials | Secret `user-<username>-git` in the Git credential namespace `<release>-git-credentials`, copied as `ws-git-credentials` into the user namespace by the operator (FP-13, ADR-0021) |
 | Workspaces | `Workspace` in the user namespace |
 | Home directories | PVC `ws-<name>-home` in the user namespace |
 
@@ -210,8 +212,8 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 
 | ServiceAccount | Permissions |
 | --- | --- |
-| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace, and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and to manage the copies `ws-pull-<name>` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, ADR-0019); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
+| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021); and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -319,7 +321,7 @@ spec:
     cpu: "2"
     memory: 4Gi
   storage: 20Gi                # grow only, never shrink
-  gitRepo: https://github.com/appscape/backend.git        # optional, public HTTPS only in 0.1.0
+  gitRepo: https://github.com/appscape/backend.git        # optional, HTTPS; private with Git credentials from FP-13
   dotfilesRepo: https://github.com/alice/dotfiles.git     # FP-12, optional, from the user's setting
   docker: { cpu: "2", memory: 4Gi }                       # FP-12, copied from the template
 status:
@@ -346,6 +348,7 @@ status:
 | Service | `ws-<name>` | ClusterIP, port 8080; ownerReference |
 | HTTPRoute | `ws-<name>` | host `<username>-<name>.<base domain>`, attached to the `workspaces` listener; ownerReference |
 | Secret | `ws-pull-<image repository>` | From FP-11, only while a workspace of the namespace uses a template with that image repository and pull credentials: a copy of its pull Secret, referenced in `imagePullSecrets` (ADR-0019) |
+| Secret | `ws-git-credentials` | From FP-13, per user namespace while the user has Git credentials: their copy in Git's credential-store format, mounted read-only into the workspace pods (ADR-0021) |
 
 **Pod spec:**
 
@@ -357,6 +360,7 @@ status:
 - Readiness and liveness probes on code-server's `/healthz`.
 - Environment from the template's `env`, plus `IDE_WORKSPACE=<workspace name>`; while the template is missing, the operator keeps the environment of the running pod, so deleting a template restarts nothing.
 - From FP-12, an init container `dotfiles` applies `spec.dotfilesRepo` once (FP12-F-07), and workspaces with `spec.docker` get `hostUsers: false` and the native sidecar `docker` with rootless `dockerd` (FP12-F-03, ADR-0020). The container `ide` keeps the security context above in both cases.
+- From FP-13, the containers `ide`, `git-clone` and `dotfiles` mount the optional Secret `ws-git-credentials` read-only at `/var/run/ide-workspaces/git` and get a read-only Git credential helper through `GIT_CONFIG_*` (FP13-F-06, ADR-0021).
 
 ### Workspace image
 
@@ -383,8 +387,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-8 | Administration in the UI | FP-6 |
 | FP-11 | Image management, stage 1 | FP-8 |
 | FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import | FP-11 |
+| FP-13 | Private Git repositories | FP-12 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11 and FP-12 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11, FP-12 and FP-13 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -708,13 +713,53 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] A user sets a dotfiles repository on the Account page; a new workspace applies it once (install script, or links with backups), a failing or hanging script does not block the start, and a restart does not apply it again.
 - [x] `make lint test` and the end-to-end test on kind pass; the install guide names the node requirements and risks.
 
+### FP-13: Private Git repositories
+
+**Goal:** users store HTTPS tokens for their Git hosts once; every workspace clones private repositories and dotfiles with them, and `git pull` and `git push` work in the terminal without entering a token (US-14). Only users manage their own credentials; the web UI never returns a token and never contacts the hosts (ADR-0021, the user's choices of 2026-12-23).
+
+**Storing credentials**
+
+- **FP13-F-01** MUST let users manage Git credentials on the **Account** page: a list of host, username and time of the last change; add or replace an entry (host, username, token) and delete it. A host is a lowercase DNS name with an optional port (`github.com`, `gitea.example.com:3000`), without scheme or path; a user has at most 20 entries; username (up to 100 characters) and token (up to 1024 characters, no whitespace) are required, and a replacement needs the token again. Help texts name the needed token permissions (GitHub: fine-grained PAT with Contents read, or read and write for push; Gitea: access token with `read:repository` or `write:repository`).
+- **FP13-F-02** MUST store a user's credentials in one Secret `user-<username>-git` in the Git credential namespace `<release>-git-credentials` (chart value `gitCredentials.namespace`, flag `--git-credential-namespace` of both binaries), with an owner reference to the `WorkspaceUser`. The chart creates the namespace with the Pod Security level `restricted` and keeps it on uninstall. The web UI may get, create, update and delete Secrets there, without list or watch; concurrent changes are detected through the resource version (`409`, the UI reloads). The web UI never returns a token, never logs one and does not contact the hosts (ADR-0021).
+- **FP13-F-03** MUST show admins, in the user administration (FP-8), the hosts and usernames of a user's credentials, read-only. Admins cannot create, change or delete another user's credentials.
+- **FP13-F-04** MUST record every change in the audit log with user, action and host, never the token.
+
+**Using credentials in workspaces**
+
+- **FP13-F-05** MUST copy the source Secret as `ws-git-credentials` into the user's namespace while it exists and delete the copy otherwise, through the `WorkspaceUser` reconciler, which watches the Git credential namespace. A pure builder renders the copy: one line per entry in Git's credential-store format, `https://<username>:<token>@<host>`, with username and token percent-encoded (golden-file test).
+- **FP13-F-06** MUST mount `ws-git-credentials` in every workspace pod as an optional, read-only Secret volume at `/var/run/ide-workspaces/git`, in the containers `ide`, `git-clone` and `dotfiles` only, never in the Docker sidecar; and set in these containers `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=credential.helper` and as `GIT_CONFIG_VALUE_0` a helper that answers only `get` from the mounted file (`git credential-store --file …`) and ignores `store` and `erase`. These variables replace template variables of the same names. The pod template does not depend on whether a user has credentials, so adding, replacing or deleting them restarts nothing; a running workspace uses a new token within about a minute (ADR-0021).
+- **FP13-F-07** MUST refuse `gitRepo` and `dotfilesRepo` with user information in the URL (`https://user:token@host/...`), in the API (`422`) and in the forms; the help texts of both fields name private repositories with credentials from the Account page.
+
+**Tests and documentation**
+
+- **FP13-F-08** MUST test the helper against a local HTTPS Git server with basic authentication (Go test with `git http-backend`): a clone and a push succeed with the rendered credentials and fail without them, and the helper never writes to the file. The end-to-end test on kind stores credentials on the Account page and checks in the terminal that `git credential fill` returns them for the host and nothing for another host, and that the Docker sidecar has no such file; it deletes them, and the file becomes empty in the running workspace.
+- **FP13-F-09** MUST document in the install guide the namespace, the risks of ADR-0021 (the token is readable in the user's workspace, also by admins who open it) and, for users, the token permissions per provider.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/me/git-credentials` | List the own entries: host, username, `updatedAt`; never the token |
+| PUT | `/api/me/git-credentials/{host}` | Add or replace an entry: `username`, `token` |
+| DELETE | `/api/me/git-credentials/{host}` | Delete an entry |
+| GET | `/api/admin/users/{owner}/git-credentials` | Admin: a user's entries, read-only (FP13-F-03) |
+
+**Acceptance criteria**
+
+- [ ] A user stores a token for `github.com` on the Account page; a new workspace clones a private repository into `~/project` and applies private dotfiles from the same host, and `git push` works in the terminal without entering anything.
+- [ ] Replacing the token takes effect in a running workspace without a restart; deleting it makes the next `git fetch` fail with an authentication error.
+- [ ] The token appears in no API response, no log of the web UI or operator and no audit event; the Docker sidecar and its inner containers cannot read it.
+- [ ] An admin sees the user's hosts and usernames but cannot change them; another user gets `404` or `403` on everything of that user.
+- [ ] A URL with user information is refused for `gitRepo` and `dotfilesRepo`.
+- [ ] `make lint test` and the end-to-end test on kind pass; the install guide names the namespace and the risks.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
 
 ### Security
 
-- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token, repository tokens and pull credentials) only in Kubernetes Secrets and never output them, nor session cookies or callback tokens, in logs or API responses.
+- **NF-01** MUST keep credentials (password hashes, OIDC client secret, session keys, Cloudflare token, repository tokens, pull credentials and, from FP-13, Git credentials) only in Kubernetes Secrets and never output them, nor session cookies or callback tokens, in logs or API responses.
 - **NF-02** MUST run workspace pods without privileges as in section 5 and never mount a ServiceAccount token into them. The Docker sidecar of templates with Docker deviates as ADR-0020 describes (FP-12).
 - **NF-03** MUST protect writes with a CSRF token and an `Origin` check, send a content security policy, and rate-limit sign-in.
 - **NF-04** MUST grant every component only the RBAC permissions listed in section 4.
@@ -762,7 +807,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Motivation found in use (2026-12-20): code-server's built-in `/proxy/<port>/` strips the prefix, so apps that build absolute URLs break, e.g. FastAPI's `/docs` loads `/openapi.json` from the root and gets 404; until FP-10, such apps need their root path set (`uvicorn … --root-path /proxy/<port>`). A host per port serves apps at `/` and needs no such setting. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
 - **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
-- **FP-13: Private Git repositories** for the first clone (credentials per user).
+- **FP-13: Private Git repositories.** Specified in section 6 (Git credentials per user, ADR-0021).
 - **FP-14: Backups** of home volumes to S3, as a platform function in the UI: an S3 target per user (credentials in a Secret), backup jobs run by the operator on demand or on a schedule, restore into a new workspace. No interim solution with tools in the image (2026-12-08).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
@@ -800,7 +845,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | Workspace writes | Create for new workspaces, server-side apply for every change; name check and host preview through a dry run; `422` for refused values (ADR-0013, 2026-12-07) |
 | API server egress | The operator detects the API server's addresses (EndpointSlices of `default/kubernetes`) and blocks them in every user NetworkPolicy, in addition to the configurable ranges (ADR-0009, 2026-12-05) |
 | Resource requests | Requests equal limits in 0.1.0 |
-| Git repository for the first clone | Public HTTPS repositories only in 0.1.0 (FP-13) |
+| Git repository for the first clone | Public HTTPS repositories only in 0.1.0; private ones with Git credentials from FP-13 (ADR-0021) |
 | Templates | Maintained with `kubectl` or Helm values in 0.1.0; every user may use every template |
 | API group | `ide.appscape.xyz` |
 | HTTP routing in the backend | `net/http` ServeMux of the standard library, no web framework (2026-12-04) |
@@ -821,6 +866,10 @@ These requirements apply to all feature packs and are checked in every pack.
 | Retiring templates | `spec.deprecated` hides a template for new workspaces; existing ones keep it; delete only while unused (FP-8, ADR-0017, 2026-12-08) |
 | Order after FP-8 | FP-11 image management (stage 1) before FP-12; the user's choice (2026-12-09) |
 | Order after FP-11 | FP-12 developer extras next, as planned; FP-15 image components is placed in the order afterwards. The user's choice (2026-12-10) |
+| Order after FP-12 | FP-13 private Git repositories before FP-14 backups, as private repositories came up while testing FP-12; FP-14 follows. The user's choice (2026-12-23) |
+| Git credentials: use | For the first clone, the dotfiles and `git pull` and `git push` in the terminal, not only for the init containers (FP-13, ADR-0021, the user's choice 2026-12-23) |
+| Git credentials: kind | HTTPS tokens per host, several per user; no SSH keys (FP-13, ADR-0021, the user's choice 2026-12-23) |
+| Git credentials: management | Only by the user on the Account page; admins see hosts and usernames, never tokens (FP-13, ADR-0021, the user's choice 2026-12-23) |
 | Docker inside workspaces (revised) | Rootless `dockerd` in a native sidecar of a pod with `hostUsers: false`, opt-in per template, instead of Sysbox, which supports Kubernetes v1.32 to v1.35 only and cannot be tested on kind; verified by a spike on kind (FP-12, ADR-0020, 2026-12-10) |
 | Docker data | On the home volume under `~/.local/share/docker`: survives restarts, counts against the home size, follows its retention (FP-12, ADR-0020, 2026-12-10) |
 | Docker resources | Fixed per template (`spec.docker.cpu`, `memory`), not chosen by users (FP-12, 2026-12-10) |
