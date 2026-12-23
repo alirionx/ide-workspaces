@@ -8,3 +8,10 @@ useDefault = true
 description = "dummy pull Secret of internal/builder/testdata/pullsecret.golden.yaml"
 regexTarget = "match"
 regexes = ['''eyJhdXRocyI6eyJnaGNyLmlvIjp7ImF1dGgiOiJaWGhoYlhCc1pUcGxlR0Z0Y0d4bCJ9fX0=''']
+
+# The dummy Git credentials ("github_pat_example", "p@ss:word") of the builder's golden file of
+# ws-git-credentials (FP13-F-05).
+[[allowlists]]
+description = "dummy Git credentials of internal/builder/testdata/gitcredentials.golden.yaml"
+regexTarget = "match"
+regexes = ['''aHR0cHM6Ly9hbGljZSUyMHNtaXRoOnAlNDBzcyUzQXdvcmRAZ2l0ZWEuZXhhbXBsZS5jb206MzAwMApodHRwczovL2FsaWNlOmdpdGh1Yl9wYXRfZXhhbXBsZUBnaXRodWIuY29tCg==''']
