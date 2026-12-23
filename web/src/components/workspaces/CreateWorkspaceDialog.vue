@@ -273,14 +273,14 @@ function formatDate(value?: string): string {
           <v-text-field
             v-model="gitRepo"
             label="Git repository"
-            hint="Public https:// repository, cloned into ~/project on the first start while that folder is empty. Default: none."
+            hint="https:// repository, cloned into ~/project on the first start while that folder is empty; a private one needs Git credentials for its host on the Account page. Default: none."
             persistent-hint
             class="mb-3"
           />
           <v-text-field
             v-model="dotfilesRepo"
             label="Dotfiles repository"
-            hint="Public https:// repository with your shell and tool settings, applied once at the first start: its install script runs, or its dotfiles are linked into your home. Default: the setting of your account."
+            hint="https:// repository with your shell and tool settings, applied once at the first start: its install script runs, or its dotfiles are linked into your home. A private one needs Git credentials for its host on the Account page. Default: the setting of your account."
             persistent-hint
             class="mb-3"
             data-testid="field-dotfiles"

@@ -2,11 +2,13 @@
 import { mdiKeyVariant } from '@mdi/js';
 import { computed, ref, watch } from 'vue';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import GitCredentialsCard from '../components/users/GitCredentialsCard.vue';
 import { roleTitle } from '../components/users/roles';
 import { useAuthStore } from '../stores/auth';
 
-// The own account (FP12-F-08): profile read-only, and the dotfiles repository applied once to each
-// new workspace. Profile fields come from an admin or the identity provider.
+// The own account (FP12-F-08): profile read-only, the Git credentials (FP13-F-01), and the dotfiles
+// repository applied once to each new workspace. Profile fields come from an admin or the identity
+// provider.
 const auth = useAuthStore();
 
 const dotfilesRepo = ref('');
@@ -84,6 +86,8 @@ async function save(): Promise<void> {
     </v-card-actions>
   </v-card>
 
+  <GitCredentialsCard v-if="auth.me" :username="auth.me.username" />
+
   <v-card v-if="auth.me" variant="outlined" max-width="760" title="Dotfiles">
     <v-card-text>
       <p class="text-body-2 mb-3">
@@ -96,7 +100,7 @@ async function save(): Promise<void> {
           v-model="dotfilesRepo"
           label="Dotfiles repository"
           :rules="[httpsRule]"
-          hint="Public https:// repository, e.g. https://github.com/you/dotfiles.git. Default: none."
+          hint="https:// repository, e.g. https://github.com/you/dotfiles.git; a private one needs Git credentials for its host above. Default: none."
           persistent-hint
           clearable
           class="mb-3"

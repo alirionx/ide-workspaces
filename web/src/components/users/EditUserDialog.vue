@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { Role } from '../../api/auth';
 import { roleHint, roleItems } from './roles';
+import { gitCredentialsApi, type GitCredentials } from '../../api/gitCredentials';
 import { usersApi, type User } from '../../api/users';
 import ErrorAlert from '../ErrorAlert.vue';
 
@@ -17,14 +18,22 @@ const role = ref<Role>('user');
 const disabled = ref(false);
 const busy = ref(false);
 const error = ref<unknown>(null);
+// The hosts of the user's Git credentials, read-only (FP13-F-03); null while loading or failed.
+const git = ref<GitCredentials | null>(null);
 
-watch(open, (value) => {
+watch(open, async (value) => {
   if (!value || !props.user) return;
   displayName.value = props.user.displayName ?? '';
   email.value = props.user.email ?? '';
   role.value = props.user.role;
   disabled.value = props.user.disabled;
   error.value = null;
+  git.value = null;
+  try {
+    git.value = await gitCredentialsApi.listOf(props.user.username);
+  } catch {
+    // Only informative; the dialog works without it.
+  }
 });
 
 const disabling = computed(() => disabled.value && !props.user?.disabled);
@@ -97,6 +106,18 @@ async function submit(): Promise<void> {
             {{ user.username }} will be signed out everywhere, and their running workspaces will
             stop. Enabling the user again restores them.
           </v-alert>
+          <div v-if="git?.enabled" class="mb-3" data-testid="user-git-credentials">
+            <div class="text-subtitle-2">Git credentials</div>
+            <div class="text-body-2">
+              <template v-if="git.credentials.length">
+                {{ git.credentials.map((c) => `${c.host} (${c.username})`).join(', ') }}
+              </template>
+              <template v-else>None.</template>
+            </div>
+            <div class="text-caption text-medium-emphasis">
+              Only {{ user.username }} can change them, on their Account page.
+            </div>
+          </div>
           <ErrorAlert :error="error" />
         </v-card-text>
         <v-card-actions>

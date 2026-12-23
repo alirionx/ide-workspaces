@@ -211,7 +211,7 @@ async function apply(): Promise<void> {
             <v-text-field
               v-model="gitRepo"
               label="Git repository"
-              hint="Public https:// repository, cloned into ~/project at the next start, but only while that folder is empty. Default: none."
+              hint="https:// repository, cloned into ~/project at the next start, but only while that folder is empty; a private one needs Git credentials for its host on the Account page. Default: none."
               persistent-hint
               class="mb-3"
             />
