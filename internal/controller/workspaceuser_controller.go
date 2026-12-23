@@ -79,6 +79,9 @@ type WorkspaceUserReconciler struct {
 	// PullSecretNamespace holds the pull Secrets of image repositories, which are copied into the
 	// user namespaces that need them (FP11-F-07); empty disables the copies.
 	PullSecretNamespace string
+	// GitCredentialNamespace holds the users' Git credential Secrets, which are copied into their
+	// namespaces (FP13-F-05, ADR-0021); empty disables the copies.
+	GitCredentialNamespace string
 }
 
 // +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaceusers,verbs=get;list;watch;patch
@@ -148,6 +151,9 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, fmt.Errorf("applying NetworkPolicy in %s: %w", nsName, err)
 	}
 	if err := r.reconcilePullSecrets(ctx, user); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reconcileGitCredentials(ctx, user); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -308,12 +314,20 @@ func (r *WorkspaceUserReconciler) usersOfTemplate(ctx context.Context, obj clien
 	return out
 }
 
-// usersOfSecret maps a pull Secret in the pull-secret namespace to all users and a copy to its user.
+// usersOfSecret maps a pull Secret in the pull-secret namespace to all users, a Git credential
+// Secret to its user, and a copy of either to the user of its namespace.
 func (r *WorkspaceUserReconciler) usersOfSecret(ctx context.Context, obj client.Object) []reconcile.Request {
 	if r.PullSecretNamespace != "" && obj.GetNamespace() == r.PullSecretNamespace {
 		return r.allUsers(ctx, obj)
 	}
-	if managedByOperator(obj) && obj.GetLabels()[naming.LabelImageRepository] != "" {
+	if r.GitCredentialNamespace != "" && obj.GetNamespace() == r.GitCredentialNamespace {
+		if username, ok := naming.UsernameFromGitCredentialSecret(obj.GetName()); ok {
+			return []reconcile.Request{{Name: username}}
+		}
+		return nil
+	}
+	if managedByOperator(obj) &&
+		(obj.GetLabels()[naming.LabelImageRepository] != "" || obj.GetName() == naming.GitCredentialCopyName) {
 		return userFromNamespacedObject(ctx, obj)
 	}
 	return nil
@@ -324,7 +338,8 @@ func (r *WorkspaceUserReconciler) usersOfSecret(ctx context.Context, obj client.
 // NetworkPolicies are repaired at once; a change of the API server's addresses updates every
 // NetworkPolicy. Templates, image repositories, pull Secrets, their copies and the Deployments
 // that reference them keep the copies in step (FP11-F-07); Deployments only count when created,
-// deleted or changed in spec.
+// deleted or changed in spec. Git credential Secrets and their copies keep those in step
+// (FP13-F-05).
 func (r *WorkspaceUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	apiServer := predicate.NewPredicateFuncs(func(obj client.Object) bool {
 		return obj.GetNamespace() == apiServerNamespace &&

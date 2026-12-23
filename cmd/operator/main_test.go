@@ -78,11 +78,11 @@ func TestValidateGateway_FP3_F_01(t *testing.T) {
 	}
 }
 
-// TestSecretCache_FP11_F_07 caches every Secret of the pull-secret namespace and elsewhere only the
-// operator's copies.
+// TestSecretCache_FP11_F_07 caches every Secret of the pull-secret and Git credential namespaces
+// (FP13-F-05) and elsewhere only the operator's copies.
 func TestSecretCache_FP11_F_07(t *testing.T) {
-	secretsOf := func(pullNamespace string) cache.ByObject {
-		for obj, byObject := range managedOnly(pullNamespace) {
+	secretsOf := func(pullNamespace, gitNamespace string) cache.ByObject {
+		for obj, byObject := range managedOnly(pullNamespace, gitNamespace) {
 			if _, ok := obj.(*corev1.Secret); ok {
 				return byObject
 			}
@@ -93,16 +93,17 @@ func TestSecretCache_FP11_F_07(t *testing.T) {
 	copied := labels.Set{naming.LabelManagedBy: naming.ManagedByOperator, naming.LabelImageRepository: "r"}
 	foreign := labels.Set{"app": "other"}
 
-	secrets := secretsOf("ide-pull-secrets")
+	secrets := secretsOf("ide-pull-secrets", "ide-git-credentials")
 	all := secrets.Namespaces[cache.AllNamespaces].LabelSelector
 	if all == nil || !all.Matches(copied) || all.Matches(foreign) {
 		t.Errorf("other namespaces: selector %v must match only the operator's Secrets", all)
 	}
-	pull, ok := secrets.Namespaces["ide-pull-secrets"]
-	if !ok || pull.LabelSelector != nil {
-		t.Errorf("pull-secret namespace: %+v, want every Secret", pull)
+	for _, ns := range []string{"ide-pull-secrets", "ide-git-credentials"} {
+		if c, ok := secrets.Namespaces[ns]; !ok || c.LabelSelector != nil {
+			t.Errorf("namespace %s: %+v, want every Secret", ns, c)
+		}
 	}
-	if len(secretsOf("").Namespaces) != 1 {
-		t.Errorf("without a pull-secret namespace only the operator's Secrets are cached: %v", secretsOf("").Namespaces)
+	if n := len(secretsOf("", "").Namespaces); n != 1 {
+		t.Errorf("without both namespaces only the operator's Secrets are cached: %v", secretsOf("", "").Namespaces)
 	}
 }

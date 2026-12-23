@@ -50,6 +50,9 @@ const testStorageClass = "test-expandable"
 // testPullNamespace holds the pull Secrets of image repositories (FP11-F-07).
 const testPullNamespace = "ide-pull-secrets"
 
+// testGitNamespace holds the users' Git credential Secrets (FP13-F-05).
+const testGitNamespace = "ide-git-credentials"
+
 // testDockerImage is the operator's Docker sidecar image (FP12-F-04).
 const testDockerImage = "dockerd:test"
 
@@ -119,10 +122,11 @@ func run(m *testing.M) int {
 		return 1
 	}
 
-	pullNamespace := &corev1.Namespace{Name: testPullNamespace}
-	if err := k8s.Create(context.Background(), pullNamespace); err != nil {
-		fmt.Fprintln(os.Stderr, "creating the pull-secret namespace:", err)
-		return 1
+	for _, ns := range []string{testPullNamespace, testGitNamespace} {
+		if err := k8s.Create(context.Background(), &corev1.Namespace{Name: ns}); err != nil {
+			fmt.Fprintln(os.Stderr, "creating namespace", ns, err)
+			return 1
+		}
 	}
 
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
@@ -136,8 +140,9 @@ func run(m *testing.M) int {
 		LimitRange: builder.LimitRangeOptions{
 			DefaultCPU: resource.MustParse("500m"), DefaultMemory: resource.MustParse("512Mi"),
 		},
-		Network:             testNetwork,
-		PullSecretNamespace: testPullNamespace,
+		Network:                testNetwork,
+		PullSecretNamespace:    testPullNamespace,
+		GitCredentialNamespace: testGitNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up WorkspaceUser reconciler:", err)
 		return 1
