@@ -12,6 +12,7 @@ import {
 import { useWorkspacesStore } from '../../stores/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
 import ResourceFields from './ResourceFields.vue';
+import { dotfilesPlaceholder, dotfilesRule, gitRepoPlaceholder, gitRepoRule } from './repoUrl';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
@@ -273,6 +274,8 @@ function formatDate(value?: string): string {
           <v-text-field
             v-model="gitRepo"
             label="Git repository"
+            :rules="[gitRepoRule]"
+            :placeholder="gitRepoPlaceholder"
             hint="https:// repository, cloned into ~/project on the first start while that folder is empty; a private one needs Git credentials for its host on the Account page. Default: none."
             persistent-hint
             class="mb-3"
@@ -280,6 +283,8 @@ function formatDate(value?: string): string {
           <v-text-field
             v-model="dotfilesRepo"
             label="Dotfiles repository"
+            :rules="[dotfilesRule]"
+            :placeholder="dotfilesPlaceholder"
             hint="https:// repository with your shell and tool settings, applied once at the first start: its install script runs, or its dotfiles are linked into your home. A private one needs Git credentials for its host on the Account page. Default: the setting of your account."
             persistent-hint
             class="mb-3"

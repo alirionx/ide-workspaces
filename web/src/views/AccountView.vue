@@ -3,6 +3,7 @@ import { mdiKeyVariant } from '@mdi/js';
 import { computed, ref, watch } from 'vue';
 import ErrorAlert from '../components/ErrorAlert.vue';
 import GitCredentialsCard from '../components/users/GitCredentialsCard.vue';
+import { dotfilesPlaceholder, dotfilesRule } from '../components/workspaces/repoUrl';
 import { roleTitle } from '../components/users/roles';
 import { useAuthStore } from '../stores/auth';
 
@@ -25,8 +26,6 @@ watch(
 );
 
 const changed = computed(() => dotfilesRepo.value.trim() !== (auth.me?.dotfilesRepo ?? ''));
-const httpsRule = (v: string) =>
-  v.trim() === '' || v.trim().startsWith('https://') || 'Must be an https:// URL.';
 
 async function save(): Promise<void> {
   busy.value = true;
@@ -99,7 +98,8 @@ async function save(): Promise<void> {
         <v-text-field
           v-model="dotfilesRepo"
           label="Dotfiles repository"
-          :rules="[httpsRule]"
+          :rules="[dotfilesRule]"
+          :placeholder="dotfilesPlaceholder"
           hint="https:// repository, e.g. https://github.com/you/dotfiles.git; a private one needs Git credentials for its host above. Default: none."
           persistent-hint
           clearable
@@ -144,7 +144,7 @@ async function save(): Promise<void> {
           type="submit"
           color="primary"
           :loading="busy"
-          :disabled="!changed || httpsRule(dotfilesRepo) !== true"
+          :disabled="!changed || dotfilesRule(dotfilesRepo) !== true"
           data-testid="save-dotfiles"
         >
           Save

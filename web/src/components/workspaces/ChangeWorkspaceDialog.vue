@@ -11,6 +11,7 @@ import { useWorkspacesStore } from '../../stores/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
 import { dockerLabel, sameDocker } from './phase';
 import ResourceFields from './ResourceFields.vue';
+import { gitRepoPlaceholder, gitRepoRule } from './repoUrl';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
@@ -211,6 +212,8 @@ async function apply(): Promise<void> {
             <v-text-field
               v-model="gitRepo"
               label="Git repository"
+              :rules="[gitRepoRule]"
+              :placeholder="gitRepoPlaceholder"
               hint="https:// repository, cloned into ~/project at the next start, but only while that folder is empty; a private one needs Git credentials for its host on the Account page. Default: none."
               persistent-hint
               class="mb-3"
