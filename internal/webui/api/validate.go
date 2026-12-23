@@ -86,8 +86,8 @@ func checkLimits(t *idev1alpha1.WorkspaceTemplate, res idev1alpha1.WorkspaceReso
 	return nil
 }
 
-// checkGitRepo checks the repository of the first clone: a public HTTPS URL without credentials
-// (FP-13 brings private repositories).
+// checkGitRepo checks the repository of the first clone: an HTTPS URL without credentials; private
+// repositories work with the user's Git credentials (FP13-F-07).
 func checkGitRepo(repo string) error {
 	return checkRepoURL("Git repository", "https://github.com/org/repo.git", repo)
 }
@@ -97,7 +97,8 @@ func checkDotfilesRepo(repo string) error {
 	return checkRepoURL("dotfiles repository", "https://github.com/me/dotfiles.git", repo)
 }
 
-// checkRepoURL accepts an empty value or a public HTTPS URL without credentials, as the CRDs do.
+// checkRepoURL accepts an empty value or an HTTPS URL without credentials, as the CRDs do: a token
+// in the URL would end up in plain text in the Workspace (FP13-F-07, ADR-0021).
 func checkRepoURL(what, example, repo string) error {
 	if repo == "" {
 		return nil
@@ -110,7 +111,7 @@ func checkRepoURL(what, example, repo string) error {
 		return invalidf("the %s must be an https:// URL, e.g. %s", what, example)
 	}
 	if u.User != nil {
-		return invalidf("the %s URL must not contain credentials; only public repositories are supported", what)
+		return invalidf("the %s URL must not contain credentials; store a token for its host on the Account page instead", what)
 	}
 	return nil
 }

@@ -57,17 +57,18 @@ import (
 const envOIDCClientSecret = "OIDC_CLIENT_SECRET" //nolint:gosec // the name of the variable, not a secret
 
 type options struct {
-	listenAddr, authzAddr string
-	shutdownTimeout       time.Duration
-	baseDomain            string
-	systemNamespace       string
-	passwordNamespace     string
-	pullSecretNamespace   string
-	imageBase             string
-	imageCAFile           string
-	keysSecret            string
-	admin                 auth.InitialAdmin
-	extraOrigins          string
+	listenAddr, authzAddr  string
+	shutdownTimeout        time.Duration
+	baseDomain             string
+	systemNamespace        string
+	passwordNamespace      string
+	pullSecretNamespace    string
+	gitCredentialNamespace string
+	imageBase              string
+	imageCAFile            string
+	keysSecret             string
+	admin                  auth.InitialAdmin
+	extraOrigins           string
 
 	oidcIssuer, oidcClientID, oidcDisplayName, oidcGroupsClaim string
 	oidcAllowedDomains, oidcAllowedGroups, oidcCAFile          string
@@ -88,6 +89,9 @@ func main() {
 	flag.StringVar(&o.pullSecretNamespace, "pull-secret-namespace", "",
 		"Namespace of the image repositories' pull Secrets, read by the operator (ADR-0019); "+
 			"empty turns private registries off.")
+	flag.StringVar(&o.gitCredentialNamespace, "git-credential-namespace", "",
+		"Namespace of the users' Git credential Secrets, read by the operator (FP13-F-02, ADR-0021); "+
+			"empty turns Git credentials off.")
 	flag.StringVar(&o.imageBase, "image-base", "ghcr.io/alirionx/ide-workspaces-devbox-base:"+version.Version,
 		"Default base image of new images in image repositories (FP11-F-04).")
 	flag.StringVar(&o.keysSecret, "keys-secret", "ide-workspaces-keys",
@@ -179,7 +183,7 @@ func run(o options, log *slog.Logger) error {
 	}
 	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
 		PasswordNamespace: o.passwordNamespace, PullSecretNamespace: o.pullSecretNamespace,
-		Logs: k8s.ClientsetLogs{Clientset: clientset}}
+		GitCredentialNamespace: o.gitCredentialNamespace, Logs: k8s.ClientsetLogs{Clientset: clientset}}
 
 	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
 	if err != nil {
@@ -209,7 +213,7 @@ func run(o options, log *slog.Logger) error {
 		Addr: o.listenAddr,
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
 			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log),
-				imageRepos)),
+				api.NewGitCredentials(store, svc, log), imageRepos)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Open event streams would hold up the shutdown until its timeout.
