@@ -45,6 +45,15 @@ spec:
         env:
         - name: TZ
           value: Europe/Berlin
+        - name: GIT_CONFIG_GLOBAL
+          value: /etc/gitconfig-team
+        - name: GIT_CONFIG_COUNT
+          value: "1"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" != get || exec git credential-store --file=/var/run/ide-workspaces/git/credentials
+            get; }; f'
         - name: IDE_WORKSPACE
           value: backend
         image: ghcr.io/example/devbox-python:1.0.0
@@ -84,6 +93,9 @@ spec:
         volumeMounts:
         - mountPath: /home/coder
           name: home
+        - mountPath: /var/run/ide-workspaces/git
+          name: git-credentials
+          readOnly: true
       enableServiceLinks: false
       hostname: backend
       initContainers:
@@ -111,6 +123,13 @@ spec:
           value: "0"
         - name: HOME
           value: /home/coder
+        - name: GIT_CONFIG_COUNT
+          value: "1"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" != get || exec git credential-store --file=/var/run/ide-workspaces/git/credentials
+            get; }; f'
         image: ghcr.io/example/devbox-python:1.0.0
         imagePullPolicy: IfNotPresent
         name: git-clone
@@ -130,6 +149,9 @@ spec:
         volumeMounts:
         - mountPath: /home/coder
           name: home
+        - mountPath: /var/run/ide-workspaces/git
+          name: git-credentials
+          readOnly: true
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
@@ -142,3 +164,8 @@ spec:
       - name: home
         persistentVolumeClaim:
           claimName: ws-backend-home
+      - name: git-credentials
+        secret:
+          defaultMode: 288
+          optional: true
+          secretName: ws-git-credentials

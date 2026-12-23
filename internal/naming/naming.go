@@ -324,6 +324,35 @@ func RepoFromPullSecretCopy(name string) (string, bool) {
 	return repo, true
 }
 
+// GitCredentialCopyName is the name of the operator's copy of a user's Git credentials in the
+// user namespace (FP13-F-05, ADR-0021).
+const GitCredentialCopyName = resourcePrefix + "git-credentials"
+
+const (
+	gitCredentialPrefix = "user-"
+	gitCredentialSuffix = "-git"
+)
+
+// GitCredentialSecretName returns the name of a user's Git credential Secret in the Git credential
+// namespace: user-<username>-git (FP13-F-02, ADR-0021).
+func GitCredentialSecretName(username string) string {
+	return gitCredentialPrefix + username + gitCredentialSuffix
+}
+
+// UsernameFromGitCredentialSecret returns the user of a Git credential Secret's name, and false
+// for any other name.
+func UsernameFromGitCredentialSecret(name string) (string, bool) {
+	rest, ok := strings.CutPrefix(name, gitCredentialPrefix)
+	if !ok {
+		return "", false
+	}
+	username, ok := strings.CutSuffix(rest, gitCredentialSuffix)
+	if !ok || ValidateUsername(username) != nil {
+		return "", false
+	}
+	return username, true
+}
+
 // UserLabels returns the labels of resources that belong to a user, such as the user namespace.
 func UserLabels(username string) map[string]string {
 	return map[string]string{

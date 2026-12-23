@@ -299,10 +299,12 @@ func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.Res
 			WithFSGroup(uid).
 			WithFSGroupChangePolicy(corev1.FSGroupChangeOnRootMismatch).
 			WithSeccompProfile(corev1ac.SeccompProfile().WithType(corev1.SeccompProfileTypeRuntimeDefault))).
-		WithVolumes(corev1ac.Volume().
-			WithName(homeVolume).
-			WithPersistentVolumeClaim(corev1ac.PersistentVolumeClaimVolumeSource().
-				WithClaimName(naming.HomePVCName(ws.Name))))
+		WithVolumes(
+			corev1ac.Volume().
+				WithName(homeVolume).
+				WithPersistentVolumeClaim(corev1ac.PersistentVolumeClaimVolumeSource().
+					WithClaimName(naming.HomePVCName(ws.Name))),
+			gitCredentialVolume())
 
 	if ws.Spec.GitRepo != "" {
 		spec.WithInitContainers(corev1ac.Container().
@@ -315,9 +317,10 @@ func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.Res
 				corev1ac.EnvVar().WithName("GIT_TERMINAL_PROMPT").WithValue("0"),
 				corev1ac.EnvVar().WithName("HOME").WithValue(homeDir),
 			).
+			WithEnv(gitCredentialEnv()...).
 			WithResources(corev1ac.ResourceRequirements().WithRequests(resources).WithLimits(resources)).
 			WithSecurityContext(containerSecurityContext()).
-			WithVolumeMounts(homeMount()))
+			WithVolumeMounts(homeMount(), gitCredentialMount()))
 	}
 	if ws.Spec.DotfilesRepo != "" {
 		spec.WithInitContainers(dotfilesContainer(ws, resources))
@@ -334,7 +337,7 @@ func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.Res
 		WithSecurityContext(containerSecurityContext()).
 		WithReadinessProbe(healthProbe(10, 3)).
 		WithLivenessProbe(healthProbe(20, 6)).
-		WithVolumeMounts(homeMount())
+		WithVolumeMounts(homeMount(), gitCredentialMount())
 	if ws.Spec.Docker != nil {
 		withDocker(spec, ide, ws.Spec.Docker, in.DockerImage, in.TunResource)
 	}
@@ -354,9 +357,10 @@ func dotfilesContainer(ws *idev1alpha1.Workspace, resources corev1.ResourceList)
 			corev1ac.EnvVar().WithName("GIT_TERMINAL_PROMPT").WithValue("0"),
 			corev1ac.EnvVar().WithName("HOME").WithValue(homeDir),
 		).
+		WithEnv(gitCredentialEnv()...).
 		WithResources(corev1ac.ResourceRequirements().WithRequests(resources).WithLimits(resources)).
 		WithSecurityContext(containerSecurityContext()).
-		WithVolumeMounts(homeMount())
+		WithVolumeMounts(homeMount(), gitCredentialMount())
 }
 
 // withDocker gives a workspace with Docker its own user namespace and the rootless dockerd sidecar,
@@ -419,14 +423,17 @@ func withDocker(spec *corev1ac.PodSpecApplyConfiguration, ide *corev1ac.Containe
 	ide.Env = env
 }
 
-// containerEnv returns the given environment without IDE_WORKSPACE, followed by IDE_WORKSPACE.
+// containerEnv returns the given environment without IDE_WORKSPACE and Git's configuration
+// variables, followed by the Git credential helper's variables (FP13-F-06) and IDE_WORKSPACE.
 func containerEnv(ws *idev1alpha1.Workspace, env []corev1.EnvVar) []*corev1ac.EnvVarApplyConfiguration {
-	out := make([]*corev1ac.EnvVarApplyConfiguration, 0, len(env)+1)
+	git := gitCredentialEnv()
+	out := make([]*corev1ac.EnvVarApplyConfiguration, 0, len(env)+len(git)+1)
 	for _, e := range env {
-		if e.Name != EnvWorkspace {
+		if e.Name != EnvWorkspace && !isGitConfigEnv(e.Name) {
 			out = append(out, corev1ac.EnvVar().WithName(e.Name).WithValue(e.Value))
 		}
 	}
+	out = append(out, git...)
 	return append(out, corev1ac.EnvVar().WithName(EnvWorkspace).WithValue(ws.Name))
 }
 

@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/gitcred"
 )
 
 // update rewrites the golden files: go test ./internal/builder -update
@@ -117,7 +118,10 @@ func TestDeployment_FP2_F_12(t *testing.T) {
 	ws.Annotations = map[string]string{idev1alpha1.AnnotationRestartRequestedAt: "2026-12-04T10:00:00Z"}
 	env := []corev1.EnvVar{
 		{Name: "TZ", Value: "Europe/Berlin"},
-		{Name: EnvWorkspace, Value: "stale"}, // from a running pod; replaced by the builder
+		{Name: EnvWorkspace, Value: "stale"},   // from a running pod; replaced by the builder
+		{Name: "GIT_CONFIG_COUNT", Value: "2"}, // from the template; replaced (FP13-F-06)
+		{Name: "GIT_CONFIG_KEY_1", Value: "user.name"},
+		{Name: "GIT_CONFIG_GLOBAL", Value: "/etc/gitconfig-team"}, // kept
 	}
 	golden(t, "deployment", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env}))
 }
@@ -243,6 +247,22 @@ func TestDeploymentWithoutDockerUnchanged_FP12_F_03(t *testing.T) {
 	ws := workspace()
 	ws.Spec.GitRepo = "https://github.com/example/backend.git"
 	ws.Annotations = map[string]string{idev1alpha1.AnnotationRestartRequestedAt: "2026-12-04T10:00:00Z"}
-	env := []corev1.EnvVar{{Name: "TZ", Value: "Europe/Berlin"}, {Name: EnvWorkspace, Value: "stale"}}
+	env := []corev1.EnvVar{
+		{Name: "TZ", Value: "Europe/Berlin"},
+		{Name: EnvWorkspace, Value: "stale"},
+		{Name: "GIT_CONFIG_COUNT", Value: "2"},
+		{Name: "GIT_CONFIG_KEY_1", Value: "user.name"},
+		{Name: "GIT_CONFIG_GLOBAL", Value: "/etc/gitconfig-team"},
+	}
 	golden(t, "deployment", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
+}
+
+// TestGitCredentialsCopy_FP13_F_05 renders a user's Git credentials in the format of Git's
+// credential store; invalid entries are left out.
+func TestGitCredentialsCopy_FP13_F_05(t *testing.T) {
+	golden(t, "gitcredentials", GitCredentialsCopy("alice", []gitcred.Entry{
+		{Host: "github.com", Username: "alice", Token: "github_pat_example"}, //nolint:gosec // G101: a test fixture
+		{Host: "gitea.example.com:3000", Username: "alice smith", Token: "p@ss:word"},
+		{Host: "https://broken", Username: "x", Token: "y"},
+	}))
 }

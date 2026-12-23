@@ -41,6 +41,13 @@ spec:
         - --disable-update-check
         - /home/coder/project
         env:
+        - name: GIT_CONFIG_COUNT
+          value: "1"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" != get || exec git credential-store --file=/var/run/ide-workspaces/git/credentials
+            get; }; f'
         - name: IDE_WORKSPACE
           value: backend
         image: ghcr.io/example/devbox-python:1.0.0
@@ -80,6 +87,9 @@ spec:
         volumeMounts:
         - mountPath: /home/coder
           name: home
+        - mountPath: /var/run/ide-workspaces/git
+          name: git-credentials
+          readOnly: true
       enableServiceLinks: false
       hostname: backend
       securityContext:
@@ -94,3 +104,8 @@ spec:
       - name: home
         persistentVolumeClaim:
           claimName: ws-backend-home
+      - name: git-credentials
+        secret:
+          defaultMode: 288
+          optional: true
+          secretName: ws-git-credentials

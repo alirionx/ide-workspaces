@@ -43,6 +43,13 @@ spec:
         env:
         - name: TZ
           value: Europe/Berlin
+        - name: GIT_CONFIG_COUNT
+          value: "1"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" != get || exec git credential-store --file=/var/run/ide-workspaces/git/credentials
+            get; }; f'
         - name: DOCKER_HOST
           value: unix:///run/user/1000/docker.sock
         - name: IDE_WORKSPACE
@@ -84,6 +91,9 @@ spec:
         volumeMounts:
         - mountPath: /home/coder
           name: home
+        - mountPath: /var/run/ide-workspaces/git
+          name: git-credentials
+          readOnly: true
         - mountPath: /run/user/1000
           name: docker-run
       enableServiceLinks: false
@@ -114,6 +124,13 @@ spec:
           value: "0"
         - name: HOME
           value: /home/coder
+        - name: GIT_CONFIG_COUNT
+          value: "1"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" != get || exec git credential-store --file=/var/run/ide-workspaces/git/credentials
+            get; }; f'
         image: ghcr.io/example/devbox-python:1.0.0
         imagePullPolicy: IfNotPresent
         name: git-clone
@@ -133,6 +150,9 @@ spec:
         volumeMounts:
         - mountPath: /home/coder
           name: home
+        - mountPath: /var/run/ide-workspaces/git
+          name: git-credentials
+          readOnly: true
       - args:
         - /bin/sh
         - -c
@@ -194,6 +214,13 @@ spec:
           value: "0"
         - name: HOME
           value: /home/coder
+        - name: GIT_CONFIG_COUNT
+          value: "1"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" != get || exec git credential-store --file=/var/run/ide-workspaces/git/credentials
+            get; }; f'
         image: ghcr.io/example/devbox-python:1.0.0
         imagePullPolicy: IfNotPresent
         name: dotfiles
@@ -213,6 +240,9 @@ spec:
         volumeMounts:
         - mountPath: /home/coder
           name: home
+        - mountPath: /var/run/ide-workspaces/git
+          name: git-credentials
+          readOnly: true
       - image: ghcr.io/alirionx/ide-workspaces-dockerd:0.2.0
         imagePullPolicy: IfNotPresent
         name: docker
@@ -270,5 +300,10 @@ spec:
       - name: home
         persistentVolumeClaim:
           claimName: ws-backend-home
+      - name: git-credentials
+        secret:
+          defaultMode: 288
+          optional: true
+          secretName: ws-git-credentials
       - emptyDir: {}
         name: docker-run

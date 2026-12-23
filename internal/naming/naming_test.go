@@ -273,6 +273,8 @@ func TestChildResourceNames_FP1_F_03(t *testing.T) {
 		{ImageRepoTokenSecretName("devboxes"), "imagerepo-devboxes-token"},
 		{ImageRepoPullSecretName("devboxes"), "imagerepo-devboxes-pull"},
 		{PullSecretCopyName("devboxes"), "ws-pull-devboxes"},
+		{GitCredentialSecretName("alice"), "user-alice-git"},
+		{GitCredentialCopyName, "ws-git-credentials"},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {
@@ -336,5 +338,26 @@ func TestReservedUsernames(t *testing.T) {
 	got[0] = "changed"
 	if IsReservedUsername("changed") {
 		t.Fatal("ReservedUsernames must return a copy")
+	}
+}
+
+func TestUsernameFromGitCredentialSecret_FP13_F_05(t *testing.T) {
+	tests := []struct {
+		name, user string
+		ok         bool
+	}{
+		{"user-alice-git", "alice", true},
+		{GitCredentialSecretName("bob2"), "bob2", true},
+		{"user-alice-password", "", false},
+		{"user--git", "", false},
+		{"user-Alice-git", "", false},
+		{"user-a-b-git", "", false},
+		{"ws-git-credentials", "", false},
+	}
+	for _, tt := range tests {
+		user, ok := UsernameFromGitCredentialSecret(tt.name)
+		if user != tt.user || ok != tt.ok {
+			t.Errorf("UsernameFromGitCredentialSecret(%q) = %q, %v; want %q, %v", tt.name, user, ok, tt.user, tt.ok)
+		}
 	}
 }
