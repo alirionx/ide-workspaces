@@ -86,6 +86,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-12** As a developer, I want to run Docker inside my workspace where the template allows it, and have my dotfiles applied to new workspaces.
 - **US-13** As an admin or image maintainer, I want to import an existing `devcontainer.json` into a workspace image, so I need not re-enter its features.
 - **US-14** As a developer, I want to store my Git tokens once, so my workspaces clone private repositories and dotfiles and I can push without entering a token.
+- **US-15** As a developer, I want to back up my workspaces to my own S3 bucket and restore them, so I do not lose work with a volume or a cluster.
 
 ## 4. Architecture and tech stack
 
@@ -388,8 +389,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-11 | Image management, stage 1 | FP-8 |
 | FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import | FP-11 |
 | FP-13 | Private Git repositories | FP-12 |
+| FP-14 | Backups of home volumes to S3 | FP-13 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11, FP-12 and FP-13 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8 and FP-11 to FP-14 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -753,6 +755,58 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] A URL with user information is refused for `gitRepo` and `dotfilesRepo`.
 - [x] `make lint test` and the end-to-end test on kind pass; the install guide names the namespace and the risks (2026-12-23).
 
+### FP-14: Backups
+
+**Goal:** users back up the home volumes of their workspaces to their own S3 bucket, on demand or on a schedule, and restore a backup into a new workspace, also after losing the cluster (US-15). restic runs in Jobs of the operator (ADR-0022).
+
+**Backup target**
+
+- **FP14-F-01** MUST let users set one S3 target on the **Account** page: endpoint (`https://` only), region, bucket, prefix (default: the username), access key and secret key; replace the keys, and remove the target without touching the bucket. The web UI stores it in `user-<username>-backup` in the namespace `<release>-backup-credentials` (chart value `backups.credentialNamespace`), with the RBAC, ownership and conflict handling of FP13-F-02, and never contacts the endpoint.
+- **FP14-F-02** MUST generate a random encryption password for a new target and show it exactly once, with the warning that backups cannot be restored without it after losing the cluster; no other response, log or audit event contains it or the secret key.
+- **FP14-F-03** MUST verify a new or changed target with a Job that creates the repository if none exists, and show the result on the Account page with an understandable message (endpoint unreachable, access denied, wrong password). An existing repository is never overwritten: without its password the target is refused.
+- **FP14-F-04** MUST let users connect an existing repository by entering its password; its snapshots then appear as backups.
+
+**Backing up**
+
+- **FP14-F-05** MUST add the namespaced resource `WorkspaceBackup` (`spec`: workspace, trigger `manual` or `scheduled`; `status`: phase `Pending`, `Running`, `Completed`, `Failed`, snapshot ID, size, start and end time, message). The web UI creates it on demand (**Back up now**), the operator on schedule.
+- **FP14-F-06** MUST run each backup as a Job as ADR-0022 describes: UID 1000, Pod Security `restricted`, home mounted read-only, on the node of a running workspace, one Job per user at a time, without `~/.local/share/docker` and `~/.cache`, with a time limit (default 2 hours) and configurable resources. Unreadable files lead to `Completed` with a warning. The workspace keeps running; starting a stopped workspace waits for its Job and says so.
+- **FP14-F-07** MUST let users set a schedule per workspace: off (default), daily or weekly at a full hour in UTC, spread over that hour. Stopped workspaces are backed up only if they ran since their last backup. A missed run is made up once.
+- **FP14-F-08** MUST clean up scheduled backups after each scheduled run (default: 7 daily, 4 weekly, 6 monthly per workspace, chart value) and free their space weekly. Manual backups stay until the user deletes them.
+- **FP14-F-09** MUST delete a backup from the bucket when the user deletes it after confirmation. Deleting a workspace keeps its backups.
+
+**Restoring**
+
+- **FP14-F-10** MUST restore a backup into a **new** workspace: from the backup list the create wizard opens with the backup selected, and a home size of at least the backup's size. The operator restores into the new, empty volume before the workspace starts (phase `Restoring`); a failed restore ends in `Failed` with the reason, and no workspace starts with a partial home. Clone and dotfiles steps skip what the backup brought along.
+
+**Interface, operation and tests**
+
+- **FP14-F-11** MUST show a **Backups** page with workspace, time, size, trigger and phase, also of deleted workspaces; the last successful backup on the workspace card, with a warning after a failed one; and name what a backup leaves out, Docker volumes in particular.
+- **FP14-F-12** MUST offer admins, read-only, a user's backups with their state; never the keys or the password. Admins cannot start, restore or delete them.
+- **FP14-F-13** MUST take from the chart the CIDRs of private S3 servers, opened for backup Jobs only, a CA Secret, the restic image, Job resources and the retention.
+- **FP14-F-14** MUST cover the builders with golden files, the reconcilers with envtests, the API with table-driven tests, and extend the end-to-end test on kind with a local S3 server: back up, delete the workspace, restore, compare the files.
+- **FP14-F-15** MUST document in the install guide the setup, a restore after losing the cluster, a restore without ide-workspaces with plain restic, and the limits of ADR-0022.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET, PUT, DELETE | `/api/me/backup-target` | Read (without secrets), set or remove the target; PUT returns a generated password once |
+| GET, POST | `/api/backups` | List the own backups; start one for a workspace |
+| DELETE | `/api/backups/{name}` | Delete a backup from the bucket |
+| PATCH | `/api/workspaces/{name}` | Additionally accept `backupSchedule` |
+| POST | `/api/workspaces` | Additionally accept `restoreFrom` |
+| GET | `/api/admin/users/{owner}/backups` | Admin: a user's backups, read-only |
+
+**Acceptance criteria**
+
+- [ ] A user sets a target, sees the password once, backs up a running workspace without interruption, deletes the workspace with its data and restores the backup into a new one: files, modes and symlinks are the same.
+- [ ] Scheduled backups run, are cleaned up by the retention, and leave manual backups alone.
+- [ ] After removing the target and connecting the repository again with its password, the earlier backups are listed and can be restored.
+- [ ] Wrong keys, a wrong password and an unreachable endpoint give understandable messages; a failed restore starts no workspace.
+- [ ] Secret key and password appear in no log, audit event or further response, and no workspace pod mounts them.
+- [ ] The Jobs meet Pod Security `restricted`, and private addresses are reachable only by them and only when configured.
+- [ ] The acceptance on RKE2 against a bucket at Infomaniak passes; `make lint test` and the end-to-end test on kind pass; the install guide is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -808,7 +862,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
 - **FP-13: Private Git repositories.** Specified in section 6 (Git credentials per user, ADR-0021).
-- **FP-14: Backups** of home volumes to S3, as a platform function in the UI: an S3 target per user (credentials in a Secret), backup jobs run by the operator on demand or on a schedule, restore into a new workspace. No interim solution with tools in the image (2026-12-08).
+- **FP-14: Backups.** Specified in section 6 (restic to an S3 target per user, ADR-0022).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
@@ -869,6 +923,10 @@ These requirements apply to all feature packs and are checked in every pack.
 | Order after FP-12 | FP-13 private Git repositories before FP-14 backups, as private repositories came up while testing FP-12; FP-14 follows. The user's choice (2026-12-23) |
 | Git credentials: use | For the first clone, the dotfiles and `git pull` and `git push` in the terminal, not only for the init containers (FP-13, ADR-0021, the user's choice 2026-12-23) |
 | Git credentials: kind | HTTPS tokens per host, several per user; no SSH keys (FP-13, ADR-0021, the user's choice 2026-12-23) |
+| Backup tool | restic in Jobs of the operator (FP-14, ADR-0022, the user's choice 2026-12-26) |
+| Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
+| Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
+| Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |
 | Git credentials: management | Only by the user on the Account page; admins see hosts and usernames, never tokens (FP-13, ADR-0021, the user's choice 2026-12-23) |
 | Docker inside workspaces (revised) | Rootless `dockerd` in a native sidecar of a pod with `hostUsers: false`, opt-in per template, instead of Sysbox, which supports Kubernetes v1.32 to v1.35 only and cannot be tested on kind; verified by a spike on kind (FP-12, ADR-0020, 2026-12-10) |
 | Docker data | On the home volume under `~/.local/share/docker`: survives restarts, counts against the home size, follows its retention (FP-12, ADR-0020, 2026-12-10) |
