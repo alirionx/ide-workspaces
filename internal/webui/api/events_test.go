@@ -146,17 +146,35 @@ func TestEventStream_FP5_F_10(t *testing.T) {
 		t.Fatalf("delete = %s", ev.data)
 	}
 
-	// A stream that lags behind gets a new snapshot.
-	for range subscriptionBuffer + 10 {
+	// A stream that is told to resync gets a new snapshot; TestHubLag covers when that happens.
+	hub.mu.Lock()
+	for sub := range hub.subs {
+		sub.resync <- struct{}{}
+	}
+	hub.mu.Unlock()
+	if err := json.Unmarshal([]byte(alice.expect("snapshot").data), &list); err != nil || len(list) != 3 {
+		t.Fatalf("snapshot after a resync = %v, %v", list, err)
+	}
+}
+
+// A subscription that lags behind is told to resync, once, and never blocks the hub. Nothing reads
+// from it here, so the result does not depend on how fast a stream keeps up.
+func TestHubLag_FP5_F_10(t *testing.T) {
+	hub := NewHub()
+	sub, cancel := hub.subscribe(naming.Namespace("alice"))
+	defer cancel()
+
+	for range subscriptionBuffer {
 		hub.Notify(naming.Namespace("alice"), "backend")
 	}
-	for i := 0; ; i++ {
-		if ev, _ := alice.next(); ev.name == "snapshot" {
-			break
-		}
-		if i > 2*subscriptionBuffer {
-			t.Fatal("no snapshot after the stream lagged behind")
-		}
+	if len(sub.changes) != subscriptionBuffer || len(sub.resync) != 0 {
+		t.Fatalf("full buffer: %d changes, %d resyncs", len(sub.changes), len(sub.resync))
+	}
+	for range 10 {
+		hub.Notify(naming.Namespace("alice"), "backend")
+	}
+	if len(sub.changes) != subscriptionBuffer || len(sub.resync) != 1 {
+		t.Fatalf("lagging behind: %d changes, %d resyncs", len(sub.changes), len(sub.resync))
 	}
 }
 
