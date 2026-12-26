@@ -746,8 +746,8 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] A user stores a token for `github.com` on the Account page; a new workspace clones a private repository into `~/project` and applies private dotfiles from the same host, and `git push` works in the terminal without entering anything.
-- [ ] Replacing the token takes effect in a running workspace without a restart; deleting it makes the next `git fetch` fail with an authentication error.
+- [x] A user stores a token for `github.com` on the Account page; a new workspace clones a private repository into `~/project` and applies private dotfiles from the same host, and `git push` works in the terminal without entering anything (acceptance by the user on kind, 2026-12-26).
+- [x] Replacing the token takes effect in a running workspace without a restart; deleting it makes the next `git fetch` fail with an authentication error (replacing: acceptance by the user on kind, 2026-12-26; deleting: end-to-end test and Go test of the helper).
 - [x] The token appears in no API response, no log of the web UI or operator and no audit event; the Docker sidecar and its inner containers cannot read it (unit tests of the API, end-to-end test on kind, 2026-12-23).
 - [x] An admin sees the user's hosts and usernames but cannot change them; another user gets `404` or `403` on everything of that user (unit tests of the API, 2026-12-23).
 - [x] A URL with user information is refused for `gitRepo` and `dotfilesRepo`.
