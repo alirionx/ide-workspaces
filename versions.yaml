@@ -228,6 +228,19 @@ images:
       container.options (e.g. --add-host) and container.volumes (mounted into every job, the
       documented way to trust a private CA).
 
+# ---- Backups (FP-14, ADR-0022) ------------------------------------------------------------------
+backups:
+  versitygw:
+    version: v1.12.0
+    source:
+      datasource: docker
+      package: versity/versitygw
+    verified: 2026-12-27
+    note: >-
+      Local S3 server of make s3-up (FP14-F-14), test only. Checked with restic 0.20.0: --port,
+      --cert, --key, posix backend with buckets as folders, keys from ROOT_ACCESS_KEY and
+      ROOT_SECRET_KEY. restic itself is pinned in the chart (backups.image).
+
 # ---- Build and development tools -----------------------------------------------------------------
 tools:
   controller-tools:

@@ -74,7 +74,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 ## Hard rules
 
 1. **No database.** All state lives in custom resources (`ide.appscape.xyz/v1alpha1`) and Secrets. The web UI is stateless and runs with several replicas.
-2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace`, `WorkspaceTemplate` (from FP-8, not those of the chart, ADR-0017), `ImageRepository` (from FP-11), password Secrets, the token and pull Secrets of image repositories (ADR-0019) and the users' Git credential Secrets (from FP-13, ADR-0021); the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
+2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace`, `WorkspaceTemplate` (from FP-8, not those of the chart, ADR-0017), `ImageRepository` (from FP-11), password Secrets, the token and pull Secrets of image repositories (ADR-0019) the users' Git credential Secrets (from FP-13, ADR-0021), `WorkspaceBackup` and the users' backup target Secrets (from FP-14, ADR-0022); the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
 3. **Pure builders.** Child resources are built by pure functions in `internal/builder` (CR in, objects out), covered by golden-file tests. Reconcilers apply them with server-side apply (field manager `ide-operator`).
 4. **Names come from `internal/naming` only.** Never format a namespace, host or resource name anywhere else.
 5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. The single exception are the admin routes under `/api/admin/users/{owner}`, where the owner comes from the path only after the admin check (ADR-0017). Frontend hiding is only cosmetic.
@@ -82,7 +82,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 7. **Workspaces stay locked down.** Workspace pods run as UID 1000 without privileges, capabilities or ServiceAccount token; code-server (`--auth none`) is reachable only through the Gateway with extAuth. The single exception is the rootless Docker sidecar of templates with Docker (ADR-0020): still UID 1000 and never privileged, but with seccomp and AppArmor unconfined, unmasked `/proc` and `/dev/net/tun`; the container `ide` itself never changes.
 8. **Data safety.** Never delete a home volume without the explicit `delete-data` choice; never shrink storage.
 9. **Configuration, not hard-coding.** Base domain, GatewayClass, StorageClass, OIDC settings and registries are Helm values or flags.
-10. **Secrets stay secret.** Password hashes, client secrets, session keys and tokens never appear in logs, API responses or the frontend.
+10. **Secrets stay secret.** Password hashes, client secrets, session keys and tokens never appear in logs, API responses or the frontend. The single exception is the generated backup encryption password, returned once in the response that creates the backup target (ADR-0022).
 
 ## Verify, don't guess
 

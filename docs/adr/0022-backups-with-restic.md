@@ -1,7 +1,7 @@
 # ADR-0022: Backups of home volumes with restic
 
-- Status: proposed
-- Date: 2026-12-26
+- Status: accepted
+- Date: 2026-12-26, accepted 2026-12-27
 - Pack: FP-14
 - Refines: hard rules 2 and 10 (CLAUDE.md), requirements section 4 "State storage", "RBAC" and
   "Networking", section 5, NF-01, NF-04
@@ -49,6 +49,21 @@ Exit codes: 10 no repository, 12 wrong password, 3 a snapshot was written but fi
 - **Network.** The web UI never contacts the S3 endpoint (no SSRF); only the Jobs do, under the
   user namespace's NetworkPolicy. For an S3 server at a private address the chart takes CIDRs that
   an additional NetworkPolicy opens for the backup Jobs only, and a CA certificate.
+
+### Details settled while implementing (2026-12-27)
+
+- restic repeats failed requests for up to 15 minutes. Every Job therefore first opens the
+  repository with a limit of 40 seconds, and the operator explains the cause from the message
+  restic repeated. A missing bucket is reported, never created.
+- A termination message holds 4096 bytes, so a check reports at most 30 snapshots, and the operator
+  runs it again for the next page.
+- The retention runs in the Job of a scheduled backup, right after it, and only over scheduled
+  snapshots; the Job reports which of them are left.
+- The bucket's data is deleted only for a `WorkspaceBackup` deleted with the annotation
+  `ide.appscape.xyz/delete-data`, which the web UI sets after the user confirmed (hard rule 8).
+  Deleting the resource with `kubectl`, removing the target or deleting the user keeps the data.
+- Endpoint, bucket and prefix of a target are fixed; another location is a new target. Snapshot IDs
+  are kept as their first 16 characters.
 
 ## Consequences
 

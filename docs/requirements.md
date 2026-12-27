@@ -101,7 +101,7 @@ Browser ──HTTPS──▶ Envoy Gateway ─── app.<base domain> ───
                                                HTTPRoute                     Workspace
 ```
 
-The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplate` and from FP-11 `ImageRepository` resources (plus password, repository token and pull Secrets, ADR-0019, and from FP-13 Git credential Secrets, ADR-0021); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
+The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplate` and from FP-11 `ImageRepository` resources (plus password, repository token and pull Secrets, ADR-0019, from FP-13 Git credential Secrets, ADR-0021, and from FP-14 `WorkspaceBackup` resources and backup target Secrets, ADR-0022); the operator turns them into namespaces and into a pod with code-server and a home volume per workspace. Envoy Gateway terminates TLS for the app and all workspaces and checks every workspace request against the web UI's `/authz` endpoint.
 
 | Component | Responsibility |
 | --- | --- |
@@ -167,7 +167,9 @@ The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplat
 | Repository tokens | Secret `imagerepo-<name>-token` in the password namespace (ADR-0019) |
 | Pull credentials | Secret `imagerepo-<name>-pull` in the pull-secret namespace `<release>-pull-secrets`, copied as `ws-pull-<name>` into user namespaces by the operator (ADR-0019) |
 | Git credentials | Secret `user-<username>-git` in the Git credential namespace `<release>-git-credentials`, copied as `ws-git-credentials` into the user namespace by the operator (FP-13, ADR-0021) |
+| Backup targets | Secret `user-<username>-backup` in the backup credential namespace `<release>-backup-credentials`, copied as `ws-backup-credentials` into the user namespace by the operator (FP-14, ADR-0022) |
 | Workspaces | `Workspace` in the user namespace |
+| Backups | `WorkspaceBackup` in the user namespace; the data as restic snapshots in the user's S3 bucket (FP-14, ADR-0022) |
 | Home directories | PVC `ws-<name>-home` in the user namespace |
 
 The backend keeps no state of its own and runs with at least two replicas (NF-25).
@@ -180,6 +182,7 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 - **Hosts:** `app.<base domain>` for the web UI, `<host ID>.<base domain>` for workspaces, `<port>-<host ID>.<base domain>` for port forwards (FP-10). One DNS level only, because a wildcard certificate covers one level.
 - **Namespace:** `ws-<username>`.
 - **Child resources of a workspace:** `ws-<name>` (Deployment, Service, HTTPRoute), `ws-<name>-home` (PVC).
+- **Backups (FP-14):** `WorkspaceBackup` `<workspace>-<12 characters>` (time in UTC, or start of an imported snapshot's ID); Jobs `ws-backup-<backup>`, `ws-forget-<backup>`, `ws-restore-<workspace>`, `ws-backup-check` and `ws-backup-prune`. Their pods carry `ide.appscape.xyz/backup-job`, never the workspace label.
 - **Labels:** `app.kubernetes.io/managed-by: ide-operator`, `ide.appscape.xyz/user: <username>`, `ide.appscape.xyz/workspace: <name>`.
 - All names are computed in `internal/naming` only.
 
@@ -193,7 +196,7 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 - **Access logs:** a Gateway-level `EnvoyProxy` writes a JSON access log with the path without the query string (`%PATH(NQ)%`) for both listeners, so callback tokens and OIDC codes never reach a log (ADR-0007, ADR-0009).
 - **DNS (Cloudflare):** one wildcard record `*.<base domain>` pointing to the gateway's load balancer, DNS only (grey cloud): Cloudflare's free Universal SSL does not cover second-level wildcards when proxied.
 - **TLS:** a cert-manager issuer for Let's Encrypt with the Cloudflare DNS-01 solver (an existing `ClusterIssuer`, or a namespaced `Issuer` created by the chart, ADR-0009) (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
-- **NetworkPolicy per user namespace** (`workspace-isolation`): ingress only from the Envoy proxy pods of the Gateway to port 8080; egress to CoreDNS on port 53 and to the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges. The operator blocks the API server's addresses from the EndpointSlices of `default/kubernetes` as well, also public ones (ADR-0009).
+- **NetworkPolicy per user namespace** (`workspace-isolation`): ingress only from the Envoy proxy pods of the Gateway to port 8080; egress to CoreDNS on port 53 and to the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges. The operator blocks the API server's addresses from the EndpointSlices of `default/kubernetes` as well, also public ones (ADR-0009). From FP-14, a second policy `backup-jobs` opens configured private ranges with S3 servers for the backup Jobs only (ADR-0022).
 
 ### Authentication and authorization
 
@@ -213,8 +216,8 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 
 | ServiceAccount | Permissions |
 | --- | --- |
-| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021); and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
+| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -248,6 +251,10 @@ status:
   mustChangePassword: false    # local users only
   sessionsValidAfter: "2026-12-04T09:00:00Z"
   lastLogin: "2026-12-04T09:12:00Z"
+  backup:                      # FP-14, state of the backup target, without keys or password
+    targetID: k3j5…
+    revision: 9x2m…
+    phase: Ready               # Checking | Ready | Failed (with message)
   conditions: []               # NamespaceReady
 ```
 
@@ -325,13 +332,42 @@ spec:
   gitRepo: https://github.com/appscape/backend.git        # optional, HTTPS; private with Git credentials from FP-13
   dotfilesRepo: https://github.com/alice/dotfiles.git     # FP-12, optional, from the user's setting
   docker: { cpu: "2", memory: 4Gi }                       # FP-12, copied from the template
+  backupSchedule: { frequency: weekly, hour: 3, weekday: 0 }   # FP-14, optional, UTC; daily | weekly
+  restoreFrom: { backup: old-261227030000 }               # FP-14, optional, only at creation
 status:
-  phase: Running               # Pending | Starting | Running | Stopping | Stopped | Failed
+  phase: Running               # Pending | Restoring (FP-14) | Starting | Running | Stopping | Stopped | Failed
   observedGeneration: 3
   host: alice-backend.ide-workspace.appscape.xyz
   url: https://alice-backend.ide-workspace.appscape.xyz
   updateAvailable: false       # the template now points to another image (from FP-12: or Docker setting)
+  backup:                      # FP-14
+    nextTime: "2026-12-27T03:17:00Z"
+    lastSuccessTime: "2026-12-20T03:17:00Z"
+  restore: { phase: Completed }                           # FP-14, only with restoreFrom
   conditions: []               # TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady
+```
+
+### WorkspaceBackup (namespaced, FP-14)
+
+```yaml
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceBackup
+metadata:
+  name: backend-261227031700
+  namespace: ws-alice
+  annotations:
+    # ide.appscape.xyz/delete-data: "true"        # also delete the snapshot, set by the web UI
+spec:                          # immutable
+  workspace: backend           # may be deleted since
+  trigger: scheduled           # manual | scheduled
+  # imported: { snapshotID, time, size }          # set by the operator for a snapshot it found
+status:
+  phase: Completed             # Pending | Running | Completed | Failed
+  snapshotID: 506c7576aabbccdd
+  size: 734003200              # bytes
+  startTime: "2026-12-27T03:17:02Z"
+  endTime: "2026-12-27T03:18:40Z"
+  message: ""                  # the failure, or a warning
 ```
 
 ### Validation
@@ -350,6 +386,8 @@ status:
 | HTTPRoute | `ws-<name>` | host `<username>-<name>.<base domain>`, attached to the `workspaces` listener; ownerReference |
 | Secret | `ws-pull-<image repository>` | From FP-11, only while a workspace of the namespace uses a template with that image repository and pull credentials: a copy of its pull Secret, referenced in `imagePullSecrets` (ADR-0019) |
 | Secret | `ws-git-credentials` | From FP-13, per user namespace while the user has Git credentials: their copy in Git's credential-store format, mounted read-only into the workspace pods (ADR-0021) |
+| Secret | `ws-backup-credentials` | From FP-14, per user namespace while the user has a backup target: the environment of the backup Jobs; no workspace pod uses it (ADR-0022) |
+| Job | `ws-backup-…`, `ws-forget-…`, `ws-restore-…` | From FP-14, one at a time per user; the operator deletes each after reading its report (ADR-0022) |
 
 **Pod spec:**
 
