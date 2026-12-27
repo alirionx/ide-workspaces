@@ -57,18 +57,19 @@ import (
 const envOIDCClientSecret = "OIDC_CLIENT_SECRET" //nolint:gosec // the name of the variable, not a secret
 
 type options struct {
-	listenAddr, authzAddr  string
-	shutdownTimeout        time.Duration
-	baseDomain             string
-	systemNamespace        string
-	passwordNamespace      string
-	pullSecretNamespace    string
-	gitCredentialNamespace string
-	imageBase              string
-	imageCAFile            string
-	keysSecret             string
-	admin                  auth.InitialAdmin
-	extraOrigins           string
+	listenAddr, authzAddr     string
+	shutdownTimeout           time.Duration
+	baseDomain                string
+	systemNamespace           string
+	passwordNamespace         string
+	pullSecretNamespace       string
+	gitCredentialNamespace    string
+	backupCredentialNamespace string
+	imageBase                 string
+	imageCAFile               string
+	keysSecret                string
+	admin                     auth.InitialAdmin
+	extraOrigins              string
 
 	oidcIssuer, oidcClientID, oidcDisplayName, oidcGroupsClaim string
 	oidcAllowedDomains, oidcAllowedGroups, oidcCAFile          string
@@ -92,6 +93,9 @@ func main() {
 	flag.StringVar(&o.gitCredentialNamespace, "git-credential-namespace", "",
 		"Namespace of the users' Git credential Secrets, read by the operator (FP13-F-02, ADR-0021); "+
 			"empty turns Git credentials off.")
+	flag.StringVar(&o.backupCredentialNamespace, "backup-credential-namespace", "",
+		"Namespace of the users' backup target Secrets, read by the operator (FP14-F-01, ADR-0022); "+
+			"empty turns backups off.")
 	flag.StringVar(&o.imageBase, "image-base", "ghcr.io/alirionx/ide-workspaces-devbox-base:"+version.Version,
 		"Default base image of new images in image repositories (FP11-F-04).")
 	flag.StringVar(&o.keysSecret, "keys-secret", "ide-workspaces-keys",
@@ -165,7 +169,8 @@ func run(o options, log *slog.Logger) error {
 	if _, err := wsInformer.AddEventHandler(hub.EventHandler()); err != nil {
 		return err
 	}
-	for _, obj := range []client.Object{&idev1alpha1.WorkspaceTemplate{}, &idev1alpha1.ImageRepository{}} {
+	for _, obj := range []client.Object{&idev1alpha1.WorkspaceTemplate{}, &idev1alpha1.ImageRepository{},
+		&idev1alpha1.WorkspaceBackup{}} {
 		if _, err := cl.GetCache().GetInformer(ctx, obj); err != nil {
 			return err
 		}
@@ -183,7 +188,8 @@ func run(o options, log *slog.Logger) error {
 	}
 	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
 		PasswordNamespace: o.passwordNamespace, PullSecretNamespace: o.pullSecretNamespace,
-		GitCredentialNamespace: o.gitCredentialNamespace, Logs: k8s.ClientsetLogs{Clientset: clientset}}
+		GitCredentialNamespace: o.gitCredentialNamespace, BackupCredentialNamespace: o.backupCredentialNamespace,
+		Logs: k8s.ClientsetLogs{Clientset: clientset}}
 
 	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
 	if err != nil {
@@ -213,7 +219,7 @@ func run(o options, log *slog.Logger) error {
 		Addr: o.listenAddr,
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
 			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log),
-				api.NewGitCredentials(store, svc, log), imageRepos)),
+				api.NewGitCredentials(store, svc, log), api.NewBackups(store, svc, log), imageRepos)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Open event streams would hold up the shutdown until its timeout.

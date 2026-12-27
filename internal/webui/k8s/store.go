@@ -16,8 +16,8 @@ limitations under the License.
 
 // Package k8s gives the web UI its view of the cluster: users and workspaces from an informer
 // cache (NF-14), Secrets of the system namespace read directly from the API server. The web UI
-// writes only WorkspaceUser, Workspace, WorkspaceTemplate, ImageRepository and its Secrets, and
-// the users' Git credential Secrets (hard rule 2).
+// writes only WorkspaceUser, Workspace, WorkspaceTemplate, ImageRepository and its Secrets,
+// WorkspaceBackup, and the users' Git credential and backup target Secrets (hard rule 2).
 package k8s
 
 import (
@@ -68,6 +68,9 @@ type Store struct {
 	// GitCredentialNamespace holds the users' Git credential Secrets, which the operator copies
 	// into their namespaces (FP13-F-02, ADR-0021); empty turns Git credentials off.
 	GitCredentialNamespace string
+	// BackupCredentialNamespace holds the users' backup target Secrets, which the operator reads
+	// (FP14-F-01, ADR-0022); empty turns backups off.
+	BackupCredentialNamespace string
 	// Logs reads container logs for the diagnostics (FP5-F-08).
 	Logs LogReader
 }

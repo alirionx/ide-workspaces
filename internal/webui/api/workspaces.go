@@ -198,6 +198,13 @@ type WorkspaceResponse struct {
 	// StorageExpandable is set by GET /api/workspaces/{name} only: false when the StorageClass of
 	// the home volume does not allow growing it (FP5-F-06).
 	StorageExpandable *bool `json:"storageExpandable,omitempty"`
+	// BackupSchedule is unset while no backups are scheduled (FP14-F-07).
+	BackupSchedule *BackupSchedule `json:"backupSchedule,omitempty"`
+	// Backup summarizes the backups of the workspace (FP14-F-11), unset without any.
+	Backup *BackupSummary `json:"backup,omitempty"`
+	// RestoreFrom is the backup the workspace was created from, Restore its progress (FP14-F-10).
+	RestoreFrom string           `json:"restoreFrom,omitempty"`
+	Restore     *RestoreResponse `json:"restore,omitempty"`
 }
 
 // workspaceResponse shows a workspace; its template is read from the cache.
@@ -220,6 +227,7 @@ func (a *Workspaces) workspaceResponse(ctx context.Context, ws *idev1alpha1.Work
 	if t, err := a.store.GetTemplate(ctx, ws.Spec.Template); err == nil {
 		r.TemplateDeprecated = t.Spec.Deprecated
 	}
+	addBackupInfo(&r, ws)
 	for _, c := range ws.Status.Conditions {
 		r.Conditions = append(r.Conditions, ConditionResponse{
 			Type: c.Type, Status: string(c.Status), Reason: c.Reason, Message: c.Message,
@@ -375,13 +383,16 @@ func (a *Workspaces) get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// writeError answers a missing user with 404, a refused value with 422, a conflicting state with
+// writeError answers a missing user with 404, a forbidden action with 403, a refused value with 422, a conflicting state with
 // 409 and everything else as a Kubernetes error.
 func (a *Workspaces) writeError(w http.ResponseWriter, what string, err error) {
 	var invalid invalidError
 	var conflict conflictError
 	var missing notFoundError
+	var forbidden forbiddenError
 	switch {
+	case errors.As(err, &forbidden):
+		httpx.WriteError(w, http.StatusForbidden, httpx.CodeForbidden, forbidden.msg)
 	case errors.As(err, &missing):
 		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, missing.msg)
 	case errors.As(err, &invalid):
@@ -446,6 +457,9 @@ type CreateWorkspaceRequest struct {
 	// (FP12-F-07, FP12-F-08).
 	DotfilesRepo string `json:"dotfilesRepo"`
 	AdoptVolume  bool   `json:"adoptVolume"`
+	// RestoreFrom is the name of a completed backup of the user; the home is restored from it
+	// before the workspace starts (FP14-F-10).
+	RestoreFrom string `json:"restoreFrom"`
 }
 
 func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
@@ -492,7 +506,8 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
-	a.audit(r, "Workspace created", ws.Name, "template", ws.Spec.Template, "adoptVolume", req.AdoptVolume)
+	a.audit(r, "Workspace created", ws.Name, "template", ws.Spec.Template, "adoptVolume", req.AdoptVolume,
+		"restoreFrom", req.RestoreFrom)
 	httpx.WriteJSON(w, http.StatusCreated, a.workspaceResponse(r.Context(), ws))
 }
 
@@ -556,6 +571,10 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 		return nil, nil, err
 	}
 
+	if err := a.checkRestore(r, user, req, storage); err != nil {
+		return nil, nil, err
+	}
+
 	// The template's image and Docker setting are copied, so the workspace stays self-contained
 	// (FP5-F-12, FP12-F-02).
 	ws := &idev1alpha1.Workspace{
@@ -565,6 +584,9 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 			Resources: res, Storage: storage, GitRepo: req.GitRepo, DotfilesRepo: req.DotfilesRepo,
 			Docker: t.Spec.Docker.DeepCopy(),
 		},
+	}
+	if req.RestoreFrom != "" {
+		ws.Spec.RestoreFrom = &idev1alpha1.RestoreSource{Backup: req.RestoreFrom}
 	}
 	if _, err := a.store.GetWorkspace(r.Context(), user, req.Name); err == nil {
 		return nil, nil, conflictError{msg: "there is already a workspace named " + req.Name}
@@ -615,6 +637,8 @@ type UpdateWorkspaceRequest struct {
 	// (FP12-F-02).
 	Image   *string `json:"image"`
 	GitRepo *string `json:"gitRepo"`
+	// BackupSchedule sets the schedule; the frequency "off" removes it (FP14-F-07).
+	BackupSchedule *BackupSchedule `json:"backupSchedule"`
 }
 
 func (a *Workspaces) update(w http.ResponseWriter, r *http.Request) {
@@ -654,6 +678,12 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 			return nil, err
 		}
 		spec.GitRepo = repo
+	}
+
+	if req.BackupSchedule != nil {
+		if err := a.setSchedule(r, spec, req.BackupSchedule); err != nil {
+			return nil, err
+		}
 	}
 
 	resourcesChange := req.CPU != nil || req.Memory != nil || req.Storage != nil
