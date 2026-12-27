@@ -24,6 +24,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -144,8 +145,11 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	if err != nil || !ok {
 		return err
 	}
-	if !r.dockerReady(ws, ns) {
+	if !r.dockerReady(ws, ns) || !restored(ws) {
 		return nil
+	}
+	if free, err := r.volumeFree(ctx, ws, ownerActive); err != nil || !free {
+		return err
 	}
 
 	if err := apply(ctx, r.Client, wsbuilder.Deployment(ws, wsbuilder.DeploymentInput{
@@ -320,6 +324,60 @@ func (r *WorkspaceReconciler) dockerReady(ws *idev1alpha1.Workspace, ns *corev1.
 		return false
 	}
 	return true
+}
+
+// restored reports whether the home volume of a workspace created from a backup is filled. Until
+// then there is no Deployment, so no workspace ever starts with a partial home (FP14-F-10); the
+// backup reconciler runs the restore and writes status.restore.
+func restored(ws *idev1alpha1.Workspace) bool {
+	if ws.Spec.RestoreFrom == nil {
+		return true
+	}
+	reason, message := idev1alpha1.ReasonRestoring, "the home volume is being restored from the backup "+ws.Spec.RestoreFrom.Backup
+	ws.Status.Phase = idev1alpha1.PhaseRestoring
+	if st := ws.Status.Restore; st != nil {
+		switch st.Phase {
+		case idev1alpha1.RestoreCompleted:
+			return true
+		case idev1alpha1.RestoreFailed:
+			ws.Status.Phase = idev1alpha1.PhaseFailed
+			reason, message = idev1alpha1.ReasonRestoreFailed, "the restore failed: "+st.Message+
+				"; delete the workspace with its data and create it again"
+		}
+	}
+	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionPodReady, metav1.ConditionFalse, reason, message)
+	return false
+}
+
+// volumeFree holds back the start of a stopped workspace while a backup Job that began before
+// reads its home volume, as a ReadWriteOnce volume may be on another node (FP14-F-06). A running
+// workspace is never held: its backup Job runs on its node. The Job's end wakes the workspace up.
+func (r *WorkspaceReconciler) volumeFree(ctx context.Context, ws *idev1alpha1.Workspace, ownerActive bool) (bool, error) {
+	if wsbuilder.Replicas(ws, ownerActive) == 0 {
+		return true, nil
+	}
+	jobs := &batchv1.JobList{}
+	if err := r.List(ctx, jobs, client.InNamespace(ws.Namespace),
+		client.MatchingLabels{naming.LabelBackupWorkspace: ws.Name}); err != nil {
+		return false, fmt.Errorf("listing backup Jobs: %w", err)
+	}
+	if !slices.ContainsFunc(jobs.Items, func(j batchv1.Job) bool {
+		return j.Spec.Template.Spec.Affinity == nil && jobCondition(&j, batchv1.JobComplete) == nil && jobCondition(&j, batchv1.JobFailed) == nil
+	}) {
+		return true, nil
+	}
+	deploy := &appsv1.Deployment{}
+	err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.DeploymentName(ws.Name)}, deploy)
+	if client.IgnoreNotFound(err) != nil {
+		return false, err
+	}
+	if err == nil && (deploy.Spec.Replicas == nil || *deploy.Spec.Replicas > 0) {
+		return true, nil
+	}
+	ws.Status.Phase = idev1alpha1.PhasePending
+	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionPodReady, metav1.ConditionFalse,
+		idev1alpha1.ReasonWaitingForBackup, "the workspace starts as soon as its running backup is finished")
+	return false, nil
 }
 
 // pullSecrets returns the image pull Secrets of a workspace whose template names an image
@@ -678,6 +736,8 @@ func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(managed)).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(workspaceFromLabel),
 			builder.WithPredicates(managed)).
+		Watches(&batchv1.Job{}, handler.EnqueueRequestsFromMapFunc(workspaceFromBackupJob),
+			builder.WithPredicates(managed)).
 		Watches(&idev1alpha1.WorkspaceTemplate{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfTemplate)).
 		Watches(&idev1alpha1.WorkspaceUser{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfUser)).
 		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(r.workspacesOfNamespace),
@@ -690,6 +750,15 @@ func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // workspaceFromLabel maps a home volume or a pod to its workspace.
 func workspaceFromLabel(_ context.Context, obj client.Object) []reconcile.Request {
 	name := obj.GetLabels()[naming.LabelWorkspace]
+	if name == "" {
+		return nil
+	}
+	return []reconcile.Request{{Namespace: obj.GetNamespace(), Name: name}}
+}
+
+// workspaceFromBackupJob maps a backup Job to the workspace whose home volume it uses (FP14-F-06).
+func workspaceFromBackupJob(_ context.Context, obj client.Object) []reconcile.Request {
+	name := obj.GetLabels()[naming.LabelBackupWorkspace]
 	if name == "" {
 		return nil
 	}

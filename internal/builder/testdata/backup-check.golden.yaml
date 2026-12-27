@@ -2,6 +2,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   annotations:
+    ide.appscape.xyz/backup-list-offset: "30"
     ide.appscape.xyz/backup-target-revision: rev1
   labels:
     app.kubernetes.io/managed-by: ide-operator

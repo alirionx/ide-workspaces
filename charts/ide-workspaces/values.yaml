@@ -173,6 +173,44 @@ gitCredentials:
     # (helm.sh/resource-policy: keep), so users keep their credentials across a reinstall.
     create: true
 
+# Backups of home volumes to S3 (FP-14, ADR-0022): users set their own S3 target on the Account
+# page; the operator backs up with restic in Jobs in the user namespaces.
+backups:
+  # Verified 2026-12-27: restic 0.20.0 (amd64, arm64) with its exit codes and messages, see
+  # internal/backup and internal/builder/backup.go; the Jobs need the image's busybox shell.
+  image:
+    repository: ghcr.io/restic/restic
+    tag: "0.20.0"
+  # Namespace of the users' backup target Secrets: S3 keys and the encryption password.
+  credentialNamespace:
+    # Name; default <release>-backup-credentials.
+    name: ""
+    # Create the namespace with the chart; default true. It is kept on uninstall
+    # (helm.sh/resource-policy: keep), so users keep their backup targets across a reinstall.
+    create: true
+  # Time limit of one backup, restore or cleanup; default 2h.
+  timeout: 2h
+  # Scheduled backups kept per workspace; manual backups stay until the user deletes them.
+  retention:
+    # One backup for each of the last 7 days, 4 weeks and 6 months by default.
+    daily: 7
+    weekly: 4
+    monthly: 6
+  # Requests and limits of the Jobs. A Job for a running workspace runs on the workspace's node.
+  # Large repositories need more memory.
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  # Private ranges with S3 servers, such as 10.20.0.0/16; only the backup Jobs may reach them, on
+  # every port. Never list the addresses of the API server, pods or services here in production.
+  # Default empty: S3 servers at public addresses only.
+  allowedCIDRs: []
+  # Secret in the release namespace with extra CA certificates (PEM) for S3 servers with a private
+  # CA; default empty uses the system CAs only.
+  caSecret:
+    name: ""
+    key: ca.crt
+
 # The Gateway for the web UI and all workspaces (FP3-F-01, ADR-0001): HTTPS listeners "app" and
 # "workspaces" with the wildcard certificate, and HTTP redirecting to HTTPS. Needs Envoy Gateway.
 gateway:

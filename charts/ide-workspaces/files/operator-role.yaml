@@ -41,6 +41,18 @@ rules:
   - update
   - watch
 - apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - events.k8s.io
   resources:
   - events
@@ -71,9 +83,10 @@ rules:
 - apiGroups:
   - ide.appscape.xyz
   resources:
-  - workspaces
-  - workspaceusers
+  - workspacebackups
   verbs:
+  - create
+  - delete
   - get
   - list
   - patch
@@ -81,6 +94,7 @@ rules:
 - apiGroups:
   - ide.appscape.xyz
   resources:
+  - workspacebackups/finalizers
   - workspaces/finalizers
   - workspaceusers/finalizers
   verbs:
@@ -88,12 +102,23 @@ rules:
 - apiGroups:
   - ide.appscape.xyz
   resources:
+  - workspacebackups/status
   - workspaces/status
   - workspaceusers/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - ide.appscape.xyz
+  resources:
+  - workspaces
+  - workspaceusers
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
 - apiGroups:
   - networking.k8s.io
   resources:

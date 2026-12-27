@@ -139,6 +139,17 @@ spec:
             - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
             - --git-credential-namespace={{ include "ide-workspaces.gitCredentialNamespace" . }}
+            - --backup-credential-namespace={{ include "ide-workspaces.backupCredentialNamespace" . }}
+            - --backup-image={{ include "ide-workspaces.image" (dict "root" . "image" .Values.backups.image) }}
+            - --backup-timeout={{ .Values.backups.timeout }}
+            - --backup-keep-daily={{ .Values.backups.retention.daily }}
+            - --backup-keep-weekly={{ .Values.backups.retention.weekly }}
+            - --backup-keep-monthly={{ .Values.backups.retention.monthly }}
+            - {{ printf "--backup-resources=%s" (toJson .Values.backups.resources) | quote }}
+            - --backup-allowed-cidrs={{ join "," .Values.backups.allowedCIDRs }}
+            {{- if .Values.backups.caSecret.name }}
+            - --backup-ca-file=/etc/ide-workspaces/backup-ca/{{ .Values.backups.caSecret.key }}
+            {{- end }}
             - --docker-image={{ include "ide-workspaces.image" (dict "root" . "image" .Values.operator.dockerImage) }}
             - --docker-tun-resource={{ .Values.operator.dockerTunResource }}
           ports:
@@ -155,6 +166,23 @@ spec:
             {{- include "ide-workspaces.containerSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.operator.resources | nindent 12 }}
+          {{- if .Values.backups.caSecret.name }}
+          volumeMounts:
+            - name: backup-ca
+              mountPath: /etc/ide-workspaces/backup-ca
+              readOnly: true
+          {{- end }}
+      {{- with .Values.backups.caSecret }}
+      {{- if .name }}
+      volumes:
+        - name: backup-ca
+          secret:
+            secretName: {{ .name }}
+            items:
+              - key: {{ .key }}
+                path: {{ .key }}
+      {{- end }}
+      {{- end }}
       {{- with .Values.operator.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

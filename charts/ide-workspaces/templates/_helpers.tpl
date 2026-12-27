@@ -34,6 +34,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- .Values.gitCredentials.namespace.name | default (printf "%s-git-credentials" .Release.Name) -}}
 {{- end -}}
 
+{{/* Namespace of the users' backup target Secrets (ADR-0022). */}}
+{{- define "ide-workspaces.backupCredentialNamespace" -}}
+{{- .Values.backups.credentialNamespace.name | default (printf "%s-backup-credentials" .Release.Name) -}}
+{{- end -}}
+
 {{/* Namespace of the users' password Secrets (ADR-0014). */}}
 {{- define "ide-workspaces.passwordNamespace" -}}
 {{- .Values.webui.passwordNamespace.name | default (printf "%s-passwords" .Release.Name) -}}

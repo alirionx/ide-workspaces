@@ -18,6 +18,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -105,5 +106,38 @@ func TestSecretCache_FP11_F_07(t *testing.T) {
 	}
 	if n := len(secretsOf("", "").Namespaces); n != 1 {
 		t.Errorf("without both namespaces only the operator's Secrets are cached: %v", secretsOf("", "").Namespaces)
+	}
+}
+
+// TestBackupFlags_FP14_F_13 checks the settings of the backup Jobs.
+func TestBackupFlags_FP14_F_13(t *testing.T) {
+	valid := backupFlags{
+		image: "restic:1", resources: `{"requests":{"cpu":"100m"},"limits":{"memory":"1Gi"}}`, timeout: time.Hour,
+		retention: builder.BackupRetention{Daily: 7}, allowedCIDRs: "10.9.0.0/16",
+	}
+	tests := []struct {
+		name    string
+		modify  func(*backupFlags)
+		wantErr bool
+	}{
+		{"valid", func(*backupFlags) {}, false},
+		{"no private servers", func(f *backupFlags) { f.allowedCIDRs = "" }, false},
+		{"resources", func(f *backupFlags) { f.resources = `{"request":{}}` }, true},
+		{"quantity", func(f *backupFlags) { f.resources = `{"limits":{"cpu":"x"}}` }, true},
+		{"timeout", func(f *backupFlags) { f.timeout = time.Second }, true},
+		{"keeps nothing", func(f *backupFlags) { f.retention = builder.BackupRetention{} }, true},
+		{"negative", func(f *backupFlags) { f.retention.Weekly = -1 }, true},
+		{"whole internet", func(f *backupFlags) { f.allowedCIDRs = "0.0.0.0/0" }, true},
+	}
+	for _, tt := range tests {
+		f := valid
+		tt.modify(&f)
+		got, err := f.options()
+		if (err != nil) != tt.wantErr {
+			t.Errorf("%s: %v, wantErr %v", tt.name, err, tt.wantErr)
+		}
+		if tt.name == "valid" && (len(got.AllowedCIDRs) != 1 || got.Resources.Limits.Memory().String() != "1Gi") {
+			t.Errorf("options %+v", got)
+		}
 	}
 }

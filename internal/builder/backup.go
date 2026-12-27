@@ -56,6 +56,8 @@ const (
 	AnnotationBackup = "ide.appscape.xyz/backup"
 	// AnnotationBackupRevision is the revision of the target the Job uses.
 	AnnotationBackupRevision = "ide.appscape.xyz/backup-target-revision"
+	// AnnotationBackupOffset is how many snapshots a check skipped.
+	AnnotationBackupOffset = "ide.appscape.xyz/backup-list-offset"
 )
 
 const (
@@ -251,6 +253,7 @@ func BackupJob(in BackupJobInput, opts BackupOptions) *batchv1ac.JobApplyConfigu
 	case BackupCheck:
 		script = backupCheckScript
 		add("LIST_OFFSET", strconv.Itoa(int(in.Offset)))
+		annotations[AnnotationBackupOffset] = strconv.Itoa(int(in.Offset))
 	case BackupWrite:
 		script = backupWriteScript
 		add("BACKUP_WORKSPACE", in.Workspace)

@@ -53,6 +53,9 @@ const testPullNamespace = "ide-pull-secrets"
 // testGitNamespace holds the users' Git credential Secrets (FP13-F-05).
 const testGitNamespace = "ide-git-credentials"
 
+// testBackupNamespace holds the users' backup target Secrets (FP14-F-01).
+const testBackupNamespace = "ide-backup-credentials"
+
 // testDockerImage is the operator's Docker sidecar image (FP12-F-04).
 const testDockerImage = "dockerd:test"
 
@@ -122,7 +125,7 @@ func run(m *testing.M) int {
 		return 1
 	}
 
-	for _, ns := range []string{testPullNamespace, testGitNamespace} {
+	for _, ns := range []string{testPullNamespace, testGitNamespace, testBackupNamespace} {
 		if err := k8s.Create(context.Background(), &corev1.Namespace{Name: ns}); err != nil {
 			fmt.Fprintln(os.Stderr, "creating namespace", ns, err)
 			return 1
@@ -158,6 +161,14 @@ func run(m *testing.M) int {
 		Now:                 func() time.Time { return fixedNow },
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up Workspace reconciler:", err)
+		return 1
+	}
+
+	if err := (&BackupReconciler{
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), CredentialNamespace: testBackupNamespace,
+		Options: testBackupOptions, Now: backupClock.now,
+	}).SetupWithManager(mgr); err != nil {
+		fmt.Fprintln(os.Stderr, "setting up backup reconciler:", err)
 		return 1
 	}
 

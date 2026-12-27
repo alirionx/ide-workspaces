@@ -1,0 +1,47 @@
+{{- $ctx := dict "root" . "component" "webui" }}
+{{- $name := include "ide-workspaces.name" $ctx }}
+{{- $backupNS := include "ide-workspaces.backupCredentialNamespace" . }}
+{{- if .Values.backups.credentialNamespace.create }}
+# The users' backup targets with S3 keys and encryption password (FP14-F-01, ADR-0022): written by
+# the web UI, read by the operator (with its cluster-wide Secret rights), which copies them into the
+# user namespaces for the backup Jobs. Kept on uninstall, so users keep their targets across a
+# reinstall with the same release name.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $backupNS }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+  annotations:
+    helm.sh/resource-policy: keep
+---
+{{- end }}
+# Secrets are read by name only: no list or watch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-backup-credentials
+  namespace: {{ $backupNS }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-backup-credentials
+  namespace: {{ $backupNS }}
+  labels:
+    {{- include "ide-workspaces.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-backup-credentials
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
