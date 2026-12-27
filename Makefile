@@ -184,6 +184,14 @@ gitea-up: ## Start a local Gitea with Actions and a runner next to kind, with a 
 gitea-down: ## Remove the local Gitea, its runner and their data.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/gitea-down.sh
 
+.PHONY: s3-up
+s3-up: ## Start a local S3 server next to kind for backups (FP14-F-14).
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/s3.sh
+
+.PHONY: s3-down
+s3-down: ## Remove the local S3 server and the backups in it.
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/s3-down.sh
+
 .PHONY: install
 install: manifests ## Apply the CRDs to the current cluster.
 	@if compgen -G "config/crd/bases/*.yaml" >/dev/null; then kubectl apply --server-side -f config/crd/bases; \

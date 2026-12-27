@@ -837,12 +837,12 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] A user sets a target, sees the password once, backs up a running workspace without interruption, deletes the workspace with its data and restores the backup into a new one: files, modes and symlinks are the same.
-- [ ] Scheduled backups run, are cleaned up by the retention, and leave manual backups alone.
-- [ ] After removing the target and connecting the repository again with its password, the earlier backups are listed and can be restored.
-- [ ] Wrong keys, a wrong password and an unreachable endpoint give understandable messages; a failed restore starts no workspace.
-- [ ] Secret key and password appear in no log, audit event or further response, and no workspace pod mounts them.
-- [ ] The Jobs meet Pod Security `restricted`, and private addresses are reachable only by them and only when configured.
+- [x] A user sets a target, sees the password once, backs up a running workspace without interruption, deletes the workspace with its data and restores the backup into a new one: files, modes and symlinks are the same.
+- [x] Scheduled backups run, are cleaned up by the retention, and leave manual backups alone.
+- [x] After removing the target and connecting the repository again with its password, the earlier backups are listed and can be restored.
+- [x] Wrong keys, a wrong password and an unreachable endpoint give understandable messages; a failed restore starts no workspace.
+- [x] Secret key and password appear in no log, audit event or further response, and no workspace pod mounts them.
+- [x] The Jobs meet Pod Security `restricted`, and private addresses are reachable only by them and only when configured.
 - [ ] The acceptance on RKE2 against a bucket at Infomaniak passes; `make lint test` and the end-to-end test on kind pass; the install guide is complete.
 
 ## 7. Non-functional requirements

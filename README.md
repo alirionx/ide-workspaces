@@ -48,6 +48,8 @@ For the SPA with hot reload run `make run-webui` and, in a second terminal, `cd 
 with Actions and a runner next to kind, with the private test repository `acme/images` at
 https://gitea.127.0.0.1.nip.io:3443 and its tokens in the Secret `gitea-test` of the system
 namespace, for trying the **Images** page; `make gitea-down` removes it.
+`make s3-up` starts a local S3 server for trying **Backups**: endpoint, bucket and keys are in the
+Secret `s3-test` of the system namespace; `make s3-down` removes it with the backups in it.
 
 `make help` lists all targets.
 

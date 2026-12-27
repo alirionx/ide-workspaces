@@ -14,7 +14,8 @@ workspace access are explained in [auth.md](auth.md).
 The chart `oci://ghcr.io/alirionx/charts/ide-workspaces` installs into one namespace, called the
 system namespace below (`ide-workspaces-system` in the examples):
 
-- the CRDs `WorkspaceUser`, `WorkspaceTemplate`, `Workspace` and `ImageRepository`;
+- the CRDs `WorkspaceUser`, `WorkspaceTemplate`, `Workspace`, `WorkspaceBackup` and
+  `ImageRepository`;
 - the operator (one active replica) and the web UI (two replicas with a PodDisruptionBudget);
 - a `Gateway` with the listeners `app` (`app.<base domain>`) and `workspaces` (`*.<base domain>`),
   plus the Envoy Gateway policies for timeouts, access logs and the access check;
@@ -27,6 +28,8 @@ system namespace below (`ide-workspaces-system` in the examples):
   [Images](#images)). It stays on uninstall.
 - the namespace `ide-workspaces-git-credentials` for the users' Git tokens (see
   [Git credentials](#git-credentials)). It stays on uninstall.
+- the namespace `ide-workspaces-backup-credentials` for the users' backup targets (see
+  [Backups](#backups)). It stays on uninstall.
 
 All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui` and
 `-devbox-base`); no pull secret is needed.
@@ -431,6 +434,105 @@ hand. Admins see only hosts and usernames in the user administration, but an adm
 user's workspace (ADR-0007) can read the file there; the audit log records such access. Ask users
 for tokens limited to the repositories and permissions they need.
 
+## Backups
+
+Users back up the home volumes of their workspaces to **their own S3 bucket** (FP-14, ADR-0022):
+on demand, or daily or weekly on a schedule. [restic](https://restic.net) writes the backups in
+Jobs of the operator; they are encrypted before they leave the cluster.
+
+### Setting up a target
+
+1. Create a bucket at any S3 provider, and an access key that can read, write and delete in this
+   bucket only.
+2. **Account** → **Backup target** → **Set up**: endpoint (`https://…`, without the bucket),
+   bucket, prefix (default: the username), region if the provider asks for one, and the keys.
+3. **Store the encryption password.** The web UI generates it and shows it exactly once. Without it
+   nobody can restore the backups after the cluster or the target is gone, admins included. Keep it
+   outside the cluster, such as in a password manager.
+4. A Job checks the target; the card shows **Ready**, or what is wrong.
+
+Then use **Back up now** or **Backup schedule** in a workspace's menu. Schedules are in UTC; each
+workspace starts at its own minute of the chosen hour. A stopped workspace is backed up only if it
+ran since its last backup. The **Backups** page lists all backups, also those of deleted
+workspaces.
+
+### Restoring
+
+**Backups** → **Restore** opens the create wizard with the backup selected. The new workspace is
+*Restoring* until all files are there and then starts; a failed restore never starts a workspace
+with part of the files. Backups are never restored into an existing home.
+
+### After losing the cluster
+
+Install ide-workspaces on a new cluster and create the user. The user sets up the same endpoint,
+bucket and prefix, switches on **The bucket already holds my backups** and enters the encryption
+password. The earlier backups then appear on the **Backups** page. Mind the prefix: it has to be
+the old one, even if the username is new.
+
+### Restoring without ide-workspaces
+
+A target is a plain restic repository. With restic 0.17 or newer on any machine:
+
+```bash
+export RESTIC_REPOSITORY=s3:https://s3.example.com/<bucket>/<prefix>
+export AWS_ACCESS_KEY_ID=<access key> AWS_SECRET_ACCESS_KEY=<secret key>
+export RESTIC_PASSWORD=<encryption password>
+
+restic snapshots                                             # the host is the workspace
+restic restore --host <workspace> latest --target ./restored # its files, below ./restored
+```
+
+Set `AWS_DEFAULT_REGION` if the provider needs a region, and `--cacert <file>` for a private CA.
+
+### What a backup does not cover
+
+- **Docker data** in `~/.local/share/docker`: images, containers and **volumes**. Export a database
+  that runs in a Docker volume into the home first, for example with `pg_dump`.
+- `~/.cache`, unsaved editor contents, running processes and the workspace's image and settings.
+- Consistency of files that change meanwhile: the workspace keeps running during a backup. Stop it
+  first for an exact copy. Starting it again waits until its backup is done.
+- Protection against the user's own keys: they can delete the backups. Turn on versioning or object
+  lock in the bucket if you need that.
+
+Deleting a workspace, the target or the user never deletes data in the bucket. Only **Delete** on
+the **Backups** page and the clean-up of scheduled backups do. The clean-up keeps the newest
+scheduled backup of each day, week and month as configured, and the oldest one until there are
+enough of them; backups started by hand stay until the user deletes them.
+
+### Chart values
+
+```yaml
+backups:
+  image:                              # restic; mirror it for clusters without access to GHCR
+    repository: ghcr.io/restic/restic
+    tag: "0.20.0"
+  credentialNamespace:                # the users' S3 keys and encryption passwords
+    name: ""                          # default <release>-backup-credentials
+    create: true
+  timeout: 2h                         # limit of one backup, restore or clean-up
+  retention:                          # scheduled backups kept per workspace
+    daily: 7
+    weekly: 4
+    monthly: 6
+  resources:                          # of the Jobs; large repositories need more memory
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  allowedCIDRs: []                    # private S3 servers, opened for backup Jobs only
+  caSecret:                           # extra CAs (PEM) for S3 servers with a private CA
+    name: ""                          # a Secret in the system namespace; empty: system CAs only
+    key: ca.crt
+```
+
+An S3 server at a **private address** is blocked by default, like every private address in
+workspaces. List it in `allowedCIDRs`, as narrow as possible (`10.20.0.5/32`): any user can point a
+target at these addresses, on every port. Workspaces themselves still cannot reach them.
+
+The Jobs run in the user's namespace as UID 1000 under Pod Security `restricted`, one at a time per
+user, with the home mounted read-only for a backup. The web UI stores a target in the Secret
+`user-<username>-backup` in `ide-workspaces-backup-credentials` and never contacts the S3 server;
+the operator copies it as `ws-backup-credentials` into the user's namespace, where no workspace pod
+uses it. Whoever can read Secrets in these namespaces can read the user's backups.
+
 ## Dotfiles
 
 Users bring their shell setup with a dotfiles repository: **Account** → **Dotfiles repository**
@@ -557,8 +659,9 @@ What an upgrade does:
 Gateway. It leaves these in place: the CRDs, every `WorkspaceUser` and `Workspace`, the user
 namespaces with their pods, the home volumes, the namespace `ide-workspaces-passwords` with
 the local users' passwords and the repository tokens, the namespace
-`ide-workspaces-git-credentials` with the users' Git tokens, and the linked image repositories with
-the pull-secret namespace. Workspaces are then unreachable, but no data is lost.
+`ide-workspaces-git-credentials` with the users' Git tokens, the namespace
+`ide-workspaces-backup-credentials` with their backup targets, and the linked image repositories
+with the pull-secret namespace. Workspaces are then unreachable, but no data is lost.
 
 To remove everything, delete it in this order while the operator still runs:
 
@@ -567,7 +670,8 @@ To remove everything, delete it in this order while the operator still runs:
 3. the users;
 4. only then the release and, if you want, the CRDs.
 
-Deleting the CRDs deletes every remaining resource of these kinds.
+Deleting the CRDs deletes every remaining resource of these kinds. Backups stay in the users'
+buckets.
 
 ## Trying it on kind
 
@@ -611,6 +715,7 @@ Then:
 | `app.<base domain>` does not resolve or times out | The wildcard record and the Gateway address (`kubectl get gateway -A`); a load balancer that never got an address |
 | Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
+| A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: `backups.caSecret` |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
 | A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |
 | A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` (public node addresses are not blocked by default) |

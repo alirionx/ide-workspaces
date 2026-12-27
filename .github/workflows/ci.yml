@@ -131,6 +131,8 @@ jobs:
           fi
       - name: Create the kind cluster
         run: make kind-up
+      - name: Start the local S3 server for backups
+        run: make s3-up
       - name: Build and deploy
         run: make kind-deploy
       - name: Install the browser

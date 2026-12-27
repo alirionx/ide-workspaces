@@ -60,7 +60,7 @@ Couplings to keep:
 
 ```bash
 make manifests generate check-generated lint test
-make kind-up kind-deploy test-e2e        # for runtime dependencies, images and the chart
+make kind-up s3-up kind-deploy test-e2e        # for runtime dependencies, images and the chart
 ```
 
 ## 5. Finish

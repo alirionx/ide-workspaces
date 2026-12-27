@@ -38,6 +38,13 @@ if k -n "${SYSTEM_NAMESPACE}" get secret gitea-test >/dev/null 2>&1; then
   image_args=(--set imageManagement.caSecret.name=local-ca)
 fi
 
+# The backup Jobs reach and trust the S3 server of `make s3-up` (hack/kind/s3.sh).
+backup_args=()
+s3_address="$(k -n "${SYSTEM_NAMESPACE}" get secret s3-test -o 'jsonpath={.data.address}' 2>/dev/null | base64 -d || true)"
+if [[ -n "${s3_address}" ]]; then
+  backup_args=(--set backups.caSecret.name=local-ca --set "backups.allowedCIDRs={${s3_address}/32}")
+fi
+
 # Before FP-6 the template "base" was applied from config/samples; let Helm adopt it instead of
 # refusing to install over it. --force-conflicts below takes over the fields kubectl set, and
 # reverts edits made with kubectl to objects of the chart, as an upgrade should.
@@ -61,7 +68,7 @@ h upgrade --install ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" \
   --set operator.image.repository="${operator_image%:*}" --set-string operator.image.tag="${operator_image##*:}" \
   --set webui.image.repository="${webui_image%:*}" --set-string webui.image.tag="${webui_image##*:}" \
   --set operator.image.pullPolicy=Never --set webui.image.pullPolicy=Never \
-  "${template_args[@]}" "${docker_args[@]}" "${oidc_args[@]}" "${image_args[@]}" --wait --timeout 3m
+  "${template_args[@]}" "${docker_args[@]}" "${oidc_args[@]}" "${image_args[@]}" "${backup_args[@]}" --wait --timeout 3m
 
 # Helm waits for the pods only. The Gateway needs the certificate and Envoy its listeners before
 # https://app.<base domain> answers; wait for that, so the end-to-end test can start right away.
