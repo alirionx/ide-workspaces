@@ -1,0 +1,107 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    ide.appscape.xyz/backup: backend-261227030000
+    ide.appscape.xyz/backup-target-revision: rev1
+  labels:
+    app.kubernetes.io/managed-by: ide-operator
+    ide.appscape.xyz/backup-job: forget
+    ide.appscape.xyz/user: alice
+  name: ws-forget-backend-261227030000
+  namespace: ws-alice
+spec:
+  activeDeadlineSeconds: 7200
+  backoffLimit: 0
+  podFailurePolicy:
+    rules:
+    - action: Ignore
+      onPodConditions:
+      - status: "True"
+        type: DisruptionTarget
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: ide-operator
+        ide.appscape.xyz/backup-job: forget
+        ide.appscape.xyz/user: alice
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - /bin/sh
+        - -c
+        - |
+          set -u
+          report="$TMPDIR/report"
+          err="$TMPDIR/stderr"
+          : >"$report"
+          : >"$err"
+          if [ -n "${BACKUP_CA_PEM:-}" ]; then
+            { cat /etc/ssl/certs/ca-certificates.crt; printf '\n%s\n' "$BACKUP_CA_PEM"; } >"$TMPDIR/ca.crt" 2>/dev/null
+            export RESTIC_CACERT="$TMPDIR/ca.crt"
+          fi
+          finish() {
+            cat "$err" >&2
+            cat "$report" >"${REPORT_FILE:-/dev/termination-log}"
+            exit "$1"
+          }
+          fail() {
+            { echo "failed $1"; tail -n 8 "$err" | cut -c 1-400; } >"$report"
+            finish 1
+          }
+          probe() { timeout -k 10 40 restic cat config >/dev/null 2>"$err"; }
+          probe || fail $?
+          restic unlock >/dev/null 2>"$err"
+          restic forget "$BACKUP_SNAPSHOT" >"$TMPDIR/out" 2>"$err"
+          code=$?
+          if [ "$code" != 0 ] && ! grep -q 'no matching ID found' "$err" "$TMPDIR/out"; then
+            fail "$code"
+          fi
+          echo ok >>"$report"
+          finish 0
+        env:
+        - name: HOME
+          value: /home/coder
+        - name: TMPDIR
+          value: /tmp
+        - name: RESTIC_CACHE_DIR
+          value: /tmp/cache
+        - name: BACKUP_SNAPSHOT
+          value: 506c7576aabbccdd
+        envFrom:
+        - secretRef:
+            name: ws-backup-credentials
+        image: restic/restic:test
+        imagePullPolicy: IfNotPresent
+        name: restic
+        resources:
+          limits:
+            cpu: "1"
+            memory: 1Gi
+          requests:
+            cpu: 100m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+        volumeMounts:
+        - mountPath: /tmp
+          name: tmp
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - emptyDir: {}
+        name: tmp

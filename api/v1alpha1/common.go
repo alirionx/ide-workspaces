@@ -16,12 +16,14 @@ limitations under the License.
 
 package v1alpha1
 
-// FinalizerCleanup is set by the operator on WorkspaceUsers and Workspaces (FP2-F-02, FP2-F-11).
+// FinalizerCleanup is set on WorkspaceUsers, Workspaces and WorkspaceBackups (FP2-F-02,
+// FP2-F-11, FP14-F-09).
 const FinalizerCleanup = "ide.appscape.xyz/cleanup"
 
 // Annotations on a Workspace, set by the web UI when needed.
 const (
-	// AnnotationDeleteData deletes the home volume together with the workspace (ADR-0005).
+	// AnnotationDeleteData deletes the home volume together with the workspace (ADR-0005), or the
+	// snapshot in the bucket together with a WorkspaceBackup (FP14-F-09).
 	AnnotationDeleteData = "ide.appscape.xyz/delete-data"
 	// AnnotationAdoptVolume lets a new workspace reuse a retained home volume (ADR-0005).
 	AnnotationAdoptVolume = "ide.appscape.xyz/adopt-volume"
@@ -95,6 +97,13 @@ const (
 	ReasonWaitingForPodSecurity = "WaitingForPodSecurity"
 	// ReasonDockerUnavailable: the workspace has Docker, but the operator has no sidecar image.
 	ReasonDockerUnavailable = "DockerUnavailable"
+
+	// ReasonRestoring and ReasonRestoreFailed: the home volume is not restored yet (FP14-F-10).
+	ReasonRestoring     = "Restoring"
+	ReasonRestoreFailed = "RestoreFailed"
+	// ReasonWaitingForBackup: a stopped workspace starts once its running backup has released the
+	// home volume (FP14-F-06).
+	ReasonWaitingForBackup = "WaitingForBackup"
 
 	// Reasons of RouteReady (FP3-F-02): accepted by the Gateway with resolved backends, not yet
 	// processed by the Gateway, or rejected (the message carries the Gateway's reason).

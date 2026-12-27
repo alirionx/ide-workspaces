@@ -213,6 +213,15 @@ func TestWorkspaceUpdates_FP1_F_02(t *testing.T) {
 			ws.Spec.Storage = resource.MustParse("20480Mi")
 		}, ""},
 		{"stop", func(ws *idev1alpha1.Workspace) { ws.Spec.Running = false }, ""},
+		{"restore an existing workspace", func(ws *idev1alpha1.Workspace) {
+			ws.Spec.RestoreFrom = &idev1alpha1.RestoreSource{Backup: "web-261227030000"}
+		}, "restoreFrom can only be set when the workspace is created"},
+		{"backup schedule", func(ws *idev1alpha1.Workspace) {
+			ws.Spec.BackupSchedule = &idev1alpha1.BackupSchedule{Frequency: idev1alpha1.BackupDaily, Hour: 3}
+		}, ""},
+		{"backup at hour 24", func(ws *idev1alpha1.Workspace) {
+			ws.Spec.BackupSchedule = &idev1alpha1.BackupSchedule{Frequency: idev1alpha1.BackupDaily, Hour: 24}
+		}, "should be less than or equal to 23"},
 		{"resize", func(ws *idev1alpha1.Workspace) { ws.Spec.Resources.CPU = resource.MustParse("500m") }, ""},
 	}
 	for i, tt := range tests {

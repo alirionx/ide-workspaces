@@ -58,6 +58,34 @@ spec:
           spec:
             description: spec defines the desired state of the Workspace.
             properties:
+              backupSchedule:
+                description: backupSchedule backs up the home volume regularly; off
+                  when unset (FP14-F-07).
+                properties:
+                  frequency:
+                    description: frequency is daily or weekly.
+                    enum:
+                    - daily
+                    - weekly
+                    type: string
+                  hour:
+                    default: 0
+                    description: hour of the day in UTC, 0 to 23.
+                    format: int32
+                    maximum: 23
+                    minimum: 0
+                    type: integer
+                  weekday:
+                    default: 0
+                    description: weekday of weekly backups, 0 (Sunday) to 6 (Saturday);
+                      ignored for daily ones.
+                    format: int32
+                    maximum: 6
+                    minimum: 0
+                    type: integer
+                required:
+                - frequency
+                type: object
               docker:
                 description: |-
                   docker runs Docker inside the workspace with these sidecar resources; copied from the
@@ -148,6 +176,20 @@ spec:
                   rule: quantity(string(self.cpu)).isGreaterThan(quantity('0'))
                 - message: memory must be greater than 0
                   rule: quantity(string(self.memory)).isGreaterThan(quantity('0'))
+              restoreFrom:
+                description: |-
+                  restoreFrom fills the new, empty home volume from a backup before the first start
+                  (FP14-F-10); it can only be set at creation.
+                properties:
+                  backup:
+                    description: backup is the name of a completed WorkspaceBackup
+                      in the same namespace.
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - backup
+                type: object
               running:
                 default: true
                 description: running starts (true) or stops (false) the workspace;
@@ -180,9 +222,39 @@ spec:
             - storage
             - template
             type: object
+            x-kubernetes-validations:
+            - message: restoreFrom can only be set when the workspace is created
+              rule: has(self.restoreFrom) == has(oldSelf.restoreFrom) && (!has(self.restoreFrom)
+                || self.restoreFrom == oldSelf.restoreFrom)
           status:
             description: status defines the observed state of the Workspace.
             properties:
+              backup:
+                description: backup summarizes the backups of the workspace (FP14-F-07,
+                  FP14-F-11).
+                properties:
+                  active:
+                    description: active is true while a backup of the workspace waits
+                      or runs.
+                    type: boolean
+                  lastFailureMessage:
+                    description: lastFailureMessage explains the last failure.
+                    type: string
+                  lastFailureTime:
+                    description: lastFailureTime is when the last backup failed; unset
+                      after a later success.
+                    format: date-time
+                    type: string
+                  lastSuccessTime:
+                    description: lastSuccessTime is when the last completed backup
+                      started.
+                    format: date-time
+                    type: string
+                  nextTime:
+                    description: nextTime is when the schedule is due next.
+                    format: date-time
+                    type: string
+                type: object
               conditions:
                 description: 'conditions: TemplateFound, OwnerActive, VolumeReady,
                   PodReady, RouteReady.'
@@ -257,12 +329,29 @@ spec:
                 description: phase summarizes the state of the workspace.
                 enum:
                 - Pending
+                - Restoring
                 - Starting
                 - Running
                 - Stopping
                 - Stopped
                 - Failed
                 type: string
+              restore:
+                description: restore is the progress of spec.restoreFrom (FP14-F-10).
+                properties:
+                  message:
+                    description: message explains a failure.
+                    type: string
+                  phase:
+                    description: phase of the restore.
+                    enum:
+                    - Running
+                    - Completed
+                    - Failed
+                    type: string
+                required:
+                - phase
+                type: object
               updateAvailable:
                 description: |-
                   updateAvailable is true when the template now points to another image or another Docker

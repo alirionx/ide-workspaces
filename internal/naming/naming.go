@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Patterns and limits of the naming rules. The CRDs in api/v1alpha1 repeat the patterns in their
@@ -64,6 +65,10 @@ const (
 	LabelWorkspace = "ide.appscape.xyz/workspace"
 	// LabelImageRepository marks the Secrets of an image repository and their copies (FP-11).
 	LabelImageRepository = "ide.appscape.xyz/image-repository"
+	// LabelBackupJob marks the backup Jobs and their pods with the action (FP-14); their
+	// workspace is in LabelBackupWorkspace, never in LabelWorkspace, which selects workspace pods.
+	LabelBackupJob       = "ide.appscape.xyz/backup-job"
+	LabelBackupWorkspace = "ide.appscape.xyz/backup-workspace" //nolint:gosec // G101: a label, not a credential
 	ManagedByOperator    = "ide-operator"
 	// ManagedByWebUI marks the Secrets the web UI keeps in the system namespace (password hashes,
 	// keys, the initial admin password).
@@ -81,6 +86,9 @@ const (
 	LimitRangeName = "workspace-defaults"
 	// NetworkPolicyName is the NetworkPolicy that isolates every user namespace (FP3-F-06).
 	NetworkPolicyName = "workspace-isolation"
+	// BackupNetworkPolicyName is the NetworkPolicy that opens private S3 servers for backup Jobs
+	// (FP14-F-13).
+	BackupNetworkPolicyName = "backup-jobs"
 )
 
 // Listener names of the Gateway (requirements section 4 "Networking, DNS and TLS"). The Helm
@@ -351,6 +359,74 @@ func UsernameFromGitCredentialSecret(name string) (string, bool) {
 		return "", false
 	}
 	return username, true
+}
+
+// BackupCredentialCopyName is the name of the operator's copy of a user's backup target in the
+// user namespace, used only by backup Jobs (FP14-F-01, ADR-0022).
+const BackupCredentialCopyName = resourcePrefix + "backup-credentials"
+
+const backupCredentialSuffix = "-backup"
+
+// BackupCredentialSecretName returns the name of a user's backup target Secret in the backup
+// credential namespace: user-<username>-backup (FP14-F-01, ADR-0022).
+func BackupCredentialSecretName(username string) string {
+	return gitCredentialPrefix + username + backupCredentialSuffix
+}
+
+// UsernameFromBackupCredentialSecret returns the user of a backup target Secret's name, and false
+// for any other name.
+func UsernameFromBackupCredentialSecret(name string) (string, bool) {
+	rest, ok := strings.CutPrefix(name, gitCredentialPrefix)
+	if !ok {
+		return "", false
+	}
+	username, ok := strings.CutSuffix(rest, backupCredentialSuffix)
+	if !ok || ValidateUsername(username) != nil {
+		return "", false
+	}
+	return username, true
+}
+
+// Names of the backup Jobs of a user namespace (FP14-F-06). At most one runs at a time.
+const (
+	BackupCheckJobName = resourcePrefix + "backup-check"
+	BackupPruneJobName = resourcePrefix + "backup-prune"
+)
+
+// BackupName returns the name of a WorkspaceBackup: <workspace>-<suffix>, where suffix is
+// BackupTimeSuffix, or the start of the snapshot ID for an imported backup.
+func BackupName(workspace, suffix string) string {
+	return workspace + "-" + suffix
+}
+
+// backupSuffixLength keeps the names of the backup Jobs within the 63 characters of a label.
+const backupSuffixLength = 12
+
+// BackupTimeSuffix returns the name suffix of a backup made at t: yymmddhhmmss in UTC.
+func BackupTimeSuffix(t time.Time) string {
+	return t.UTC().Format("060102150405")
+}
+
+// BackupSnapshotSuffix returns the name suffix of a backup imported from a snapshot.
+func BackupSnapshotSuffix(snapshotID string) string {
+	return snapshotID[:min(len(snapshotID), backupSuffixLength)]
+}
+
+// BackupJobName returns the name of the Job that writes a backup: ws-backup-<backup>.
+func BackupJobName(backup string) string {
+	return resourcePrefix + "backup-" + backup
+}
+
+// ForgetJobName returns the name of the Job that deletes a backup from the bucket:
+// ws-forget-<backup>.
+func ForgetJobName(backup string) string {
+	return resourcePrefix + "forget-" + backup
+}
+
+// RestoreJobName returns the name of the Job that restores into a workspace:
+// ws-restore-<workspace>.
+func RestoreJobName(workspace string) string {
+	return resourcePrefix + "restore-" + workspace
 }
 
 // UserLabels returns the labels of resources that belong to a user, such as the user namespace.

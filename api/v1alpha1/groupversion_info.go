@@ -44,6 +44,7 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&WorkspaceTemplate{}, &WorkspaceTemplateList{},
 		&Workspace{}, &WorkspaceList{},
 		&ImageRepository{}, &ImageRepositoryList{},
+		&WorkspaceBackup{}, &WorkspaceBackupList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

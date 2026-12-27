@@ -1,0 +1,9 @@
+# expect: workspace must be a workspace name
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceBackup
+metadata:
+  name: backend-261227030000
+  namespace: ws-alice
+spec:
+  workspace: ../backend
+  trigger: manual

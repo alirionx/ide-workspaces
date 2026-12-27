@@ -156,6 +156,46 @@ spec:
           status:
             description: status defines the observed state of the WorkspaceUser.
             properties:
+              backup:
+                description: backup is the state of the user's backup target (FP14-F-03).
+                properties:
+                  checkedAt:
+                    description: checkedAt is when the check finished.
+                    format: date-time
+                    type: string
+                  lastPruneTime:
+                    description: lastPruneTime is when unused data was last removed
+                      from the bucket (FP14-F-08).
+                    format: date-time
+                    type: string
+                  listed:
+                    description: listed counts the snapshots already read while the
+                      repository is being listed (FP14-F-04).
+                    format: int32
+                    type: integer
+                  message:
+                    description: message explains a failure.
+                    type: string
+                  phase:
+                    description: phase is Checking, Ready or Failed.
+                    enum:
+                    - Checking
+                    - Ready
+                    - Failed
+                    type: string
+                  revision:
+                    description: revision is the revision of the target the phase
+                      refers to.
+                    type: string
+                  targetID:
+                    description: targetID identifies the target; a new target gets
+                      a new one.
+                    type: string
+                required:
+                - phase
+                - revision
+                - targetID
+                type: object
               conditions:
                 description: 'conditions: NamespaceReady.'
                 items:

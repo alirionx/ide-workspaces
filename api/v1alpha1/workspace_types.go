@@ -22,6 +22,7 @@ import (
 )
 
 // WorkspaceSpec is the desired state of a Workspace.
+// +kubebuilder:validation:XValidation:rule="has(self.restoreFrom) == has(oldSelf.restoreFrom) && (!has(self.restoreFrom) || self.restoreFrom == oldSelf.restoreFrom)",message="restoreFrom can only be set when the workspace is created"
 type WorkspaceSpec struct {
 	// owner is the username of the WorkspaceUser owning the workspace; it must match the namespace
 	// ws-<owner> (checked by the operator, FP2-F-05) and cannot be changed.
@@ -75,6 +76,56 @@ type WorkspaceSpec struct {
 	// template at creation and on a template switch (FP12-F-02, ADR-0020).
 	// +optional
 	Docker *DockerSpec `json:"docker,omitempty"`
+
+	// backupSchedule backs up the home volume regularly; off when unset (FP14-F-07).
+	// +optional
+	BackupSchedule *BackupSchedule `json:"backupSchedule,omitempty"`
+
+	// restoreFrom fills the new, empty home volume from a backup before the first start
+	// (FP14-F-10); it can only be set at creation.
+	// +optional
+	RestoreFrom *RestoreSource `json:"restoreFrom,omitempty"`
+}
+
+// BackupFrequency is how often a schedule runs.
+// +kubebuilder:validation:Enum=daily;weekly
+type BackupFrequency string
+
+// Frequencies of a backup schedule.
+const (
+	BackupDaily  BackupFrequency = "daily"
+	BackupWeekly BackupFrequency = "weekly"
+)
+
+// BackupSchedule is when a workspace is backed up, in UTC. The operator picks a minute of the
+// hour per workspace, so not all backups start at once (FP14-F-07).
+type BackupSchedule struct {
+	// frequency is daily or weekly.
+	// +required
+	Frequency BackupFrequency `json:"frequency"`
+
+	// hour of the day in UTC, 0 to 23.
+	// +optional
+	// +kubebuilder:default=0
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=23
+	Hour int32 `json:"hour"`
+
+	// weekday of weekly backups, 0 (Sunday) to 6 (Saturday); ignored for daily ones.
+	// +optional
+	// +kubebuilder:default=0
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=6
+	Weekday int32 `json:"weekday"`
+}
+
+// RestoreSource names the backup a new workspace is restored from.
+type RestoreSource struct {
+	// backup is the name of a completed WorkspaceBackup in the same namespace.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Backup string `json:"backup"`
 }
 
 // WorkspaceResources are the CPU and memory of a workspace.
@@ -91,17 +142,19 @@ type WorkspaceResources struct {
 }
 
 // WorkspacePhase summarizes the state of a workspace.
-// +kubebuilder:validation:Enum=Pending;Starting;Running;Stopping;Stopped;Failed
+// +kubebuilder:validation:Enum=Pending;Restoring;Starting;Running;Stopping;Stopped;Failed
 type WorkspacePhase string
 
 // Phases of a workspace.
 const (
-	PhasePending  WorkspacePhase = "Pending"
-	PhaseStarting WorkspacePhase = "Starting"
-	PhaseRunning  WorkspacePhase = "Running"
-	PhaseStopping WorkspacePhase = "Stopping"
-	PhaseStopped  WorkspacePhase = "Stopped"
-	PhaseFailed   WorkspacePhase = "Failed"
+	PhasePending WorkspacePhase = "Pending"
+	// PhaseRestoring: the home volume is being filled from a backup (FP14-F-10).
+	PhaseRestoring WorkspacePhase = "Restoring"
+	PhaseStarting  WorkspacePhase = "Starting"
+	PhaseRunning   WorkspacePhase = "Running"
+	PhaseStopping  WorkspacePhase = "Stopping"
+	PhaseStopped   WorkspacePhase = "Stopped"
+	PhaseFailed    WorkspacePhase = "Failed"
 )
 
 // WorkspaceStatus is the observed state of a Workspace.
@@ -127,11 +180,64 @@ type WorkspaceStatus struct {
 	// +optional
 	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 
+	// backup summarizes the backups of the workspace (FP14-F-07, FP14-F-11).
+	// +optional
+	Backup *WorkspaceBackupSummary `json:"backup,omitempty"`
+
+	// restore is the progress of spec.restoreFrom (FP14-F-10).
+	// +optional
+	Restore *RestoreStatus `json:"restore,omitempty"`
+
 	// conditions: TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady.
 	// +optional
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// WorkspaceBackupSummary is what the workspace card shows about backups.
+type WorkspaceBackupSummary struct {
+	// active is true while a backup of the workspace waits or runs.
+	// +optional
+	Active bool `json:"active,omitempty"`
+
+	// nextTime is when the schedule is due next.
+	// +optional
+	NextTime *metav1.Time `json:"nextTime,omitempty"`
+
+	// lastSuccessTime is when the last completed backup started.
+	// +optional
+	LastSuccessTime *metav1.Time `json:"lastSuccessTime,omitempty"`
+
+	// lastFailureTime is when the last backup failed; unset after a later success.
+	// +optional
+	LastFailureTime *metav1.Time `json:"lastFailureTime,omitempty"`
+
+	// lastFailureMessage explains the last failure.
+	// +optional
+	LastFailureMessage string `json:"lastFailureMessage,omitempty"`
+}
+
+// RestorePhase is the state of a restore.
+// +kubebuilder:validation:Enum=Running;Completed;Failed
+type RestorePhase string
+
+// Phases of a restore.
+const (
+	RestoreRunning   RestorePhase = "Running"
+	RestoreCompleted RestorePhase = "Completed"
+	RestoreFailed    RestorePhase = "Failed"
+)
+
+// RestoreStatus is the state of a restore; the workspace starts only once it is Completed.
+type RestoreStatus struct {
+	// phase of the restore.
+	// +required
+	Phase RestorePhase `json:"phase"`
+
+	// message explains a failure.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // Workspace is one browser-based development environment with its own home volume.

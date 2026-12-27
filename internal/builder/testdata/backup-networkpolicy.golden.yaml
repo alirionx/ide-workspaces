@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ide-operator
+    ide.appscape.xyz/user: alice
+  name: backup-jobs
+  namespace: ws-alice
+spec:
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 10.20.0.0/16
+    - ipBlock:
+        cidr: fd00::/64
+  podSelector:
+    matchExpressions:
+    - key: ide.appscape.xyz/backup-job
+      operator: Exists
+  policyTypes:
+  - Egress

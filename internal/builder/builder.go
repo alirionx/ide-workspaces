@@ -292,18 +292,9 @@ func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.Res
 		WithHostname(ws.Name).
 		WithAutomountServiceAccountToken(false).
 		WithEnableServiceLinks(false).
-		WithSecurityContext(corev1ac.PodSecurityContext().
-			WithRunAsUser(uid).
-			WithRunAsGroup(uid).
-			WithRunAsNonRoot(true).
-			WithFSGroup(uid).
-			WithFSGroupChangePolicy(corev1.FSGroupChangeOnRootMismatch).
-			WithSeccompProfile(corev1ac.SeccompProfile().WithType(corev1.SeccompProfileTypeRuntimeDefault))).
+		WithSecurityContext(podSecurityContext()).
 		WithVolumes(
-			corev1ac.Volume().
-				WithName(homeVolume).
-				WithPersistentVolumeClaim(corev1ac.PersistentVolumeClaimVolumeSource().
-					WithClaimName(naming.HomePVCName(ws.Name))),
+			homeVolumeOf(ws.Name),
 			gitCredentialVolume())
 
 	if ws.Spec.GitRepo != "" {
@@ -435,6 +426,24 @@ func containerEnv(ws *idev1alpha1.Workspace, env []corev1.EnvVar) []*corev1ac.En
 	}
 	out = append(out, git...)
 	return append(out, corev1ac.EnvVar().WithName(EnvWorkspace).WithValue(ws.Name))
+}
+
+func podSecurityContext() *corev1ac.PodSecurityContextApplyConfiguration {
+	return corev1ac.PodSecurityContext().
+		WithRunAsUser(uid).
+		WithRunAsGroup(uid).
+		WithRunAsNonRoot(true).
+		WithFSGroup(uid).
+		WithFSGroupChangePolicy(corev1.FSGroupChangeOnRootMismatch).
+		WithSeccompProfile(corev1ac.SeccompProfile().WithType(corev1.SeccompProfileTypeRuntimeDefault))
+}
+
+// homeVolumeOf is the pod volume with the home of a workspace.
+func homeVolumeOf(workspace string) *corev1ac.VolumeApplyConfiguration {
+	return corev1ac.Volume().
+		WithName(homeVolume).
+		WithPersistentVolumeClaim(corev1ac.PersistentVolumeClaimVolumeSource().
+			WithClaimName(naming.HomePVCName(workspace)))
 }
 
 func containerSecurityContext() *corev1ac.SecurityContextApplyConfiguration {

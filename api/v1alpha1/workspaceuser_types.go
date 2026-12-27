@@ -146,11 +146,58 @@ type WorkspaceUserStatus struct {
 	// +optional
 	LastLogin *metav1.Time `json:"lastLogin,omitempty"`
 
+	// backup is the state of the user's backup target (FP14-F-03).
+	// +optional
+	Backup *BackupTargetStatus `json:"backup,omitempty"`
+
 	// conditions: NamespaceReady.
 	// +optional
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// BackupTargetPhase is the state of a backup target.
+// +kubebuilder:validation:Enum=Checking;Ready;Failed
+type BackupTargetPhase string
+
+// Phases of a backup target.
+const (
+	BackupTargetChecking BackupTargetPhase = "Checking"
+	BackupTargetReady    BackupTargetPhase = "Ready"
+	BackupTargetFailed   BackupTargetPhase = "Failed"
+)
+
+// BackupTargetStatus is what the operator knows about a user's backup target; it never holds keys
+// or the password (hard rule 10).
+type BackupTargetStatus struct {
+	// targetID identifies the target; a new target gets a new one.
+	// +required
+	TargetID string `json:"targetID"`
+
+	// revision is the revision of the target the phase refers to.
+	// +required
+	Revision string `json:"revision"`
+
+	// phase is Checking, Ready or Failed.
+	// +required
+	Phase BackupTargetPhase `json:"phase"`
+
+	// message explains a failure.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// checkedAt is when the check finished.
+	// +optional
+	CheckedAt *metav1.Time `json:"checkedAt,omitempty"`
+
+	// listed counts the snapshots already read while the repository is being listed (FP14-F-04).
+	// +optional
+	Listed int32 `json:"listed,omitempty"`
+
+	// lastPruneTime is when unused data was last removed from the bucket (FP14-F-08).
+	// +optional
+	LastPruneTime *metav1.Time `json:"lastPruneTime,omitempty"`
 }
 
 // WorkspaceUser is a user of the platform; its name is the username (requirements section 5).

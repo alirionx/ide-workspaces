@@ -1,0 +1,10 @@
+# A backup of alice's workspace backend, as "Back up now" creates it (FP-14). It needs a backup
+# target, which alice sets on the Account page.
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceBackup
+metadata:
+  name: backend-261227030000
+  namespace: ws-alice
+spec:
+  workspace: backend
+  trigger: manual

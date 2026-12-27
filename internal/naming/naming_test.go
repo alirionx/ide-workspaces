@@ -21,6 +21,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"time"
 )
 
 const base = "ide-workspace.example.org"
@@ -358,6 +359,38 @@ func TestUsernameFromGitCredentialSecret_FP13_F_05(t *testing.T) {
 		user, ok := UsernameFromGitCredentialSecret(tt.name)
 		if user != tt.user || ok != tt.ok {
 			t.Errorf("UsernameFromGitCredentialSecret(%q) = %q, %v; want %q, %v", tt.name, user, ok, tt.user, tt.ok)
+		}
+	}
+}
+
+func TestBackupNames_FP14_F_05(t *testing.T) {
+	at := time.Date(2026, 12, 27, 3, 4, 5, 0, time.FixedZone("x", 3600))
+	workspace := strings.Repeat("a", MaxWorkspaceNameLength)
+	backup := BackupName(workspace, BackupTimeSuffix(at))
+	for _, tt := range []struct{ got, want string }{
+		{BackupName("web", BackupTimeSuffix(at)), "web-261227020405"},
+		{BackupName("web", BackupSnapshotSuffix("506c7576aabbccdd")), "web-506c7576aabb"},
+		{BackupJobName("web-261227020405"), "ws-backup-web-261227020405"},
+		{ForgetJobName("web-261227020405"), "ws-forget-web-261227020405"},
+		{RestoreJobName("web"), "ws-restore-web"},
+		{BackupCredentialSecretName("alice"), "user-alice-backup"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("got %q, want %q", tt.got, tt.want)
+		}
+	}
+	// The Job controller puts the Job's name into a label.
+	for _, name := range []string{BackupJobName(backup), ForgetJobName(backup), RestoreJobName(workspace)} {
+		if len(name) > 63 {
+			t.Errorf("%s has %d characters", name, len(name))
+		}
+	}
+	if user, ok := UsernameFromBackupCredentialSecret("user-alice-backup"); !ok || user != "alice" {
+		t.Errorf("got %q, %v", user, ok)
+	}
+	for _, name := range []string{"user-alice-git", "user--backup", "ws-backup-credentials", "user-Alice-backup"} {
+		if _, ok := UsernameFromBackupCredentialSecret(name); ok {
+			t.Errorf("%s was accepted", name)
 		}
 	}
 }
