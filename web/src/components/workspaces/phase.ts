@@ -8,6 +8,7 @@ export function phaseInfo(ws: Workspace): { label: string; color: string } {
       return { label: 'Running', color: 'success' };
     case 'Starting':
     case 'Pending':
+    case 'Restoring':
       return { label: ws.phase, color: 'info' };
     case 'Failed':
       return { label: 'Failed', color: 'error' };

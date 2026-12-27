@@ -3,6 +3,7 @@ import {
   mdiAccountCircle,
   mdiAccountCog,
   mdiAccountGroup,
+  mdiCloudUploadOutline,
   mdiKeyVariant,
   mdiLogout,
   mdiLogoutVariant,
@@ -61,6 +62,12 @@ async function signOut(everywhere: boolean): Promise<void> {
           :prepend-icon="mdiMonitorDashboard"
           title="Workspaces"
           exact
+        />
+        <v-list-item
+          :to="{ name: 'backups' }"
+          :prepend-icon="mdiCloudUploadOutline"
+          title="Backups"
+          data-testid="nav-backups"
         />
         <v-list-item
           v-if="auth.isAdmin"

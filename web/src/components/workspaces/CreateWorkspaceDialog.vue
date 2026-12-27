@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import type { Backup } from '../../api/backups';
 import { usersApi } from '../../api/users';
 import { useAuthStore } from '../../stores/auth';
 import {
@@ -10,6 +11,7 @@ import {
   type Workspace,
 } from '../../api/workspaces';
 import { useWorkspacesStore } from '../../stores/workspaces';
+import { backupTime, formatSize, formatTime, restoreStorage } from '../backups/backups';
 import ErrorAlert from '../ErrorAlert.vue';
 import ResourceFields from './ResourceFields.vue';
 import { dotfilesPlaceholder, dotfilesRule, gitRepoPlaceholder, gitRepoRule } from './repoUrl';
@@ -20,7 +22,7 @@ const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 // live check through the server's dry run (host preview, retained volume), then the resulting
 // Workspace. Admins may create the workspace for another user (FP8-F-04). The dotfiles repository
 // is prefilled with the owner's setting (FP12-F-08); a template with Docker is pointed out
-// (FP12-F-06).
+// (FP12-F-06). A restore fills the new home volume from a backup (FP14-F-10).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{
   // Reuse the retained volume of this name (FP5-F-09).
@@ -29,6 +31,8 @@ const props = defineProps<{
   owner?: string;
   // Let the admin choose the owner among the enabled users (FP8-F-04).
   chooseOwner?: boolean;
+  // Restore the home from this backup (FP14-F-10).
+  restore?: Backup;
 }>();
 const emit = defineEmits<{ created: [ws: Workspace] }>();
 
@@ -69,6 +73,7 @@ const request = computed(() => ({
   gitRepo: gitRepo.value.trim(),
   dotfilesRepo: dotfilesRepo.value.trim(),
   adoptVolume: adoptVolume.value,
+  ...(props.restore ? { restoreFrom: props.restore.name } : {}),
 }));
 
 const api = computed(() => workspacesApiFor(chosenOwner.value ?? undefined));
@@ -77,7 +82,11 @@ const offered = computed(() => store.templates.filter((t) => !t.deprecated));
 const ownerMissing = computed(() => !!props.chooseOwner && !chosenOwner.value);
 
 const canContinue = computed(
-  () => preview.value !== null && !checking.value && previewError.value === null,
+  () =>
+    preview.value !== null &&
+    !checking.value &&
+    previewError.value === null &&
+    !(props.restore && preview.value.retainedVolume),
 );
 
 watch(open, async (value) => {
@@ -85,9 +94,10 @@ watch(open, async (value) => {
   step.value = 1;
   chosenOwner.value = props.owner ?? null;
   template.value = null;
-  name.value = props.reuse ?? '';
+  name.value = props.reuse ?? suggestedName(props.restore);
   gitRepo.value = '';
-  dotfilesRepo.value = props.owner ? '' : (auth.me?.dotfilesRepo ?? '');
+  // A restored home brings the dotfiles it had.
+  dotfilesRepo.value = props.owner || props.restore ? '' : (auth.me?.dotfilesRepo ?? '');
   adoptVolume.value = !!props.reuse;
   preview.value = previewError.value = error.value = loadError.value = null;
   try {
@@ -111,9 +121,20 @@ watch(chosenOwner, (owner) => {
   if (props.chooseOwner && owner) dotfilesRepo.value = ownerDotfiles.value[owner] ?? '';
 });
 
+// The name of the lost workspace, or a variant of it while that one still exists.
+function suggestedName(b?: Backup): string {
+  if (!b) return '';
+  return b.workspaceExists
+    ? `${b.workspace.slice(0, 27).replace(/-+$/, '')}-restored`
+    : b.workspace;
+}
+
 function choose(t: Template): void {
   template.value = t;
   resources.value = { ...t.defaults };
+  if (props.restore) {
+    resources.value.storage = restoreStorage(props.restore.size, t.defaults.storage);
+  }
   step.value = 2;
 }
 
@@ -161,9 +182,24 @@ function formatDate(value?: string): string {
 
 <template>
   <v-dialog v-model="open" max-width="760" scrollable>
-    <v-card title="New workspace" data-testid="create-dialog">
+    <v-card
+      :title="restore ? 'New workspace from a backup' : 'New workspace'"
+      data-testid="create-dialog"
+    >
       <v-card-text>
         <ErrorAlert :error="loadError" class="mb-3" />
+        <v-alert
+          v-if="restore && step < 3"
+          type="info"
+          variant="tonal"
+          density="compact"
+          class="mb-4"
+          data-testid="restore-source"
+        >
+          The home is restored from the backup of <strong>{{ restore.workspace }}</strong> from
+          {{ formatTime(backupTime(restore)) }} ({{ formatSize(restore.size) }}) before the
+          workspace starts. Docker images, containers and volumes are not part of it.
+        </v-alert>
 
         <template v-if="step === 1">
           <v-autocomplete
@@ -257,7 +293,12 @@ function formatDate(value?: string): string {
             The home volume of an earlier workspace <strong>{{ name }}</strong> was kept ({{
               preview.retainedVolume.size
             }}, deleted on {{ formatDate(preview.retainedVolume.retainedAt) }}).
+            <template v-if="restore">
+              A backup is restored into a new volume only: choose another name, or delete that
+              volume under Workspaces first.
+            </template>
             <v-checkbox
+              v-else
               v-model="adoptVolume"
               label="Reuse it with all its files"
               hint="Otherwise delete it under retained volumes first. Default: reuse when you came from there."

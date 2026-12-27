@@ -2,12 +2,15 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import {
   workspacesApiFor,
+  type BackupSchedule,
   type Preview,
   type Resources,
   type UpdateWorkspaceRequest,
   type Workspace,
 } from '../../api/workspaces';
 import { useWorkspacesStore } from '../../stores/workspaces';
+import BackupContents from '../backups/BackupContents.vue';
+import ScheduleFields from '../backups/ScheduleFields.vue';
 import ErrorAlert from '../ErrorAlert.vue';
 import { dockerLabel, sameDocker } from './phase';
 import ResourceFields from './ResourceFields.vue';
@@ -15,11 +18,12 @@ import { gitRepoPlaceholder, gitRepoRule } from './repoUrl';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
-export type ChangeMode = 'resources' | 'image' | 'template' | 'settings';
+export type ChangeMode = 'resources' | 'image' | 'template' | 'settings' | 'backup';
 
 // Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
 // (NF-09). Resize (FP5-F-06), update from the template and template switch (FP5-F-05, with the
-// template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08).
+// template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08),
+// backup schedule (FP14-F-07).
 const open = defineModel<boolean>({ required: true });
 // owner: change another user's workspace through the admin routes (FP8-F-03).
 const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode; owner?: string }>();
@@ -32,11 +36,13 @@ const titles: Record<ChangeMode, string> = {
   image: 'Update from the template',
   template: 'Switch the template',
   settings: 'Settings',
+  backup: 'Backup schedule',
 };
 
 const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
 const templateName = ref('');
 const gitRepo = ref('');
+const schedule = ref<BackupSchedule>({ frequency: 'off', hour: 3, weekday: 0 });
 const storageExpandable = ref(true);
 
 const preview = ref<Preview | null>(null);
@@ -55,7 +61,7 @@ const targetTemplate = computed(() =>
 );
 // The Docker setting the change brings, when it differs from the workspace's (FP12-F-02).
 const dockerChange = computed(() => {
-  if (!ws.value || props.mode === 'resources' || props.mode === 'settings') return null;
+  if (!ws.value || !['image', 'template'].includes(props.mode)) return null;
   const target = targetTemplate.value;
   if (!target || sameDocker(target.docker, ws.value.docker)) return null;
   return { from: ws.value.docker, to: target.docker };
@@ -71,6 +77,7 @@ watch(open, async (value) => {
   resources.value = { ...ws.value.resources };
   templateName.value = '';
   gitRepo.value = ws.value.gitRepo ?? '';
+  schedule.value = { ...(ws.value.backupSchedule ?? { frequency: 'off', hour: 3, weekday: 0 }) };
   storageExpandable.value = true;
   try {
     await store.loadTemplates();
@@ -92,13 +99,15 @@ const body = computed((): UpdateWorkspaceRequest => {
       return { template: templateName.value, ...resources.value };
     case 'settings':
       return { gitRepo: gitRepo.value.trim() };
+    case 'backup':
+      return { backupSchedule: schedule.value };
   }
   return {};
 });
 
-// Growing the volume needs no restart; everything else changes the pod.
+// Growing the volume and the backup schedule need no restart; everything else changes the pod.
 const restarts = computed(() => {
-  if (!ws.value?.running) return false;
+  if (!ws.value?.running || props.mode === 'backup') return false;
   if (props.mode !== 'resources') return true;
   return (
     resources.value.cpu !== ws.value.resources.cpu ||
@@ -207,6 +216,11 @@ async function apply(): Promise<void> {
               them.
             </template>
           </v-alert>
+
+          <template v-if="mode === 'backup'">
+            <ScheduleFields v-model="schedule" />
+            <BackupContents class="mt-4" />
+          </template>
 
           <template v-if="mode === 'settings'">
             <v-text-field

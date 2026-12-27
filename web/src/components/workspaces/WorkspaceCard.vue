@@ -2,6 +2,7 @@
 import { mdiArrowUpBoldCircleOutline, mdiOpenInNew, mdiPlay, mdiStop } from '@mdi/js';
 import { computed } from 'vue';
 import type { Workspace } from '../../api/workspaces';
+import { backupInfo } from '../backups/backups';
 import { dockerLabel, phaseInfo, problem, shortImage } from './phase';
 import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
 import WorkspaceMenu from './WorkspaceMenu.vue';
@@ -13,6 +14,7 @@ const emit = defineEmits<{
   stop: [];
   restart: [];
   change: [mode: ChangeMode];
+  backup: [];
   diagnostics: [];
   yaml: [];
   delete: [];
@@ -72,6 +74,9 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
           {{ workspace.resources.storage }} storage
         </div>
         <div v-if="workspace.docker" data-testid="docker">{{ dockerLabel(workspace.docker) }}</div>
+        <div v-if="backupInfo(workspace)" data-testid="backup-info">
+          {{ backupInfo(workspace) }}
+        </div>
       </div>
       <v-alert
         v-if="hint"
@@ -82,6 +87,17 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
         data-testid="problem"
       >
         {{ hint }}
+      </v-alert>
+      <v-alert
+        v-if="workspace.backup?.lastFailureAt"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mt-3"
+        data-testid="backup-failed"
+      >
+        The backup of {{ new Date(workspace.backup.lastFailureAt).toLocaleString() }} failed:
+        {{ workspace.backup.lastFailureMessage }}
       </v-alert>
     </v-card-text>
 
@@ -121,6 +137,8 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
       <v-spacer />
       <WorkspaceMenu
         :workspace="workspace"
+        backups
+        @backup="emit('backup')"
         @restart="emit('restart')"
         @change="(mode) => emit('change', mode)"
         @diagnostics="emit('diagnostics')"

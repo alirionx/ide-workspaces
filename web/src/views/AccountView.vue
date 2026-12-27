@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { mdiKeyVariant } from '@mdi/js';
 import { computed, ref, watch } from 'vue';
+import BackupTargetCard from '../components/backups/BackupTargetCard.vue';
 import ErrorAlert from '../components/ErrorAlert.vue';
 import GitCredentialsCard from '../components/users/GitCredentialsCard.vue';
 import { dotfilesPlaceholder, dotfilesRule } from '../components/workspaces/repoUrl';
 import { roleTitle } from '../components/users/roles';
 import { useAuthStore } from '../stores/auth';
 
-// The own account (FP12-F-08): profile read-only, the Git credentials (FP13-F-01), and the dotfiles
+// The own account (FP12-F-08): profile read-only, the Git credentials (FP13-F-01), the backup target (FP14-F-01), and the dotfiles
 // repository applied once to each new workspace. Profile fields come from an admin or the identity
 // provider.
 const auth = useAuthStore();
@@ -86,6 +87,8 @@ async function save(): Promise<void> {
   </v-card>
 
   <GitCredentialsCard v-if="auth.me" :username="auth.me.username" />
+
+  <BackupTargetCard v-if="auth.me" :username="auth.me.username" />
 
   <v-card v-if="auth.me" variant="outlined" max-width="760" title="Dotfiles">
     <v-card-text>

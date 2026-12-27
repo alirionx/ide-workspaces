@@ -26,7 +26,26 @@ export interface Template {
   deprecated: boolean;
 }
 
-export type Phase = 'Pending' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Failed';
+export type Phase =
+  'Pending' | 'Restoring' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Failed';
+
+// When a workspace is backed up, in UTC; off removes the schedule (FP14-F-07).
+export interface BackupSchedule {
+  frequency: 'off' | 'daily' | 'weekly';
+  hour: number;
+  // 0 (Sunday) to 6 (Saturday), for weekly backups.
+  weekday: number;
+}
+
+export interface BackupSummary {
+  // A backup waits or runs.
+  active: boolean;
+  nextAt?: string;
+  lastSuccessAt?: string;
+  // Unset after a later success.
+  lastFailureAt?: string;
+  lastFailureMessage?: string;
+}
 
 export interface Condition {
   type: string;
@@ -58,6 +77,11 @@ export interface Workspace {
   createdAt: string;
   // Only in the details of one workspace: false when its home volume cannot grow.
   storageExpandable?: boolean;
+  backupSchedule?: BackupSchedule;
+  backup?: BackupSummary;
+  // The backup the workspace was created from, and the progress (FP14-F-10).
+  restoreFrom?: string;
+  restore?: { phase: 'Running' | 'Completed' | 'Failed'; message?: string };
 }
 
 export interface Volume {
@@ -84,6 +108,8 @@ export interface CreateWorkspaceRequest {
   // Prefilled with the owner's setting (FP12-F-08).
   dotfilesRepo?: string;
   adoptVolume?: boolean;
+  // The name of a completed backup (FP14-F-10).
+  restoreFrom?: string;
 }
 
 export interface UpdateWorkspaceRequest {
@@ -94,6 +120,7 @@ export interface UpdateWorkspaceRequest {
   template?: string;
   image?: string;
   gitRepo?: string;
+  backupSchedule?: BackupSchedule;
 }
 
 export interface WorkspaceEvent {

@@ -2,6 +2,8 @@
 import {
   mdiApplicationCogOutline,
   mdiArrowUpBoldCircleOutline,
+  mdiCloudClockOutline,
+  mdiCloudUploadOutline,
   mdiCodeBraces,
   mdiCog,
   mdiDelete,
@@ -14,11 +16,12 @@ import type { Workspace } from '../../api/workspaces';
 import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
 
 // The further actions of a workspace, on its card (FP5-F-04 to FP5-F-09, FP5-F-11) and in the
-// admins' table (FP8-F-03).
-defineProps<{ workspace: Workspace; size?: string }>();
+// admins' table (FP8-F-03). Backups are offered to the owner only (FP14-F-12).
+defineProps<{ workspace: Workspace; size?: string; backups?: boolean }>();
 const emit = defineEmits<{
   restart: [];
   change: [mode: ChangeMode];
+  backup: [];
   diagnostics: [];
   yaml: [];
   delete: [];
@@ -69,6 +72,23 @@ const emit = defineEmits<{
         :disabled="workspace.deleting"
         @click="emit('change', 'settings')"
       />
+      <template v-if="backups">
+        <v-divider />
+        <v-list-item
+          :prepend-icon="mdiCloudUploadOutline"
+          title="Back up now"
+          :disabled="workspace.deleting || workspace.backup?.active"
+          data-testid="backup-now"
+          @click="emit('backup')"
+        />
+        <v-list-item
+          :prepend-icon="mdiCloudClockOutline"
+          title="Backup schedule"
+          :disabled="workspace.deleting"
+          data-testid="backup-schedule"
+          @click="emit('change', 'backup')"
+        />
+      </template>
       <v-divider />
       <v-list-item
         :prepend-icon="mdiStethoscope"

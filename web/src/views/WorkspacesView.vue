@@ -2,6 +2,7 @@
 import { mdiDatabaseOutline, mdiDelete, mdiPlus, mdiRecycle } from '@mdi/js';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { workspacesApi, type Volume, type Workspace } from '../api/workspaces';
+import { backupsApi } from '../api/backups';
 import ErrorAlert from '../components/ErrorAlert.vue';
 import ChangeWorkspaceDialog, {
   type ChangeMode,
@@ -88,6 +89,17 @@ async function run(ws: Workspace, action: 'start' | 'stop' | 'restart'): Promise
   }
 }
 
+// The card follows through the event stream once the operator takes the backup up (FP14-F-05).
+async function backUp(ws: Workspace): Promise<void> {
+  error.value = null;
+  try {
+    await backupsApi.create(ws.name);
+    notice.value = `Backing up ${ws.name}; it keeps running.`;
+  } catch (e) {
+    error.value = e;
+  }
+}
+
 function created(ws: Workspace): void {
   store.upsert(ws);
   notice.value = `Created ${ws.name}; it is starting.`;
@@ -164,6 +176,7 @@ function formatDate(value?: string): string {
         @stop="confirm = { action: 'stop', ws }"
         @restart="confirm = { action: 'restart', ws }"
         @change="(mode) => openChange(ws, mode)"
+        @backup="backUp(ws)"
         @diagnostics="openDialog(ws, 'diagnostics')"
         @yaml="openDialog(ws, 'yaml')"
         @delete="openDialog(ws, 'delete')"
