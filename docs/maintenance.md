@@ -54,6 +54,9 @@ Couplings to keep:
 ## 3. Change
 
 - `make deps-update` for Go patch and npm in-range updates.
+- Or `/webapp-deps update` in Claude Code (`.webapp-deps.yaml`): patches of the Go modules, the SPA and
+  `Dockerfile` in tested groups, one commit each, and a question for every larger step. It leaves
+  out `versions.yaml`, GitHub Actions and `images/`.
 - Everything else by hand, as in the table above.
 
 ## 4. Verify

@@ -33,3 +33,4 @@ kubeconfig*
 
 # webapp-deps skill report
 .claude/deps-report.md
+.webapp-deps-report.md
