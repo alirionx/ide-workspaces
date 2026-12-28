@@ -46,7 +46,7 @@ async function save(): Promise<void> {
 <template>
   <h1 class="text-h5 mb-4">Account</h1>
 
-  <v-card v-if="auth.me" variant="outlined" class="mb-4" max-width="760" title="Profile">
+  <v-card v-if="auth.me" flat border class="mb-4" max-width="760" title="Profile">
     <v-card-text>
       <v-table density="compact">
         <tbody>
@@ -90,7 +90,7 @@ async function save(): Promise<void> {
 
   <BackupTargetCard v-if="auth.me" :username="auth.me.username" />
 
-  <v-card v-if="auth.me" variant="outlined" max-width="760" title="Dotfiles">
+  <v-card v-if="auth.me" flat border max-width="760" title="Dotfiles">
     <v-card-text>
       <p class="text-body-2 mb-3">
         A dotfiles repository holds your shell and tool settings, such as aliases, the Git

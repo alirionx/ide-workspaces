@@ -56,7 +56,7 @@ async function remove(host: string): Promise<void> {
 </script>
 
 <template>
-  <v-card variant="outlined" class="mb-4" max-width="760" title="Git credentials">
+  <v-card flat border class="mb-4" max-width="760" title="Git credentials">
     <v-card-text>
       <p class="text-body-2 mb-3">
         Tokens for your Git hosts. Every workspace uses them to clone private repositories and

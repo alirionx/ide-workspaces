@@ -5,7 +5,7 @@ defineProps<{ title: string; subtitle?: string }>();
 
 <template>
   <div class="d-flex justify-center pt-12">
-    <v-card width="420" variant="outlined" class="pa-2">
+    <v-card width="420" flat border class="pa-2">
       <v-card-item>
         <v-card-title class="text-h6">{{ title }}</v-card-title>
         <v-card-subtitle v-if="subtitle">{{ subtitle }}</v-card-subtitle>

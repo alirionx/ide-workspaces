@@ -26,7 +26,7 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
 </script>
 
 <template>
-  <v-card variant="outlined" :data-testid="`workspace-${workspace.name}`">
+  <v-card flat border :data-testid="`workspace-${workspace.name}`">
     <v-card-item>
       <v-card-title class="d-flex align-center ga-2">
         {{ workspace.name }}

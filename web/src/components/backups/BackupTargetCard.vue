@@ -55,7 +55,7 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <v-card variant="outlined" class="mb-4" max-width="760" title="Backup target">
+  <v-card flat border class="mb-4" max-width="760" title="Backup target">
     <v-card-text>
       <p class="text-body-2 mb-3">
         Your own S3 bucket for backups of your workspaces. Backups are encrypted before they leave

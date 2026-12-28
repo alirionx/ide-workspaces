@@ -10,7 +10,8 @@ export const vuetify = createVuetify({
   theme: {
     defaultTheme: initialTheme(),
     themes: {
-      light: { colors: { primary: '#1867c0' } },
+      // A light grey page with very light blue cards, menus, dialogs and navigation.
+      light: { colors: { primary: '#1867c0', background: '#f1f3f5', surface: '#f5faff' } },
       dark: { colors: { primary: '#5c9ded' } },
     },
   },
