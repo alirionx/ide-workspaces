@@ -166,3 +166,10 @@ async function signOut(everywhere: boolean): Promise<void> {
     </v-dialog>
   </v-app>
 </template>
+
+<style>
+/* Raised buttons without a color prop, such as "Add"; colored ones carry a bg-* class. */
+.v-btn--variant-elevated:not([class*='bg-']) {
+  background-color: rgb(var(--v-theme-button));
+}
+</style>

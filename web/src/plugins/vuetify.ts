@@ -10,9 +10,16 @@ export const vuetify = createVuetify({
   theme: {
     defaultTheme: initialTheme(),
     themes: {
-      // A light grey page with very light blue cards, menus, dialogs and navigation.
-      light: { colors: { primary: '#1867c0', background: '#f8f9fa', surface: '#e9f3fe' } },
-      dark: { colors: { primary: '#5c9ded' } },
+      // "button" is the surface of raised buttons without a color of their own (App.vue).
+      light: {
+        colors: {
+          primary: '#1867c0',
+          background: '#f8f9fa',
+          surface: '#f5f5f5',
+          button: '#e9f3fe',
+        },
+      },
+      dark: { colors: { primary: '#5c9ded', button: '#212121' } },
     },
   },
   defaults: {
