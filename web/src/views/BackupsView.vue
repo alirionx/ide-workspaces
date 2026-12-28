@@ -7,6 +7,7 @@ import BackupTable from '../components/backups/BackupTable.vue';
 import { backupTime, busy, formatTime, targetPhase } from '../components/backups/backups';
 import { useRefresh } from '../components/backups/refresh';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import CreateWorkspaceDialog from '../components/workspaces/CreateWorkspaceDialog.vue';
 
 // The own backups, also of deleted workspaces (FP14-F-11), with restore (FP14-F-10) and delete
@@ -61,7 +62,7 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <h1 class="text-h5 mb-4">Backups</h1>
+  <PageHeader title="Backups" subtitle="Backups of your workspaces in your own S3 bucket" />
   <ErrorAlert :error="loadError" class="mb-4" />
   <v-progress-linear v-if="!data && !loadError" indeterminate class="mb-4" />
 
@@ -80,7 +81,7 @@ async function remove(): Promise<void> {
       </template>
     </v-empty-state>
     <template v-else>
-      <p class="text-body-2 mb-3">
+      <p class="text-body-medium mb-3">
         Target: {{ data.target.bucket }}/{{ data.target.prefix }}
         <v-chip size="small" label :color="targetPhase(data.target).color" class="ml-1">{{
           targetPhase(data.target).label

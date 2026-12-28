@@ -56,9 +56,9 @@ async function remove(host: string): Promise<void> {
 </script>
 
 <template>
-  <v-card flat border class="mb-4" max-width="760" title="Git credentials">
+  <v-card class="mb-4" max-width="760" title="Git credentials">
     <v-card-text>
-      <p class="text-body-2 mb-3">
+      <p class="text-body-medium mb-3">
         Tokens for your Git hosts. Every workspace uses them to clone private repositories and
         dotfiles, and for <code>git pull</code> and <code>git push</code> in the terminal; a change
         reaches running workspaces within about a minute. Tokens are never shown again. Admins see
@@ -116,7 +116,11 @@ async function remove(host: string): Promise<void> {
             </tr>
           </tbody>
         </v-table>
-        <p v-else class="text-body-2 text-medium-emphasis mb-3" data-testid="git-credentials-none">
+        <p
+          v-else
+          class="text-body-medium text-medium-emphasis mb-3"
+          data-testid="git-credentials-none"
+        >
           No Git credentials yet: workspaces clone public repositories only.
         </p>
         <ErrorAlert :error="error" class="mb-3" />

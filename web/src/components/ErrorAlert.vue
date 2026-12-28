@@ -23,7 +23,7 @@ const details = computed(() => (props.error instanceof ApiError ? props.error.de
       >
         {{ showDetails ? 'Hide details' : 'Show details' }}
       </v-btn>
-      <pre v-if="showDetails" class="text-caption mt-1 details">{{ details }}</pre>
+      <pre v-if="showDetails" class="text-body-small mt-1 details">{{ details }}</pre>
     </template>
   </v-alert>
 </template>

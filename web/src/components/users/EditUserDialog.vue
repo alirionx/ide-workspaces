@@ -114,34 +114,34 @@ async function submit(): Promise<void> {
             stop. Enabling the user again restores them.
           </v-alert>
           <div v-if="git?.enabled" class="mb-3" data-testid="user-git-credentials">
-            <div class="text-subtitle-2">Git credentials</div>
-            <div class="text-body-2">
+            <div class="text-title-small">Git credentials</div>
+            <div class="text-body-medium">
               <template v-if="git.credentials.length">
                 {{ git.credentials.map((c) => `${c.host} (${c.username})`).join(', ') }}
               </template>
               <template v-else>None.</template>
             </div>
-            <div class="text-caption text-medium-emphasis">
+            <div class="text-body-small text-medium-emphasis">
               Only {{ user.username }} can change them, on their Account page.
             </div>
           </div>
           <div v-if="backups?.enabled" class="mb-3" data-testid="user-backups">
-            <div class="text-subtitle-2">Backups</div>
-            <div v-if="backups.target" class="text-body-2">
+            <div class="text-title-small">Backups</div>
+            <div v-if="backups.target" class="text-body-medium">
               {{ backups.target.endpoint }}, {{ backups.target.bucket }}/{{ backups.target.prefix }}
               <v-chip size="x-small" label :color="targetPhase(backups.target).color">{{
                 targetPhase(backups.target).label
               }}</v-chip>
               {{ backups.target.message }}
             </div>
-            <div v-else class="text-body-2">No backup target.</div>
+            <div v-else class="text-body-medium">No backup target.</div>
             <BackupTable
               v-if="backups.backups.length"
               :backups="backups.backups"
               readonly
               class="user-backups"
             />
-            <div class="text-caption text-medium-emphasis">
+            <div class="text-body-small text-medium-emphasis">
               Only {{ user.username }} can start, restore or delete them.
             </div>
           </div>

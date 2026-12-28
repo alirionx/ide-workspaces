@@ -34,11 +34,11 @@ watch(open, async (value) => {
         <ErrorAlert :error="error" class="mb-3" />
         <v-tabs v-model="tab" density="compact" class="mb-3">
           <v-tab v-for="(d, i) in docs" :key="d.kind + d.name" :value="i">
-            {{ d.kind }} <span class="text-caption ml-1">{{ d.name }}</span>
+            {{ d.kind }} <span class="text-body-small ml-1">{{ d.name }}</span>
           </v-tab>
         </v-tabs>
         <CodeView v-if="current" :value="current.yaml" height="520px" />
-        <p class="text-caption mt-2">
+        <p class="text-body-small mt-2">
           Deployment, Service and HTTPRoute of the workspace are managed by the operator and not
           shown here.
         </p>

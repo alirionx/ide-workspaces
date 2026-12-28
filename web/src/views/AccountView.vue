@@ -3,6 +3,7 @@ import { mdiKeyVariant } from '@mdi/js';
 import { computed, ref, watch } from 'vue';
 import BackupTargetCard from '../components/backups/BackupTargetCard.vue';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import GitCredentialsCard from '../components/users/GitCredentialsCard.vue';
 import { dotfilesPlaceholder, dotfilesRule } from '../components/workspaces/repoUrl';
 import { roleTitle } from '../components/users/roles';
@@ -44,9 +45,12 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <h1 class="text-h5 mb-4">Account</h1>
+  <PageHeader
+    title="Account"
+    subtitle="Your profile, credentials and defaults for new workspaces"
+  />
 
-  <v-card v-if="auth.me" flat border class="mb-4" max-width="760" title="Profile">
+  <v-card v-if="auth.me" class="mb-4" max-width="760" title="Profile">
     <v-card-text>
       <v-table density="compact">
         <tbody>
@@ -74,7 +78,7 @@ async function save(): Promise<void> {
           </tr>
         </tbody>
       </v-table>
-      <p class="text-caption text-medium-emphasis mt-2">
+      <p class="text-body-small text-medium-emphasis mt-2">
         <template v-if="auth.me.authType === 'local'"
           >Ask an admin to change these fields.</template
         >
@@ -90,9 +94,9 @@ async function save(): Promise<void> {
 
   <BackupTargetCard v-if="auth.me" :username="auth.me.username" />
 
-  <v-card v-if="auth.me" flat border max-width="760" title="Dotfiles">
+  <v-card v-if="auth.me" max-width="760" title="Dotfiles">
     <v-card-text>
-      <p class="text-body-2 mb-3">
+      <p class="text-body-medium mb-3">
         A dotfiles repository holds your shell and tool settings, such as aliases, the Git
         configuration or editor settings. Each new workspace applies it once at its first start; you
         can change or clear it in the create wizard.
@@ -111,7 +115,7 @@ async function save(): Promise<void> {
         />
         <v-expansion-panels variant="accordion" class="mb-3">
           <v-expansion-panel title="How it is applied">
-            <v-expansion-panel-text class="text-body-2">
+            <v-expansion-panel-text class="text-body-medium">
               <p class="mb-2">
                 The repository is cloned into <code>~/.dotfiles</code>. Then the first of these
                 scripts that exists runs, without input and for at most 4 minutes:

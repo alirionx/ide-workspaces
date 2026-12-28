@@ -26,7 +26,7 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
 </script>
 
 <template>
-  <v-card flat border :data-testid="`workspace-${workspace.name}`">
+  <v-card :data-testid="`workspace-${workspace.name}`">
     <v-card-item>
       <v-card-title class="d-flex align-center ga-2">
         {{ workspace.name }}
@@ -50,7 +50,7 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
     </v-card-item>
 
     <v-card-text>
-      <div class="text-body-2">
+      <div class="text-body-medium">
         <div>
           Template: <strong>{{ templateName || workspace.template }}</strong>
           <v-chip

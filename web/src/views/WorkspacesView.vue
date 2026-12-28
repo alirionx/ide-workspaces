@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { workspacesApi, type Volume, type Workspace } from '../api/workspaces';
 import { backupsApi } from '../api/backups';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import ChangeWorkspaceDialog, {
   type ChangeMode,
 } from '../components/workspaces/ChangeWorkspaceDialog.vue';
@@ -135,22 +136,22 @@ function formatDate(value?: string): string {
 </script>
 
 <template>
-  <div class="d-flex align-center ga-3 mb-4">
-    <h1 class="text-h5">Workspaces</h1>
-    <v-chip
-      size="small"
-      label
-      :color="store.state === 'live' ? 'success' : 'warning'"
-      variant="tonal"
-      data-testid="stream-state"
-    >
-      {{ streamLabel }}
-    </v-chip>
-    <v-spacer />
+  <PageHeader title="Workspaces" subtitle="Your development environments in the browser">
+    <template #append>
+      <v-chip
+        size="small"
+        label
+        :color="store.state === 'live' ? 'success' : 'warning'"
+        variant="tonal"
+        data-testid="stream-state"
+      >
+        {{ streamLabel }}
+      </v-chip>
+    </template>
     <v-btn color="primary" :prepend-icon="mdiPlus" data-testid="new" @click="openCreate()">
       New workspace
     </v-btn>
-  </div>
+  </PageHeader>
 
   <ErrorAlert :error="error" class="mb-4" />
 
@@ -185,8 +186,8 @@ function formatDate(value?: string): string {
   </v-row>
 
   <template v-if="store.volumes.length > 0">
-    <h2 class="text-h6 mt-8 mb-2">Retained volumes</h2>
-    <p class="text-body-2 mb-3">
+    <h2 class="text-title-large mt-8 mb-2">Retained volumes</h2>
+    <p class="text-body-medium mb-3">
       Home volumes of deleted workspaces. A new workspace of the same name can reuse one; delete
       those you no longer need.
     </p>

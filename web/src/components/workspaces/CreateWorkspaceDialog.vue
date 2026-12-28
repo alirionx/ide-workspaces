@@ -212,7 +212,7 @@ function formatDate(value?: string): string {
             class="mb-4"
             data-testid="field-owner"
           />
-          <p class="text-body-2 mb-3">Choose a template: it sets the image and the limits.</p>
+          <p class="text-body-medium mb-3">Choose a template: it sets the image and the limits.</p>
           <v-list lines="three" density="comfortable" data-testid="template-list">
             <v-list-item
               v-for="t in offered"
@@ -237,7 +237,7 @@ function formatDate(value?: string): string {
                 >
                   Docker
                 </v-chip>
-                <span class="text-caption text-medium-emphasis">
+                <span class="text-body-small text-medium-emphasis">
                   up to {{ t.limits.cpu }} CPU · {{ t.limits.memory }} · {{ t.limits.storage }}
                 </span>
               </template>
@@ -249,7 +249,7 @@ function formatDate(value?: string): string {
         </template>
 
         <template v-else-if="step === 2 && template">
-          <p class="text-body-2 mb-4">
+          <p class="text-body-medium mb-4">
             <template v-if="chosenOwner && chosenOwner !== props.owner"
               >For <strong>{{ chosenOwner }}</strong> ·
             </template>
@@ -280,7 +280,7 @@ function formatDate(value?: string): string {
             class="mb-3"
             data-testid="field-name"
           />
-          <div v-if="preview" class="text-body-2 mb-4" data-testid="host-preview">
+          <div v-if="preview" class="text-body-medium mb-4" data-testid="host-preview">
             Address: <code>{{ preview.workspace.url }}</code>
           </div>
           <v-alert
@@ -335,7 +335,7 @@ function formatDate(value?: string): string {
         </template>
 
         <template v-else-if="step === 3 && preview">
-          <p class="text-body-2 mb-3">
+          <p class="text-body-medium mb-3">
             This Workspace resource will be created; the workspace starts right away at
             <code>{{ preview.workspace.url }}</code>.
           </p>

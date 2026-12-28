@@ -294,7 +294,7 @@ async function commit(): Promise<void> {
           />
 
           <div class="d-flex align-center mb-1">
-            <div class="text-subtitle-2">Dev Container Features</div>
+            <div class="text-title-small">Dev Container Features</div>
             <v-spacer />
             <v-btn
               variant="text"
@@ -306,7 +306,7 @@ async function commit(): Promise<void> {
               Add
             </v-btn>
           </div>
-          <p class="text-caption text-medium-emphasis mb-2">
+          <p class="text-body-small text-medium-emphasis mb-2">
             E.g. ghcr.io/devcontainers/features/node:1 with options {"version": "22"}; see
             containers.dev/features. The Dev Containers CLI orders them by their dependencies.
             Default: none. Rows without an ID are dropped.
@@ -345,7 +345,7 @@ async function commit(): Promise<void> {
         </template>
 
         <template v-else>
-          <p class="text-body-2 mb-2">
+          <p class="text-body-medium mb-2">
             <code>{{ preview.path }}</code> is committed to the repository; its CI then builds
             <code>{{ preview.reference }}:{{ preview.version }}</code
             >.

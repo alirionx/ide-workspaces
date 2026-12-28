@@ -16,6 +16,7 @@ import {
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTheme } from 'vuetify';
+import AppLogo from './components/AppLogo.vue';
 import BackendStatus from './components/BackendStatus.vue';
 import ErrorAlert from './components/ErrorAlert.vue';
 import { roleTitle } from './components/users/roles';
@@ -53,10 +54,15 @@ async function signOut(everywhere: boolean): Promise<void> {
 
 <template>
   <v-app>
-    <v-navigation-drawer v-if="!bare" permanent width="220">
-      <v-list-item class="py-4" title="ide-workspaces" subtitle="Workspaces on Kubernetes" />
-      <v-divider />
-      <v-list nav density="comfortable" color="primary">
+    <v-navigation-drawer v-if="!bare" permanent width="248" border="0" class="sidebar">
+      <router-link :to="{ name: 'home' }" class="brand d-flex align-center ga-3 px-5 py-6">
+        <AppLogo />
+        <div>
+          <div class="brand-title">ide-workspaces</div>
+          <div class="brand-subtitle">Workspaces on Kubernetes</div>
+        </div>
+      </router-link>
+      <v-list nav density="compact" class="px-3">
         <v-list-item
           :to="{ name: 'home' }"
           :prepend-icon="mdiMonitorDashboard"
@@ -69,6 +75,9 @@ async function signOut(everywhere: boolean): Promise<void> {
           title="Backups"
           data-testid="nav-backups"
         />
+        <v-list-subheader v-if="auth.canManageImages" class="nav-heading mt-3">
+          Administration
+        </v-list-subheader>
         <v-list-item
           v-if="auth.isAdmin"
           :to="{ name: 'all-workspaces' }"
@@ -100,8 +109,8 @@ async function signOut(everywhere: boolean): Promise<void> {
       </template>
     </v-navigation-drawer>
 
-    <v-app-bar flat border="b">
-      <v-app-bar-title>ide-workspaces</v-app-bar-title>
+    <v-app-bar flat border="b" density="comfortable" class="topbar">
+      <v-app-bar-title v-if="bare">ide-workspaces</v-app-bar-title>
       <template #append>
         <v-btn
           :icon="mdiThemeLightDark"
@@ -167,9 +176,41 @@ async function signOut(everywhere: boolean): Promise<void> {
   </v-app>
 </template>
 
-<style>
-/* Raised buttons without a color prop, such as "Add"; colored ones carry a bg-* class. */
-.v-btn--variant-elevated:not([class*='bg-']) {
-  background-color: rgb(var(--v-theme-button));
+<style scoped>
+.sidebar,
+.topbar {
+  background: rgb(var(--v-theme-background));
+}
+.brand {
+  color: inherit;
+  text-decoration: none;
+}
+.brand-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.brand-subtitle {
+  font-size: 0.6875rem;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+.nav-heading {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sidebar :deep(.v-list-item__spacer) {
+  width: 14px;
+}
+.sidebar :deep(.v-list-item--active) {
+  background: rgb(var(--v-theme-nav-active));
+}
+.sidebar :deep(.v-list-item--active .v-list-item__overlay) {
+  opacity: 0;
+}
+.sidebar :deep(.v-list-item--active .v-icon) {
+  color: rgb(var(--v-theme-primary));
 }
 </style>

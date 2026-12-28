@@ -164,7 +164,7 @@ async function save(): Promise<void> {
             <v-btn value="github">GitHub</v-btn>
             <v-btn value="gitea">Gitea</v-btn>
           </v-btn-toggle>
-          <p class="text-caption text-medium-emphasis mb-3">
+          <p class="text-body-small text-medium-emphasis mb-3">
             Where the repository lives; its CI builds the images. Default: GitHub.
           </p>
           <v-text-field
@@ -176,7 +176,7 @@ async function save(): Promise<void> {
             data-testid="field-repo-url"
           />
         </template>
-        <div v-else class="mb-4 text-body-2">
+        <div v-else class="mb-4 text-body-medium">
           <a :href="repo?.url" target="_blank" rel="noopener">{{ repo?.url }}</a> · images go to
           <code>{{ repo?.registry }}</code>
         </div>
@@ -201,8 +201,8 @@ async function save(): Promise<void> {
         />
 
         <template v-if="gitea">
-          <div class="text-subtitle-2 mt-2">Registry push credentials</div>
-          <p class="text-caption text-medium-emphasis mb-2">
+          <div class="text-title-small mt-2">Registry push credentials</div>
+          <p class="text-body-small text-medium-emphasis mb-2">
             Gitea's job token cannot push packages, so the workflow logs in with these; they are
             stored as the repository's Actions secrets, not in the cluster.
             {{ editing ? 'Leave empty to keep them.' : 'Required.' }}
@@ -229,8 +229,8 @@ async function save(): Promise<void> {
           </div>
         </template>
 
-        <div class="text-subtitle-2 mt-2">Pull credentials</div>
-        <p class="text-caption text-medium-emphasis mb-2">
+        <div class="text-title-small mt-2">Pull credentials</div>
+        <p class="text-body-small text-medium-emphasis mb-2">
           For private images: workspaces pull with them. For GHCR a personal access token (classic)
           with read:packages, ideally of a machine user.
           <template v-if="repo?.pullCredentials">
@@ -270,7 +270,7 @@ async function save(): Promise<void> {
           persistent-hint
           data-testid="field-remove-pull"
         />
-        <p v-if="!pairsComplete" class="text-caption text-error mt-2">
+        <p v-if="!pairsComplete" class="text-body-small text-error mt-2">
           Enter user and token together.
         </p>
 

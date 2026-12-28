@@ -24,7 +24,9 @@ const emit = defineEmits<{ restore: [b: Backup]; delete: [b: Backup] }>();
       <tr v-for="b in backups" :key="b.name" :data-testid="`backup-${b.name}`">
         <td>
           {{ b.workspace }}
-          <span v-if="!b.workspaceExists" class="text-caption text-medium-emphasis">(deleted)</span>
+          <span v-if="!b.workspaceExists" class="text-body-small text-medium-emphasis"
+            >(deleted)</span
+          >
         </td>
         <td>{{ formatTime(backupTime(b)) }}</td>
         <td>{{ b.phase === 'Completed' ? formatSize(b.size) : '–' }}</td>
@@ -33,7 +35,7 @@ const emit = defineEmits<{ restore: [b: Backup]; delete: [b: Backup] }>();
           <v-chip size="small" label :color="backupPhase(b).color" data-testid="backup-phase">{{
             backupPhase(b).label
           }}</v-chip>
-          <div v-if="b.message" class="text-caption">{{ b.message }}</div>
+          <div v-if="b.message" class="text-body-small">{{ b.message }}</div>
         </td>
         <td v-if="!readonly" class="text-right text-no-wrap">
           <v-btn

@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { imagesApi, type BootstrapResult, type ImageRepo } from '../api/images';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import RepoDialog from '../components/images/RepoDialog.vue';
 
 // The linked image repositories (FP11-F-02, FP11-F-08) for admins and image maintainers. A
@@ -84,9 +85,7 @@ const actionText: Record<BootstrapResult['action'], string> = {
 </script>
 
 <template>
-  <div class="d-flex align-center ga-3 mb-4">
-    <h1 class="text-h5">Images</h1>
-    <v-spacer />
+  <PageHeader title="Images">
     <v-btn
       :icon="mdiRefresh"
       variant="text"
@@ -96,8 +95,8 @@ const actionText: Record<BootstrapResult['action'], string> = {
     <v-btn color="primary" :prepend-icon="mdiPlus" data-testid="link-repo" @click="edit(null)">
       Link repository
     </v-btn>
-  </div>
-  <p class="text-body-2 text-medium-emphasis mb-4">
+  </PageHeader>
+  <p class="text-body-medium text-medium-emphasis mb-4">
     Workspace images live in Git repositories whose CI builds them. Link a GitHub or Gitea
     repository, then compose its images from the base image and Dev Container Features.
   </p>
@@ -114,7 +113,7 @@ const actionText: Record<BootstrapResult['action'], string> = {
     @click:close="linked = null"
   >
     <div>Linked {{ linked.name }}.</div>
-    <div v-for="b in linked.bootstrap ?? []" :key="b.path" class="text-body-2">
+    <div v-for="b in linked.bootstrap ?? []" :key="b.path" class="text-body-medium">
       <code>{{ b.path }}</code> {{ actionText[b.action] }}
       <a v-if="b.url" :href="b.url" target="_blank" rel="noopener">(commit)</a>
     </div>

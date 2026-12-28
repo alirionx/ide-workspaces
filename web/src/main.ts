@@ -6,6 +6,7 @@ import { setUnauthorizedHandler } from './api/client';
 import { vuetify } from './plugins/vuetify';
 import { router } from './router';
 import { useAuthStore } from './stores/auth';
+import './styles.css';
 
 const pinia = createPinia();
 createApp(App).use(pinia).use(router).use(vuetify).mount('#app');

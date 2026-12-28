@@ -10,6 +10,7 @@ import {
 import { onMounted, ref } from 'vue';
 import { usersApi, type User } from '../api/users';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import CreateUserDialog from '../components/users/CreateUserDialog.vue';
 import EditUserDialog from '../components/users/EditUserDialog.vue';
 import ResetPasswordDialog from '../components/users/ResetPasswordDialog.vue';
@@ -96,9 +97,7 @@ function formatTime(value?: string): string {
 </script>
 
 <template>
-  <div class="d-flex align-center ga-3 mb-4">
-    <h1 class="text-h5">Users</h1>
-    <v-spacer />
+  <PageHeader title="Users" subtitle="Who may sign in, and with which role">
     <v-text-field
       v-model="search"
       label="Search"
@@ -111,7 +110,7 @@ function formatTime(value?: string): string {
     <v-btn color="primary" :prepend-icon="mdiAccountPlus" @click="createOpen = true">
       New user
     </v-btn>
-  </div>
+  </PageHeader>
 
   <ErrorAlert :error="error" class="mb-4" />
 
@@ -126,7 +125,7 @@ function formatTime(value?: string): string {
   >
     <template #[`item.username`]="{ item }">
       <div class="font-weight-medium">{{ item.username }}</div>
-      <div v-if="item.displayName" class="text-caption text-medium-emphasis">
+      <div v-if="item.displayName" class="text-body-small text-medium-emphasis">
         {{ item.displayName }}
       </div>
     </template>

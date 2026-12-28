@@ -187,7 +187,7 @@ async function save(): Promise<void> {
           {{ repoWarning }}
         </v-alert>
 
-        <div class="text-subtitle-2 mb-2">Defaults and limits</div>
+        <div class="text-title-small mb-2">Defaults and limits</div>
         <div v-for="f in resourceFields" :key="f.key" class="d-flex flex-wrap ga-3 mb-2">
           <v-text-field
             v-model="defaults[f.key]"
@@ -208,7 +208,7 @@ async function save(): Promise<void> {
         </div>
 
         <div class="d-flex align-center mt-4 mb-1">
-          <div class="text-subtitle-2">Environment variables</div>
+          <div class="text-title-small">Environment variables</div>
           <v-spacer />
           <v-btn
             variant="text"
@@ -220,7 +220,7 @@ async function save(): Promise<void> {
             Add
           </v-btn>
         </div>
-        <p class="text-caption text-medium-emphasis mb-2">
+        <p class="text-body-small text-medium-emphasis mb-2">
           Set in every workspace of this template, e.g. TZ=Europe/Berlin. Default: none. Rows
           without a name are dropped.
         </p>

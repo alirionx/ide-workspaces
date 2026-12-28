@@ -110,7 +110,7 @@ async function use(): Promise<void> {
           @keyup.enter="resolve"
         />
         <v-progress-linear v-if="resolving" indeterminate class="mb-3" />
-        <p v-if="digest" class="text-body-2 mb-3" data-testid="digest">
+        <p v-if="digest" class="text-body-medium mb-3" data-testid="digest">
           <code>{{ digest.image }}</code>
         </p>
         <v-select
@@ -126,9 +126,9 @@ async function use(): Promise<void> {
           data-testid="field-template"
         />
         <template v-if="template && digest">
-          <div class="text-subtitle-2 mb-2">Change of {{ template.name }}</div>
+          <div class="text-title-small mb-2">Change of {{ template.name }}</div>
           <CodeView :value="after" :original="before" height="120px" />
-          <p class="text-caption text-medium-emphasis mt-2">
+          <p class="text-body-small text-medium-emphasis mt-2">
             Workspaces of the template are offered the update and keep their image until their
             owners update.
             <template v-if="repoChanges">

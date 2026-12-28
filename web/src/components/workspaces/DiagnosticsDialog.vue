@@ -75,7 +75,7 @@ const headers = [
       <v-card-text>
         <ErrorAlert :error="error" class="mb-3" />
         <template v-if="data">
-          <h3 class="text-subtitle-1 mb-2">Events</h3>
+          <h3 class="text-title-medium mb-2">Events</h3>
           <v-data-table
             :headers="headers"
             :items="data.events"
@@ -97,8 +97,8 @@ const headers = [
             </template>
           </v-data-table>
 
-          <h3 class="text-subtitle-1 mt-4 mb-2">Logs</h3>
-          <p v-if="data.logs.length === 0" class="text-body-2">
+          <h3 class="text-title-medium mt-4 mb-2">Logs</h3>
+          <p v-if="data.logs.length === 0" class="text-body-medium">
             No pod: the workspace is stopped or its pod was not created yet.
           </p>
           <v-expansion-panels v-else multiple variant="accordion" data-testid="logs">

@@ -30,3 +30,6 @@ kubeconfig*
 .DS_Store
 .idea/
 .vscode/
+
+# webapp-deps skill report
+.claude/deps-report.md

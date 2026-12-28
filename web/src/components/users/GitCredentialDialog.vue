@@ -93,7 +93,7 @@ async function submit(): Promise<void> {
           />
           <v-expansion-panels variant="accordion" class="mb-3">
             <v-expansion-panel title="Which token?">
-              <v-expansion-panel-text class="text-body-2">
+              <v-expansion-panel-text class="text-body-medium">
                 <p class="mb-2">
                   <strong>GitHub:</strong> a fine-grained personal access token with access to the
                   repositories you need and the repository permission <em>Contents</em>: read-only

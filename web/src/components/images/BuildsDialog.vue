@@ -86,7 +86,7 @@ function when(iso?: string): string {
         >
           Rebuild started; it appears here once the CI picks it up.
         </v-alert>
-        <p v-if="builds && builds.builds.length === 0" class="text-body-2">
+        <p v-if="builds && builds.builds.length === 0" class="text-body-medium">
           No builds yet. Saving an image starts one.
         </p>
         <v-table v-if="builds && builds.builds.length" density="compact" data-testid="builds">
@@ -147,7 +147,7 @@ function when(iso?: string): string {
         >
           Rebuild
         </v-btn>
-        <span class="text-caption text-medium-emphasis">
+        <span class="text-body-small text-medium-emphasis">
           Repeats a failed build of the current version; a built version is never rebuilt.
         </span>
         <v-spacer />

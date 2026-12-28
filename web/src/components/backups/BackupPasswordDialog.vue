@@ -36,7 +36,7 @@ async function copy(): Promise<void> {
           cluster or your target is gone. Keep it in a password manager, not in a workspace.
         </v-alert>
         <div class="d-flex align-center ga-2 mb-3">
-          <code class="text-body-1 pa-2 flex-grow-1" data-testid="backup-password">{{
+          <code class="text-body-large pa-2 flex-grow-1" data-testid="backup-password">{{
             password
           }}</code>
           <v-btn

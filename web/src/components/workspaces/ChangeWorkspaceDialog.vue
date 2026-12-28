@@ -174,11 +174,14 @@ async function apply(): Promise<void> {
           </v-alert>
 
           <template v-if="mode === 'image'">
-            <p class="text-body-2 mb-2">The template {{ ws.template }} has changed:</p>
-            <p v-if="currentTemplate && currentTemplate.image !== ws.image" class="text-body-2">
+            <p class="text-body-medium mb-2">The template {{ ws.template }} has changed:</p>
+            <p
+              v-if="currentTemplate && currentTemplate.image !== ws.image"
+              class="text-body-medium"
+            >
               Image: <code>{{ ws.image }}</code> → <code>{{ currentTemplate.image }}</code>
             </p>
-            <p class="text-body-2 mt-2">Your home directory is kept.</p>
+            <p class="text-body-medium mt-2">Your home directory is kept.</p>
           </template>
 
           <template v-if="mode === 'template'">
@@ -244,7 +247,7 @@ async function apply(): Promise<void> {
         </template>
 
         <template v-else-if="preview">
-          <p class="text-body-2 mb-3">Review the change of the Workspace resource:</p>
+          <p class="text-body-medium mb-3">Review the change of the Workspace resource:</p>
           <CodeView :value="preview.after" :original="preview.before ?? ''" height="360px" />
           <v-alert
             v-if="restarts"

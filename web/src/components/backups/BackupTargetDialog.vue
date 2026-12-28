@@ -131,7 +131,7 @@ async function submit(): Promise<void> {
             class="mb-3"
             data-testid="field-backup-prefix"
           />
-          <p v-if="fixed" class="text-caption text-medium-emphasis mb-3">
+          <p v-if="fixed" class="text-body-small text-medium-emphasis mb-3">
             To use another bucket, remove this target and set up a new one.
           </p>
           <v-text-field

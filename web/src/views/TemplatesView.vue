@@ -11,6 +11,7 @@ import {
 import { onMounted, ref } from 'vue';
 import { templatesApi, type AdminTemplate } from '../api/templates';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import TemplateDialog from '../components/templates/TemplateDialog.vue';
 import { dockerLabel, shortImage } from '../components/workspaces/phase';
 
@@ -102,9 +103,7 @@ function triple(r: { cpu: string; memory: string; storage: string }): string {
 </script>
 
 <template>
-  <div class="d-flex align-center ga-3 mb-4">
-    <h1 class="text-h5">Templates</h1>
-    <v-spacer />
+  <PageHeader title="Templates" subtitle="What users choose from when they create a workspace">
     <v-text-field
       v-model="search"
       label="Search"
@@ -117,7 +116,7 @@ function triple(r: { cpu: string; memory: string; storage: string }): string {
     <v-btn color="primary" :prepend-icon="mdiPlus" data-testid="new-template" @click="edit(null)">
       New template
     </v-btn>
-  </div>
+  </PageHeader>
 
   <ErrorAlert :error="error" class="mb-4" />
 
@@ -134,7 +133,7 @@ function triple(r: { cpu: string; memory: string; storage: string }): string {
       <div class="font-weight-medium" :data-testid="`template-${item.name}`">
         {{ item.displayName }}
       </div>
-      <div class="text-caption text-medium-emphasis">
+      <div class="text-body-small text-medium-emphasis">
         {{ item.name }}<template v-if="item.description"> · {{ item.description }}</template>
       </div>
     </template>

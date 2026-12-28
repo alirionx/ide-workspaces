@@ -1,0 +1,62 @@
+/* The look shared by all pages (NF-11): Inter, plain headings, tables and lists as cards. */
+
+/* Vuetify 4 has no global reset; headings and paragraphs get their margins from classes. */
+@layer vuetify-core.reset {
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+}
+
+.v-application,
+.v-overlay-container,
+:is(.v-application, .v-overlay-container)
+  :is([class*='text-title-'], [class*='text-body-'], [class*='text-label-']) {
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+  letter-spacing: normal;
+}
+
+:is(.v-application, .v-overlay-container)
+  :is(
+    .v-alert,
+    .v-btn,
+    .v-card-subtitle,
+    .v-card-text,
+    .v-card-title,
+    .v-chip,
+    .v-field,
+    .v-label,
+    .v-list-item-subtitle,
+    .v-list-item-title,
+    .v-messages
+  ) {
+  letter-spacing: normal;
+}
+
+.page-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* Tables and lists that stand on the page itself look like cards. */
+.v-main .v-container > :is(.v-table, .v-list) {
+  border-radius: 8px;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 20%),
+    0 1px 1px rgb(0 0 0 / 8%);
+}
+
+/* Buttons without a color prop, such as "Add"; colored ones carry a bg-* class. */
+.v-btn--variant-elevated:not([class*='bg-']) {
+  background-color: rgb(var(--v-theme-button));
+  box-shadow: none;
+}
+
+/* Shadows do not show on the near-black page; a fine border separates the cards there. */
+.v-theme--dark:is(.v-card, .v-table, .v-list):is(.v-card, .v-main .v-container > *) {
+  border: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+}

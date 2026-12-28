@@ -21,9 +21,20 @@ onMounted(() => health.check());
 </script>
 
 <template>
-  <div class="d-flex align-center ga-2 text-caption pa-3" data-testid="backend-status">
+  <div class="d-flex align-center ga-2 text-body-small pa-3" data-testid="backend-status">
     <v-icon :icon="status.icon" :color="status.color" size="small" />
-    <span :title="health.error || undefined">Backend: {{ status.text }}</span>
-    <v-chip v-if="health.version" size="x-small" label>{{ health.version }}</v-chip>
+    <span class="text-no-wrap" :title="health.error || undefined">Backend: {{ status.text }}</span>
+    <v-chip v-if="health.version" size="x-small" class="version" :title="health.version">
+      <span class="text-truncate">{{ health.version }}</span>
+    </v-chip>
   </div>
 </template>
+
+<style scoped>
+.version {
+  min-width: 0;
+}
+.version :deep(.v-chip__content) {
+  min-width: 0;
+}
+</style>

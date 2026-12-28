@@ -11,6 +11,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { workspacesApiFor, type Phase, type Volume, type Workspace } from '../api/workspaces';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import ChangeWorkspaceDialog, {
   type ChangeMode,
 } from '../components/workspaces/ChangeWorkspaceDialog.vue';
@@ -185,22 +186,22 @@ function formatDate(value?: string): string {
 </script>
 
 <template>
-  <div class="d-flex align-center ga-3 mb-4">
-    <h1 class="text-h5">All workspaces</h1>
-    <v-chip
-      size="small"
-      label
-      :color="store.state === 'live' ? 'success' : 'warning'"
-      variant="tonal"
-      data-testid="stream-state"
-    >
-      {{ streamLabel }}
-    </v-chip>
-    <v-spacer />
+  <PageHeader title="All workspaces" subtitle="The workspaces and retained volumes of every user">
+    <template #append>
+      <v-chip
+        size="small"
+        label
+        :color="store.state === 'live' ? 'success' : 'warning'"
+        variant="tonal"
+        data-testid="stream-state"
+      >
+        {{ streamLabel }}
+      </v-chip>
+    </template>
     <v-btn color="primary" :prepend-icon="mdiPlus" data-testid="new" @click="openCreate()">
       New workspace
     </v-btn>
-  </div>
+  </PageHeader>
 
   <div class="d-flex flex-wrap ga-3 mb-4">
     <v-select
@@ -258,7 +259,7 @@ function formatDate(value?: string): string {
   >
     <template #[`item.name`]="{ item }">
       <div class="font-weight-medium" :data-testid="`row-${key(item)}`">{{ item.name }}</div>
-      <div class="text-caption text-medium-emphasis">{{ item.host }}</div>
+      <div class="text-body-small text-medium-emphasis">{{ item.host }}</div>
     </template>
     <template #[`item.phase`]="{ item }">
       <div class="d-flex flex-wrap ga-1">
@@ -344,7 +345,7 @@ function formatDate(value?: string): string {
   </v-data-table>
 
   <template v-if="owner && volumes.length > 0">
-    <h2 class="text-h6 mt-8 mb-2">Retained volumes of {{ owner }}</h2>
+    <h2 class="text-title-large mt-8 mb-2">Retained volumes of {{ owner }}</h2>
     <v-list border rounded data-testid="volumes">
       <v-list-item
         v-for="v in volumes"

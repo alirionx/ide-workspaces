@@ -55,9 +55,9 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <v-card flat border class="mb-4" max-width="760" title="Backup target">
+  <v-card class="mb-4" max-width="760" title="Backup target">
     <v-card-text>
-      <p class="text-body-2 mb-3">
+      <p class="text-body-medium mb-3">
         Your own S3 bucket for backups of your workspaces. Backups are encrypted before they leave
         the cluster. The keys are never shown again; use keys that can only reach this bucket.
       </p>
@@ -84,7 +84,7 @@ async function remove(): Promise<void> {
                   data-testid="backup-target-phase"
                   >{{ targetPhase(state.target).label }}</v-chip
                 >
-                <span v-if="state.target.checkedAt" class="text-caption ml-2">
+                <span v-if="state.target.checkedAt" class="text-body-small ml-2">
                   checked {{ formatTime(state.target.checkedAt) }}
                 </span>
               </td>
@@ -136,7 +136,7 @@ async function remove(): Promise<void> {
         >
       </template>
       <template v-else-if="state">
-        <p class="text-body-2 text-medium-emphasis mb-3" data-testid="backup-target-none">
+        <p class="text-body-medium text-medium-emphasis mb-3" data-testid="backup-target-none">
           No backup target yet: your workspaces are not backed up.
         </p>
         <v-btn

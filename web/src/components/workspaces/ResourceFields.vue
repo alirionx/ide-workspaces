@@ -51,5 +51,7 @@ defineProps<{
 <style scoped>
 .resource-field {
   flex: 1 1 160px;
+  /* Not as high as a neighbor with a longer hint. */
+  align-self: flex-start;
 }
 </style>

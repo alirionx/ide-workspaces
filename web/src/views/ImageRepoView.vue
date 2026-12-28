@@ -20,6 +20,7 @@ import {
 } from '../api/images';
 import type { AdminTemplate } from '../api/templates';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import PageHeader from '../components/PageHeader.vue';
 import BuildsDialog from '../components/images/BuildsDialog.vue';
 import ImageDialog from '../components/images/ImageDialog.vue';
 import UseInTemplateDialog from '../components/images/UseInTemplateDialog.vue';
@@ -143,15 +144,15 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <div class="d-flex align-center ga-3 mb-2">
-    <v-btn
-      :icon="mdiArrowLeft"
-      variant="text"
-      :to="{ name: 'image-repos' }"
-      aria-label="Back to the image repositories"
-    />
-    <h1 class="text-h5">{{ repo }}</h1>
-    <v-spacer />
+  <PageHeader :title="repo">
+    <template #prepend>
+      <v-btn
+        :icon="mdiArrowLeft"
+        variant="text"
+        :to="{ name: 'image-repos' }"
+        aria-label="Back to the image repositories"
+      />
+    </template>
     <v-btn :icon="mdiRefresh" variant="text" aria-label="Reload the images" @click="load" />
     <v-btn
       color="primary"
@@ -162,9 +163,9 @@ async function remove(): Promise<void> {
     >
       New image
     </v-btn>
-  </div>
+  </PageHeader>
 
-  <div v-if="repoInfo" class="text-body-2 text-medium-emphasis mb-4" data-testid="repo-info">
+  <div v-if="repoInfo" class="text-body-medium text-medium-emphasis mb-4" data-testid="repo-info">
     <a :href="repoInfo.url" target="_blank" rel="noopener">{{ repoInfo.url }}</a>
     · branch <code>{{ repoInfo.branch }}</code> · images go to <code>{{ repoInfo.registry }}</code>
     <template v-if="repoInfo.pullCredentials"> · pull credentials set</template>
@@ -181,7 +182,7 @@ async function remove(): Promise<void> {
     <div v-if="repoInfo.access.permission">
       The token lacks the permission {{ repoInfo.access.permission }}.
     </div>
-    <div class="text-caption">
+    <div class="text-body-small">
       Rotate the token in the repository's settings on the Images page.
     </div>
   </v-alert>
@@ -199,12 +200,12 @@ async function remove(): Promise<void> {
   >
     <template #[`item.name`]="{ item }">
       <div class="font-weight-medium" :data-testid="`image-${item.name}`">{{ item.name }}</div>
-      <div class="text-caption text-medium-emphasis">
+      <div class="text-body-small text-medium-emphasis">
         <code>{{ item.reference }}</code><template v-if="item.description">
           · {{ item.description }}</template
         >
       </div>
-      <div v-if="item.error" class="text-caption text-error">{{ item.error }}</div>
+      <div v-if="item.error" class="text-body-small text-error">{{ item.error }}</div>
     </template>
     <template #[`item.version`]="{ item }">{{ item.version ?? '–' }}</template>
     <template #[`item.lastBuild`]="{ item }">
