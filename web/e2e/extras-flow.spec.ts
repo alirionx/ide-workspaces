@@ -99,7 +99,7 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
   });
 
   await test.step('the user creates a workspace of the Docker template', async () => {
-    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
     await expect(page.getByTestId('stream-state')).toHaveText('Live');
     await page.getByTestId('new').click();
     const dialog = page.getByTestId('create-dialog');
@@ -229,7 +229,7 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
   });
 
   await test.step('deleting the credentials empties them in the running workspace', async () => {
-    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
     await page.getByTestId('user-menu').click();
     await page.getByTestId('nav-account').click();
     await page.getByTestId(`delete-${gitHost}`).click();
@@ -238,7 +238,7 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     await expect
       .poll(() => run(fill(gitHost)).output.includes(gitToken), { timeout: 3 * 60_000 })
       .toBe(false);
-    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
   });
 
   await test.step('the unreachable dotfiles repository did not block the start', async () => {

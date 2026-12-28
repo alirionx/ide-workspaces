@@ -87,7 +87,7 @@ test('a user backs up a workspace, loses it and restores it', async ({ browser, 
   });
 
   await test.step('the user creates a workspace and files in it', async () => {
-    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
     await page.getByTestId('new').click();
     const dialog = page.getByTestId('create-dialog');
     await dialog.getByTestId('template-list').locator('.v-list-item').first().click();
@@ -146,7 +146,7 @@ test('a user backs up a workspace, loses it and restores it', async ({ browser, 
   });
 
   await test.step('the workspace is deleted with its data', async () => {
-    await page.getByRole('link', { name: 'Workspaces' }).click();
+    await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
     await card.getByTestId('more').click();
     await page.locator('.v-overlay--active .v-list-item', { hasText: 'Delete' }).click();
     const dialog = page.getByTestId('delete-dialog');
