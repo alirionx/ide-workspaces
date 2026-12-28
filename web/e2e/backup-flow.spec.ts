@@ -76,7 +76,9 @@ test('a user backs up a workspace, loses it and restores it', async ({ browser, 
   });
 
   await test.step('the corrected key works, and the password is not shown again', async () => {
+    // The dialog focuses its first field; typing before that would move the focus mid-way.
     await page.getByTestId('change-backup-target').click();
+    await expect(field(page, 'field-backup-endpoint')).toBeFocused();
     await field(page, 'field-backup-access-key').fill(s3.accessKey);
     await field(page, 'field-backup-secret-key').fill(s3.secretKey);
     await page.getByTestId('save-backup-target').click();
@@ -184,6 +186,7 @@ test('a user backs up a workspace, loses it and restores it', async ({ browser, 
 
   await test.step('with its password the repository is connected again', async () => {
     await page.getByTestId('change-backup-target').click();
+    await expect(field(page, 'field-backup-endpoint')).toBeFocused();
     await page.getByTestId('field-backup-connect').locator('input').check();
     await field(page, 'field-backup-password').fill(password);
     await page.getByTestId('save-backup-target').click();
