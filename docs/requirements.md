@@ -843,7 +843,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] Wrong keys, a wrong password and an unreachable endpoint give understandable messages; a failed restore starts no workspace.
 - [x] Secret key and password appear in no log, audit event or further response, and no workspace pod mounts them.
 - [x] The Jobs meet Pod Security `restricted`, and private addresses are reachable only by them and only when configured.
-- [ ] The acceptance on RKE2 against a bucket at Infomaniak passes; `make lint test` and the end-to-end test on kind pass; the install guide is complete.
+- [x] The acceptance on RKE2 against a bucket at Infomaniak passes (2026-12-29); `make lint test` and the end-to-end test on kind pass; the install guide is complete.
 
 ## 7. Non-functional requirements
 
