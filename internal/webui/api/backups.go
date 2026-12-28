@@ -75,6 +75,8 @@ type BackupTargetResponse struct {
 	Bucket    string    `json:"bucket"`
 	Prefix    string    `json:"prefix"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// CACertificate is public, so the form can show it.
+	CACertificate string `json:"caCertificate,omitempty"`
 	// Phase is Checking, Ready or Failed, Message explains a failure (FP14-F-03).
 	Phase     string     `json:"phase"`
 	Message   string     `json:"message,omitempty"`
@@ -116,7 +118,7 @@ type BackupsResponse struct {
 
 // PutBackupTargetRequest is the body of PUT /api/me/backup-target. Without a password a new target
 // gets a generated one; with it, an existing repository is connected (FP14-F-04). For the stored
-// target empty keys keep the stored ones.
+// target empty keys keep the stored ones; an empty CA certificate removes the stored one.
 type PutBackupTargetRequest struct {
 	Endpoint  string `json:"endpoint"`
 	Region    string `json:"region"`
@@ -125,6 +127,8 @@ type PutBackupTargetRequest struct {
 	AccessKey string `json:"accessKey"`
 	SecretKey string `json:"secretKey"`
 	Password  string `json:"password"`
+	// CACertificate holds the CA certificates (PEM) of an endpoint with a private CA.
+	CACertificate string `json:"caCertificate"`
 }
 
 // CreateBackupRequest is the body of POST /api/backups.
@@ -149,7 +153,8 @@ func (b *Backups) targetState(target *backup.Target, st *idev1alpha1.BackupTarge
 	}
 	out.Target = &BackupTargetResponse{
 		Endpoint: target.Endpoint, Region: target.Region, Bucket: target.Bucket, Prefix: target.Prefix,
-		UpdatedAt: target.UpdatedAt.UTC(), Phase: string(idev1alpha1.BackupTargetChecking),
+		CACertificate: target.CACertificate,
+		UpdatedAt:     target.UpdatedAt.UTC(), Phase: string(idev1alpha1.BackupTargetChecking),
 	}
 	if st != nil && st.TargetID == target.ID && st.Revision == target.Revision {
 		out.Target.Phase, out.Target.Message, out.Target.CheckedAt = string(st.Phase), st.Message, utc(st.CheckedAt)
@@ -223,11 +228,16 @@ func (b *Backups) putTarget(w http.ResponseWriter, r *http.Request) {
 // the repository was open, its location and password are fixed: other ones would silently orphan
 // its backups or lock them.
 func (b *Backups) nextTarget(user *idev1alpha1.WorkspaceUser, stored *backup.Target, req *PutBackupTargetRequest) (*backup.Target, bool, error) {
+	ca, err := backup.NormalizeCA(req.CACertificate)
+	if err != nil {
+		return nil, false, err
+	}
 	t := &backup.Target{
 		ID: backup.NewID(), Revision: backup.NewID(), UpdatedAt: b.now().UTC().Truncate(time.Second),
 		Endpoint: strings.TrimSuffix(strings.TrimSpace(req.Endpoint), "/"), Region: strings.TrimSpace(req.Region),
 		Bucket: strings.TrimSpace(req.Bucket), Prefix: strings.Trim(strings.TrimSpace(req.Prefix), "/"),
 		AccessKey: strings.TrimSpace(req.AccessKey), SecretKey: strings.TrimSpace(req.SecretKey), Password: req.Password,
+		CACertificate: ca,
 	}
 	if t.Prefix == "" {
 		t.Prefix = user.Name

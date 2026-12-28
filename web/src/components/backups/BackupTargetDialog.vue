@@ -7,7 +7,7 @@ import {
   type PutBackupTargetRequest,
 } from '../../api/backups';
 import ErrorAlert from '../ErrorAlert.vue';
-import { bucketRule, endpointRule, keyRule, prefixRule, regionRule } from './backups';
+import { bucketRule, caRule, endpointRule, keyRule, prefixRule, regionRule } from './backups';
 
 // Sets a new target, connects an existing repository with its password (FP14-F-04), or changes the
 // keys of the stored target (FP14-F-01).
@@ -23,6 +23,7 @@ const empty = (): PutBackupTargetRequest => ({
   accessKey: '',
   secretKey: '',
   password: '',
+  caCertificate: '',
 });
 const form = ref(empty());
 const connect = ref(false);
@@ -38,6 +39,7 @@ watch(open, (value) => {
     region: t?.region ?? '',
     bucket: t?.bucket ?? '',
     prefix: t?.prefix ?? props.username,
+    caCertificate: t?.caCertificate ?? '',
   };
   connect.value = false;
   error.value = null;
@@ -61,6 +63,7 @@ const valid = computed(
     regionRule(form.value.region) === true &&
     bucketRule(form.value.bucket) === true &&
     prefixRule(form.value.prefix) === true &&
+    caRule(form.value.caCertificate) === true &&
     accessKeyRule.value(form.value.accessKey) === true &&
     secretKeyRule.value(form.value.secretKey) === true &&
     (!connect.value || form.value.password !== ''),
@@ -79,6 +82,7 @@ async function submit(): Promise<void> {
       accessKey: f.accessKey,
       secretKey: f.secretKey,
       password: connect.value ? f.password : '',
+      caCertificate: f.caCertificate.trim(),
     });
     form.value = empty();
     emit('saved', state);
@@ -138,6 +142,20 @@ async function submit(): Promise<void> {
             persistent-hint
             class="mb-3"
             data-testid="field-backup-region"
+          />
+          <v-textarea
+            v-model="form.caCertificate"
+            label="CA certificate"
+            :rules="[caRule]"
+            rows="3"
+            max-rows="8"
+            auto-grow
+            spellcheck="false"
+            placeholder="-----BEGIN CERTIFICATE-----"
+            hint="Only for a server whose certificate a private CA signed: that CA's certificate in PEM format. Default: empty, public CAs are trusted."
+            persistent-hint
+            class="mb-3"
+            data-testid="field-backup-ca"
           />
           <v-text-field
             v-model="form.accessKey"

@@ -129,6 +129,18 @@ export function prefixRule(v: string): true | string {
   );
 }
 
+// caRule only catches obvious mistakes; the server parses the certificates.
+export function caRule(v: string): true | string {
+  const text = v.trim();
+  if (text === '') return true;
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text))
+    return 'This is a private key. Enter only the certificate of the CA.';
+  return (
+    /-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/.test(text) ||
+    'A certificate in PEM format, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.'
+  );
+}
+
 export function keyRule(v: string): true | string {
   return (v !== '' && v.length <= 256 && !/\s/.test(v)) || 'Required, without spaces.';
 }

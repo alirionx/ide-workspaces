@@ -15,6 +15,7 @@ import BackupTargetCard from './BackupTargetCard.vue';
 import {
   backupInfo,
   bucketRule,
+  caRule,
   endpointRule,
   formatSize,
   prefixRule,
@@ -33,7 +34,8 @@ vi.mock('../CodeView.vue', () => ({
 }));
 
 const q = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-const input = (id: string) => q(id)?.querySelector('input');
+const input = (id: string) =>
+  q(id)?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
 
 async function type(id: string, value: string): Promise<void> {
   const el = input(id);
@@ -66,6 +68,7 @@ function open(component: Component, props: Record<string, unknown> = {}) {
   });
 }
 
+const caCertificate = '-----BEGIN CERTIFICATE-----\nTUlJ\n-----END CERTIFICATE-----';
 const targetPath = '/api/me/backup-target';
 const target: BackupTarget = {
   endpoint: 'https://s3.example.com',
@@ -136,6 +139,10 @@ describe('backup helpers', () => {
     expect(prefixRule('')).toBe(true);
     expect(prefixRule('team/alice')).toBe(true);
     expect(prefixRule('a/../b')).not.toBe(true);
+    expect(caRule('')).toBe(true);
+    expect(caRule(caCertificate)).toBe(true);
+    expect(caRule('my CA')).not.toBe(true);
+    expect(caRule(caCertificate.replaceAll('CERTIFICATE', 'PRIVATE KEY'))).toContain('private key');
   });
 });
 
@@ -159,6 +166,9 @@ describe('BackupTargetCard (FP14-F-01, FP14-F-02, FP14-F-04)', () => {
     await type('field-backup-access-key', 'AK');
     expect(q('save-backup-target')?.classList).toContain('v-btn--disabled');
     await type('field-backup-secret-key', 'SK');
+    await type('field-backup-ca', 'my CA');
+    expect(q('save-backup-target')?.classList).toContain('v-btn--disabled');
+    await type('field-backup-ca', `${caCertificate}\n`);
     q('save-backup-target')?.click();
     await flushPromises();
     expect(bodyOf(fetch, 'PUT', targetPath)).toEqual({
@@ -169,6 +179,7 @@ describe('BackupTargetCard (FP14-F-01, FP14-F-02, FP14-F-04)', () => {
       accessKey: 'AK',
       secretKey: 'SK',
       password: '',
+      caCertificate,
     });
     expect(q('backup-password')?.textContent).toBe('GENERATED');
     expect(q('close-password')?.classList).toContain('v-btn--disabled');
@@ -193,7 +204,7 @@ describe('BackupTargetCard (FP14-F-01, FP14-F-02, FP14-F-04)', () => {
 
   it('keeps the location of a working target and connects a failed one', async () => {
     const routes: Record<string, Route> = {
-      [`GET ${targetPath}`]: [200, { enabled: true, target }],
+      [`GET ${targetPath}`]: [200, { enabled: true, target: { ...target, caCertificate } }],
       [`PUT ${targetPath}`]: [200, { enabled: true, target }],
     };
     const fetch = mockRoutes(routes);
@@ -203,6 +214,9 @@ describe('BackupTargetCard (FP14-F-01, FP14-F-02, FP14-F-04)', () => {
     await flushPromises();
     expect(input('field-backup-bucket')?.disabled).toBe(true);
     expect(q('field-backup-connect')).toBeNull();
+    expect(q('backup-target-ca')).not.toBeNull();
+    expect(input('field-backup-ca')?.value).toBe(caCertificate);
+    expect(input('field-backup-ca')?.disabled).toBe(false);
     expect(q('save-backup-target')?.classList).not.toContain('v-btn--disabled');
     first.unmount();
     document.body.innerHTML = '';

@@ -29,6 +29,7 @@ const (
 	exitNoRepository  = 10
 	exitLocked        = 11
 	exitWrongPassword = 12
+	exitInterrupted   = 130
 	// exitNotEmpty is the restore script's own code: the volume already holds files.
 	exitNotEmpty = 90
 )
@@ -152,7 +153,10 @@ var causes = []struct{ part, message string }{
 	{"Forbidden", msgDenied},
 	{"no such host", "the endpoint cannot be reached: its name does not exist"},
 	{"server misbehaving", "the endpoint cannot be reached: its name cannot be resolved"},
-	{"x509:", "the endpoint's certificate is not trusted; ask an admin to add its CA certificate"},
+	{"x509:", "the endpoint's certificate is not trusted; if a private CA signed it, add the CA certificate to the target"},
+	// These follow "x509:" in the same message, so they win over it.
+	{"certificate is valid for", "the endpoint's certificate is for another host name"},
+	{"certificate has expired", "the endpoint's certificate has expired or is not valid yet"},
 	{"HTTP response to HTTPS client", "the endpoint does not speak https"},
 	{"connection refused", "the endpoint cannot be reached: the connection was refused"},
 	{"i/o timeout", msgTimeout},
@@ -191,6 +195,11 @@ func (r Report) Explain() string {
 	}
 	if best >= 0 {
 		return message
+	}
+	// The scripts ended restic before it could name a cause: a firewall or NetworkPolicy drops the
+	// connection silently.
+	if r.Code == exitInterrupted {
+		return msgTimeout
 	}
 	last := ""
 	for line := range strings.SplitSeq(r.Detail, "\n") {

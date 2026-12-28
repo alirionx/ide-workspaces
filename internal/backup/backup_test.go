@@ -17,7 +17,13 @@ limitations under the License.
 package backup
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +73,70 @@ func TestTargetValidate_FP14_F_01(t *testing.T) {
 				t.Fatalf("Validate() = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+// testCA returns a self-signed CA certificate and its private key, both PEM.
+func testCA(t *testing.T) (cert, key string) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, k.Public(), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(kind string, b []byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: b}))
+	}
+	return encode("CERTIFICATE", der), encode("PRIVATE KEY", keyDER)
+}
+
+func TestNormalizeCA_FP14_F_01(t *testing.T) {
+	cert, key := testCA(t)
+	for _, tt := range []struct {
+		name, in, want string
+		ok             bool
+	}{
+		{"none", " \n", "", true},
+		{"one", cert, cert, true},
+		{"comments and Windows line ends", "my CA\r\n" + strings.ReplaceAll(cert, "\n", "\r\n") + "\r\nend", cert, true},
+		{"two", cert + "\n" + cert, cert + cert, true},
+		{"text", "my CA", "", false},
+		{"private key", key, "", false},
+		{"certificate and private key", cert + key, "", false},
+		{"cut off", cert[:len(cert)/2], "", false},
+		{"second one cut off", cert + cert[:len(cert)/2], "", false},
+		{"not a certificate", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "", false},
+		{"too long", strings.Repeat(cert, maxCALength/len(cert)+1), "", false},
+	} {
+		got, err := NormalizeCA(tt.in)
+		if (err == nil) != tt.ok || got != tt.want {
+			t.Errorf("%s: NormalizeCA = %q, %v", tt.name, got, err)
+		}
+	}
+
+	// The target's CA is added to the one of the chart.
+	x := target()
+	x.CACertificate = cert
+	if err := x.Validate(); err != nil {
+		t.Error(err)
+	}
+	if got := string(x.Environment([]byte("PEM\n"))[EnvCA]); got != "PEM\n\n"+strings.TrimSpace(cert) {
+		t.Errorf("%s = %q", EnvCA, got)
+	}
+	if got := string(x.Environment(nil)[EnvCA]); got != strings.TrimSpace(cert) {
+		t.Errorf("%s without a chart CA = %q", EnvCA, got)
+	}
+	x.CACertificate = key
+	if err := x.Validate(); !errors.Is(err, ErrCA) {
+		t.Errorf("Validate with a private key = %v", err)
 	}
 }
 
@@ -188,6 +258,10 @@ func TestExplain_FP14_F_03(t *testing.T) {
 		{"failed 130\nGet \"https://x/\": dial tcp: lookup x: no such host" + stopped, "name does not exist"},
 		{"failed 130\ndial tcp 10.0.0.1:443: i/o timeout" + stopped, "does not answer"},
 		{"failed 130\ntls: failed to verify certificate: x509: certificate signed by unknown authority" + stopped, "certificate is not trusted"},
+		{"failed 130\nx509: certificate is valid for a.example, not s3.example" + stopped, "another host name"},
+		{"failed 130\nx509: certificate has expired or is not yet valid" + stopped, "has expired"},
+		// A NetworkPolicy drops the connection: restic is stopped before its first message.
+		{"failed 130" + stopped, "does not answer; servers at private addresses"},
 		{"failed 1\nfirst\nsomething new", "exit code 1: something new"},
 		{"failed 7", "exit code 7"},
 		{"failed 1\n" + strings.Repeat("ä", 400), "…"},

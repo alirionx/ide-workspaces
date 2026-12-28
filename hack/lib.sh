@@ -31,3 +31,10 @@ version() { "${ROOT_DIR}/hack/version.sh" "$@"; }
 # Wrappers that always use the kind cluster's kubeconfig and context.
 k() { kubectl --kubeconfig "${KIND_KUBECONFIG}" --context "${KIND_CONTEXT}" "$@"; }
 h() { helm --kubeconfig "${KIND_KUBECONFIG}" --kube-context "${KIND_CONTEXT}" "$@"; }
+
+# backup_cidrs [<address of the local S3 server>] prints backups.allowedCIDRs for helm --set: that
+# address and those of KIND_BACKUP_CIDRS (comma-separated), such as an S3 server in the home network.
+backup_cidrs() {
+  local cidrs="${1:+$1/32}" extra="${KIND_BACKUP_CIDRS:-}"
+  printf '{%s}' "${cidrs}${cidrs:+${extra:+,}}${extra}"
+}

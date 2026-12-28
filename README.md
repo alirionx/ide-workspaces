@@ -50,6 +50,8 @@ https://gitea.127.0.0.1.nip.io:3443 and its tokens in the Secret `gitea-test` of
 namespace, for trying the **Images** page; `make gitea-down` removes it.
 `make s3-up` starts a local S3 server for trying **Backups**: endpoint, bucket and keys are in the
 Secret `s3-test` of the system namespace; `make s3-down` removes it with the backups in it.
+`KIND_BACKUP_CIDRS=192.168.1.5/32 make kind-deploy` lets backup Jobs reach an S3 server of your own
+at a private address.
 
 `make help` lists all targets.
 

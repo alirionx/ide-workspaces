@@ -18,6 +18,7 @@ package api
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -215,6 +216,40 @@ func TestBackupTarget_FP14_F_02(t *testing.T) {
 		t.Error("the corrected target lost its password or identity")
 	}
 	e.secretFree(nil, first.Password)
+}
+
+// TestBackupTargetCA_FP14_F_01 sets, shows and removes the CA certificate of a target, also of a used
+// one, and never takes a private key.
+func TestBackupTargetCA_FP14_F_01(t *testing.T) {
+	srv := httptest.NewTLSServer(nil)
+	defer srv.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	e := newBackupEnv(t, testBackupNS)
+	e.setTarget(idev1alpha1.BackupTargetReady, "")
+
+	req := PutBackupTargetRequest{Endpoint: "https://s3.example.com", Bucket: "backups", Prefix: "alice"}
+	req.CACertificate = "comment\n" + ca
+	rec := e.do("alice", http.MethodPut, targetPath, req)
+	if got := decodeBody[BackupTargetState](t, rec); rec.Code != http.StatusOK || got.Target.CACertificate != ca || got.Target.Phase != "Checking" {
+		t.Errorf("set the CA: %d %s", rec.Code, rec.Body)
+	}
+	if e.target().CACertificate != ca {
+		t.Error("the CA certificate was not stored")
+	}
+	e.secretFree(rec)
+
+	const marker = "bm90IGEga2V5"
+	req.CACertificate = "-----BEGIN PRIVATE KEY-----\n" + marker + "\n-----END PRIVATE KEY-----\n"
+	rec = e.do("alice", http.MethodPut, targetPath, req)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "CA certificate") {
+		t.Errorf("private key: %d %s", rec.Code, rec.Body)
+	}
+	e.secretFree(rec, marker)
+
+	req.CACertificate = ""
+	if rec = e.do("alice", http.MethodPut, targetPath, req); rec.Code != http.StatusOK || e.target().CACertificate != "" {
+		t.Errorf("remove the CA: %d %s", rec.Code, rec.Body)
+	}
 }
 
 // TestBackupTargetUsed_FP14_F_01 changes the keys and region of a used target, whose location and

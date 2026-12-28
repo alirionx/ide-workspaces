@@ -100,6 +100,10 @@ async function remove(): Promise<void> {
               <th>Bucket and prefix</th>
               <td>{{ state.target.bucket }}/{{ state.target.prefix }}</td>
             </tr>
+            <tr v-if="state.target.caCertificate" data-testid="backup-target-ca">
+              <th>CA certificate</th>
+              <td>own certificate, in addition to the public CAs</td>
+            </tr>
           </tbody>
         </v-table>
         <v-alert

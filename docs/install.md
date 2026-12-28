@@ -445,7 +445,9 @@ Jobs of the operator; they are encrypted before they leave the cluster.
 1. Create a bucket at any S3 provider, and an access key that can read, write and delete in this
    bucket only.
 2. **Account** → **Backup target** → **Set up**: endpoint (`https://…`, without the bucket),
-   bucket, prefix (default: the username), region if the provider asks for one, and the keys.
+   bucket, prefix (default: the username), region if the provider asks for one, and the keys. For a
+   server with a private CA, also paste that CA's certificate (PEM). A server at a private address
+   must additionally be allowed by an admin, see `allowedCIDRs` below.
 3. **Store the encryption password.** The web UI generates it and shows it exactly once. Without it
    nobody can restore the backups after the cluster or the target is gone, admins included. Keep it
    outside the cluster, such as in a password manager.
@@ -518,8 +520,8 @@ backups:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: "1", memory: 1Gi }
   allowedCIDRs: []                    # private S3 servers, opened for backup Jobs only
-  caSecret:                           # extra CAs (PEM) for S3 servers with a private CA
-    name: ""                          # a Secret in the system namespace; empty: system CAs only
+  caSecret:                           # extra CAs (PEM) trusted for all users; users can add their own
+    name: ""                          # a Secret in the system namespace; empty: public CAs only
     key: ca.crt
 ```
 
@@ -715,7 +717,7 @@ Then:
 | `app.<base domain>` does not resolve or times out | The wildcard record and the Gateway address (`kubectl get gateway -A`); a load balancer that never got an address |
 | Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
-| A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: `backups.caSecret` |
+| A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: the **CA certificate** of the target, or `backups.caSecret` for all users |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
 | A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |
 | A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` (public node addresses are not blocked by default) |

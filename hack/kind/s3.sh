@@ -89,7 +89,7 @@ k -n "${NS}" create secret generic s3-test --from-literal=endpoint="${S3_URL}" -
 if h -n "${NS}" get values ide-workspaces --all -o json 2>/dev/null | grep -q '"backups"'; then
   log "Backup Jobs may reach ${address} and trust the local CA"
   h upgrade ide-workspaces "${ROOT_DIR}/charts/ide-workspaces" --namespace "${NS}" --reset-then-reuse-values \
-    --set backups.caSecret.name=local-ca --set "backups.allowedCIDRs={${address}/32}" --wait --timeout 3m >/dev/null
+    --set backups.caSecret.name=local-ca --set "backups.allowedCIDRs=$(backup_cidrs "${address}")" --wait --timeout 3m >/dev/null
 else
   log "Next: make kind-deploy opens the address for backup Jobs"
 fi

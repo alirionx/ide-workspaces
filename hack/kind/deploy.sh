@@ -42,7 +42,10 @@ fi
 backup_args=()
 s3_address="$(k -n "${SYSTEM_NAMESPACE}" get secret s3-test -o 'jsonpath={.data.address}' 2>/dev/null | base64 -d || true)"
 if [[ -n "${s3_address}" ]]; then
-  backup_args=(--set backups.caSecret.name=local-ca --set "backups.allowedCIDRs={${s3_address}/32}")
+  backup_args=(--set backups.caSecret.name=local-ca)
+fi
+if [[ -n "${s3_address}${KIND_BACKUP_CIDRS:-}" ]]; then
+  backup_args+=(--set "backups.allowedCIDRs=$(backup_cidrs "${s3_address}")")
 fi
 
 # Before FP-6 the template "base" was applied from config/samples; let Helm adopt it instead of

@@ -7,6 +7,8 @@ export interface BackupTarget {
   region?: string;
   bucket: string;
   prefix: string;
+  // CA certificates (PEM) of an endpoint with a private CA.
+  caCertificate?: string;
   updatedAt: string;
   phase: 'Checking' | 'Ready' | 'Failed';
   message?: string;
@@ -31,6 +33,8 @@ export interface PutBackupTargetRequest {
   secretKey: string;
   // Connects an existing repository (FP14-F-04); empty generates one for a new target.
   password: string;
+  // Empty removes the stored one.
+  caCertificate: string;
 }
 
 export interface Backup {

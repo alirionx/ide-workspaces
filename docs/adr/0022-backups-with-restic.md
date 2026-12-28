@@ -65,6 +65,14 @@ Exit codes: 10 no repository, 12 wrong password, 3 a snapshot was written but fi
 - Endpoint, bucket and prefix of a target are fixed; another location is a new target. Snapshot IDs
   are kept as their first 16 characters.
 
+### CA certificate per target (2026-12-28)
+
+- Users enter the CA certificate of a server with a private CA in the target itself. It is trusted in
+  addition to the public CAs and `backups.caSecret`, only by the Jobs of this user. Only
+  certificates are accepted, so a private key pasted by mistake is never stored.
+- Private **addresses** stay the admin's decision (`backups.allowedCIDRs`): opening one lets a user
+  reach into the internal network, trusting a CA does not.
+
 ## Consequences
 
 - Files being written during a backup may be inconsistent; databases need their own dump.

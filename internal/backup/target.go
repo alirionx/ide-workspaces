@@ -21,7 +21,9 @@ package backup
 
 import (
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/url"
@@ -39,6 +41,7 @@ const (
 	maxPrefixLength   = 200
 	maxKeyLength      = 256
 	maxPasswordLength = 1024
+	maxCALength       = 32 << 10
 )
 
 // Keys of the copy ws-backup-credentials, which are the environment of the backup Jobs.
@@ -65,6 +68,9 @@ type Target struct {
 	Region   string `json:"region,omitempty"`
 	Bucket   string `json:"bucket"`
 	Prefix   string `json:"prefix"`
+	// CACertificate holds CA certificates (PEM) that signed the endpoint's certificate, trusted in
+	// addition to the public ones and those of the chart; empty without a private CA.
+	CACertificate string `json:"caCertificate,omitempty"`
 
 	AccessKey string `json:"accessKey"`
 	SecretKey string `json:"secretKey"`
@@ -90,6 +96,7 @@ var (
 	ErrPrefix    = fmt.Errorf("prefix must be names of letters, digits, dots, dashes and underscores separated by /, at most %d characters", maxPrefixLength)
 	ErrAccessKey = fmt.Errorf("access key is required, at most %d characters, without spaces", maxKeyLength)
 	ErrSecretKey = fmt.Errorf("secret key is required, at most %d characters, without spaces", maxKeyLength)
+	ErrCA        = fmt.Errorf("CA certificate must be one or more certificates in PEM format and nothing else, at most %d KiB", maxCALength>>10)
 	ErrPassword  = fmt.Errorf("password is required, at most %d characters, without line breaks", maxPasswordLength)
 )
 
@@ -117,7 +124,41 @@ func (t Target) Validate() error {
 	if t.Password == "" || len(t.Password) > maxPasswordLength || strings.ContainsFunc(t.Password, unicode.IsControl) {
 		errs = append(errs, ErrPassword)
 	}
+	if _, err := NormalizeCA(t.CACertificate); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
+}
+
+// NormalizeCA returns the certificates of a PEM text without the comments around them, "" for an
+// empty text. Anything but certificates is refused, above all a private key pasted by mistake.
+func NormalizeCA(text string) (string, error) {
+	if len(text) > maxCALength {
+		return "", ErrCA
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", nil
+	}
+	var out strings.Builder
+	blocks := 0
+	for rest := []byte(text); ; blocks++ {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			return "", ErrCA
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return "", ErrCA
+		}
+		out.Write(pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes}))
+	}
+	// pem.Decode skips damaged blocks; they must not get lost silently.
+	if blocks == 0 || strings.Count(text, "-----BEGIN") != blocks {
+		return "", ErrCA
+	}
+	return out.String(), nil
 }
 
 func validEndpoint(endpoint string) bool {
@@ -141,8 +182,8 @@ func (t Target) Repository() string {
 	return "s3:" + t.Endpoint + "/" + t.Bucket + "/" + t.Prefix
 }
 
-// Environment returns the data of the copy ws-backup-credentials; ca holds extra CA certificates
-// (PEM), if any.
+// Environment returns the data of the copy ws-backup-credentials; ca holds the extra CA
+// certificates (PEM) of the chart, if any, to which the target's own are added.
 func (t Target) Environment(ca []byte) map[string][]byte {
 	env := map[string][]byte{
 		EnvRepository: []byte(t.Repository()),
@@ -156,8 +197,8 @@ func (t Target) Environment(ca []byte) map[string][]byte {
 	if t.Create {
 		env[EnvCreate] = []byte("true")
 	}
-	if len(ca) > 0 {
-		env[EnvCA] = ca
+	if trusted := strings.TrimSpace(string(ca) + "\n" + t.CACertificate); trusted != "" {
+		env[EnvCA] = []byte(trusted)
 	}
 	return env
 }
