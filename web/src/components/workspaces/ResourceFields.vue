@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Resources } from '../../api/workspaces';
+import { sizeRule } from '../limits/limits';
 
 // CPU, memory and storage of a workspace with the template's defaults and limits in the help
 // text (NF-08). The server checks the limits (FP5-F-12); its answer appears in the preview.
@@ -26,6 +27,7 @@ defineProps<{
     <v-text-field
       v-model="model.memory"
       label="Memory"
+      :rules="[sizeRule('4Gi')]"
       :hint="`E.g. 4Gi.${defaults ? ` Default ${defaults.memory},` : ''} at most ${limits.memory}.`"
       persistent-hint
       class="resource-field"
@@ -34,6 +36,7 @@ defineProps<{
     <v-text-field
       v-model="model.storage"
       label="Storage"
+      :rules="[sizeRule('20Gi')]"
       :disabled="!!storageLocked"
       :hint="
         storageLocked ||

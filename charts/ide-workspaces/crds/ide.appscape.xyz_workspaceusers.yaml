@@ -166,8 +166,9 @@ spec:
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                     x-kubernetes-validations:
-                    - message: memory must be greater than 0
-                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                    - message: memory must be at least 1Mi; a number without a unit
+                        means bytes
+                      rule: quantity(string(self)).compareTo(quantity('1Mi')) >= 0
                   storage:
                     anyOf:
                     - type: integer
@@ -177,8 +178,9 @@ spec:
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                     x-kubernetes-validations:
-                    - message: storage must be greater than 0
-                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                    - message: storage must be at least 1Mi; a number without a unit
+                        means bytes
+                      rule: quantity(string(self)).compareTo(quantity('1Mi')) >= 0
                   workspaces:
                     description: workspaces is the number of workspaces, also stopped
                       ones; 0 allows none.

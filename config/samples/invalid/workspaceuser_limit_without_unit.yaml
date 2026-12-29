@@ -1,0 +1,14 @@
+# expect: storage must be at least 1Mi
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: WorkspaceUser
+metadata:
+  name: dave
+spec:
+  role: user
+  limits:
+    storage: 24
+  auth:
+    type: local
+    local:
+      passwordSecretRef:
+        name: user-dave-password

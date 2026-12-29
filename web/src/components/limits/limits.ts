@@ -169,7 +169,7 @@ export function shortages(
     } else {
       out.push(
         `Not enough ${kind === 'cpu' ? 'CPU' : 'memory'}: ${format(kind, wanted)} needed, ${rest} left of ` +
-          `${format(kind, limit)}. Choose less, or stop another workspace.`,
+          `${format(kind, limit)}. Choose less${used[kind] > back[kind] ? ', or stop another workspace' : ''}.`,
       );
     }
   }
@@ -217,10 +217,25 @@ export function quantityRule(example: string, required = false) {
   };
 }
 
+// sizeRule is quantityRule for memory and storage: "10" means 10 bytes to Kubernetes, but 10Gi to
+// people (FP9-F-01).
+export function sizeRule(example: string, required = false) {
+  const rule = quantityRule(example, required);
+  return (value: string): true | string => {
+    const text = String(value ?? '').trim();
+    const ok = rule(text);
+    if (ok !== true || text === '' || (parseQuantity(text) ?? 0) >= 2 ** 20) return ok;
+    return /^[0-9.]+$/.test(text)
+      ? `Add a unit, e.g. ${text}Gi; ${text} alone means bytes`
+      : `At least 1Mi, e.g. ${example}`;
+  };
+}
+
 export function validForm(f: LimitsForm): boolean {
   return (
     workspacesRule(f.workspaces) === true &&
-    [f.cpu, f.memory, f.storage].every((v) => quantityRule('1')(v) === true)
+    quantityRule('8')(f.cpu) === true &&
+    [f.memory, f.storage].every((v) => sizeRule('16Gi')(v) === true)
   );
 }
 

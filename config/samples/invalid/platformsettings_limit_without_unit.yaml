@@ -1,0 +1,8 @@
+# expect: memory must be at least 1Mi
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: PlatformSettings
+metadata:
+  name: default
+spec:
+  userLimits:
+    memory: "4"

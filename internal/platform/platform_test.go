@@ -48,6 +48,7 @@ func TestFlags_FP9_F_02(t *testing.T) {
 		t.Fatalf("limits = %+v, %v", v.UserLimits, err)
 	}
 	for _, bad := range []string{`--user-limits={"cpus":"8"}`, `--user-limits={"cpu":"0"}`, `--user-limits={"workspaces":-1}`,
+		`--user-limits={"memory":"10"}`, `--user-limits={"storage":24}`, "--limitrange-default-memory=512",
 		"--user-limits=8", "--egress-blocked-cidrs=0.0.0.0/0", "--limitrange-default-cpu=0", "--limitrange-default-memory=x"} {
 		if _, err := parse(t, bad); err == nil {
 			t.Errorf("%s was accepted", bad)

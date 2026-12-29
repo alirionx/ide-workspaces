@@ -38,6 +38,18 @@ const (
 	MaxWorkspaces   = 1000
 )
 
+// minSize is the smallest memory or storage that makes sense; less is a forgotten unit.
+var minSize = resource.MustParse("1Mi")
+
+// CheckSize refuses an amount of memory or storage below 1Mi: "10" means 10 bytes to Kubernetes, but
+// 10Gi to people (FP9-F-01).
+func CheckSize(name string, q resource.Quantity) error {
+	if q.Cmp(minSize) < 0 {
+		return fmt.Errorf("%s %s is too small: a number without a unit means bytes; add a unit, e.g. 16Gi", name, q.String())
+	}
+	return nil
+}
+
 // DefaultBlockedCIDRs are the ranges workspaces must not reach by default (FP3-F-06): private
 // ranges (RFC 1918, which usually hold pod, service and node networks), carrier-grade NAT,
 // loopback, link-local (cloud metadata at 169.254.169.254) and their IPv6 counterparts.
@@ -173,6 +185,14 @@ func CheckLimits(l idev1alpha1.UserLimits) error {
 			return fmt.Errorf("%s must be greater than 0; leave it empty for no limit", name)
 		}
 	}
+	if l.Memory != nil {
+		if err := CheckSize("memory", *l.Memory); err != nil {
+			return err
+		}
+	}
+	if l.Storage != nil {
+		return CheckSize("storage", *l.Storage)
+	}
 	return nil
 }
 
@@ -184,7 +204,7 @@ func ParseContainerDefaults(cpu, memory string) (d idev1alpha1.ContainerDefaults
 	if d.Memory, err = positive(memory); err != nil {
 		return d, fmt.Errorf("memory %q: %w", memory, err)
 	}
-	return d, nil
+	return d, CheckSize("memory", d.Memory)
 }
 
 func positive(s string) (resource.Quantity, error) {

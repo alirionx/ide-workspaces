@@ -64,6 +64,7 @@ func TestDockerTemplates_FP12_F_01(t *testing.T) {
 	}{
 		{"memory missing", &DockerResources{CPU: "2"}, http.StatusUnprocessableEntity, "docker.memory is required"},
 		{"zero cpu", &DockerResources{CPU: "0", Memory: "4Gi"}, http.StatusUnprocessableEntity, "docker.cpu must be greater than 0"},
+		{"memory without unit", &DockerResources{CPU: "2", Memory: "4"}, http.StatusUnprocessableEntity, "docker.memory 4 is too small"},
 		{"not a quantity", &DockerResources{CPU: "2", Memory: "lots"}, http.StatusUnprocessableEntity, "docker.memory"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

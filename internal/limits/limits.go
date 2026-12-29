@@ -160,7 +160,7 @@ func Check(l idev1alpha1.UserLimits, before, after Usage, kinds ...Kind) []Excee
 // Message explains the exceeded limits and what helps, for users and admins alike.
 func Message(exceeded []Exceeded) string {
 	msgs := make([]string, 0, len(exceeded))
-	running := false
+	running, others := false, false
 	for _, e := range exceeded {
 		switch e.Kind {
 		case Workspaces:
@@ -173,6 +173,7 @@ func Message(exceeded []Exceeded) string {
 			msgs = append(msgs, fmt.Sprintf("the %s limit is %s, running workspaces use %s, and %s more is needed",
 				name, e.Limit, e.Used, e.Needed))
 			running = true
+			others = others || e.Used != "0"
 		case Storage:
 			m := fmt.Sprintf("the storage limit is %s, home volumes use %s", e.Limit, e.Used)
 			if e.Retained != "" {
@@ -182,8 +183,11 @@ func Message(exceeded []Exceeded) string {
 		}
 	}
 	text := strings.Join(msgs, "; ")
-	if running {
+	switch {
+	case others:
 		text += "; stop another workspace or choose less"
+	case running:
+		text += "; choose less"
 	}
 	return text + ". An admin can raise the limit"
 }

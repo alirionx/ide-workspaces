@@ -40,12 +40,12 @@ type UserLimits struct {
 
 	// memory is the total of the running workspaces with their Docker sidecars, e.g. 16Gi.
 	// +optional
-	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).isGreaterThan(quantity('0'))",message="memory must be greater than 0"
+	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).compareTo(quantity('1Mi')) >= 0",message="memory must be at least 1Mi; a number without a unit means bytes"
 	Memory *resource.Quantity `json:"memory,omitempty"`
 
 	// storage is the total size of all home volumes, also retained ones, e.g. 100Gi.
 	// +optional
-	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).isGreaterThan(quantity('0'))",message="storage must be greater than 0"
+	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).compareTo(quantity('1Mi')) >= 0",message="storage must be at least 1Mi; a number without a unit means bytes"
 	Storage *resource.Quantity `json:"storage,omitempty"`
 }
 
@@ -71,7 +71,7 @@ type ContainerDefaults struct {
 
 	// memory, e.g. 512Mi.
 	// +required
-	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).isGreaterThan(quantity('0'))",message="memory must be greater than 0"
+	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).compareTo(quantity('1Mi')) >= 0",message="memory must be at least 1Mi; a number without a unit means bytes"
 	Memory resource.Quantity `json:"memory"`
 }
 

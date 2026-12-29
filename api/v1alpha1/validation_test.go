@@ -519,7 +519,7 @@ func TestLimitsAndSettings_FP9_F_01(t *testing.T) {
 		{name: "negative count", obj: user("limneg", map[string]any{"workspaces": int64(-1)}), wantErr: "workspaces"},
 		{name: "count too high", obj: user("limhigh", map[string]any{"workspaces": int64(1001)}), wantErr: "workspaces"},
 		{name: "no CPU", obj: user("limcpu", map[string]any{"cpu": "0"}), wantErr: "cpu must be greater than 0"},
-		{name: "no storage", obj: user("limstore", map[string]any{"storage": "0"}), wantErr: "storage must be greater than 0"},
+		{name: "no storage", obj: user("limstore", map[string]any{"storage": "0"}), wantErr: "storage must be at least 1Mi"},
 		{name: "other name", obj: settings("other", map[string]any{}), wantErr: "named default"},
 		{name: "empty settings", obj: settings("default", map[string]any{})},
 		{name: "empty list", obj: settings("default", map[string]any{"egress": map[string]any{}})},

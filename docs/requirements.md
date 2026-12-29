@@ -1061,7 +1061,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Settings**
 
-- **FP9-F-01** MUST add `spec.limits` to `WorkspaceUser` with the optional fields `workspaces` (0 to 1000; 0 allows none), `cpu`, `memory` and `storage` (greater than 0, CEL).
+- **FP9-F-01** MUST add `spec.limits` to `WorkspaceUser` with the optional fields `workspaces` (0 to 1000; 0 allows none), `cpu` (greater than 0), `memory` and `storage` (at least 1Mi, so that a forgotten unit is refused instead of limiting to a few bytes; CEL).
 - **FP9-F-02** MUST offer the default for all users as the chart value `userLimits` with the same fields, all empty by default, validated by the chart's schema and passed to operator and web UI; admins may override it on the **Settings** page (FP9-F-18). `spec.limits`, if present, replaces the default as a whole: a missing field is then unlimited, and an empty block lifts all limits.
 - **FP9-F-03** MUST apply the same rules to every role. Only admins change limits, also their own; users see theirs, but cannot change them. Changes are logged like other user changes.
 
@@ -1093,7 +1093,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - **FP9-F-20** MUST validate `egress.blockedCIDRs`: IPv4 and IPv6 ranges in canonical form, no duplicates, at most 100. All entries, also those from Helm, can be changed and removed (the user's choice). The addresses of the API server stay blocked in any case (FP3-F-06); the page says so and does not offer them.
 - **FP9-F-21** MUST warn before a range is removed or the list is emptied: the dialog names the ranges that become reachable for all workspaces, points out cloud metadata (`169.254.0.0/16`) and private ranges, and asks for a confirmation of its own.
 - **FP9-F-22** MUST offer the page **Settings** to admins only, with the default limits, the blocked networks and the container defaults to change. For each it shows whether the value comes from Helm or was changed here, and what the Helm value is, with **Reset to the Helm value**.
-- **FP9-F-23** MUST let admins change the defaults of containers without resources (`containerDefaults` with `cpu` and `memory`, both required and greater than 0; Helm value `operator.limitRange`). The page says that they hardly matter, as workspaces and backups set their own resources, and that they apply to new containers only.
+- **FP9-F-23** MUST let admins change the defaults of containers without resources (`containerDefaults` with `cpu`, greater than 0, and `memory`, at least 1Mi, both required; Helm value `operator.limitRange`). The page says that they hardly matter, as workspaces and backups set their own resources, and that they apply to new containers only.
 - **FP9-F-25** MUST show OIDC on that page read-only, with the Helm value to change it: issuer, client ID, display name and the allowed domains and groups. The client secret is never sent, only whether OIDC is on.
 - **FP9-F-24** MUST log every change of the settings with the admin, the old and the new value, and refuse with `409` a change based on an outdated version, so two admins do not overwrite each other.
 

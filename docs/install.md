@@ -387,7 +387,7 @@ total. Without a setting nothing is limited.
 For users: the **Workspaces** page shows what is in use of each limit. The create wizard and **Change
 resources** show what is left. If a limit is in the way:
 
-- **CPU or memory:** stop another workspace, or choose less. Restoring a backup creates a workspace
+- **CPU or memory:** stop another workspace if one runs, or choose less. Restoring a backup creates a workspace
   and needs room like any other.
 - **Storage:** delete a retained volume, or a workspace together with its data.
 - **Workspaces:** delete one. Its home volume can be kept, but still counts as storage.

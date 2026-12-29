@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { quantityRule, workspacesRule, type LimitsForm } from './limits';
+import { quantityRule, sizeRule, workspacesRule, type LimitsForm } from './limits';
 
 // The four limits as text fields; an empty one is unlimited (FP9-F-01).
 const model = defineModel<LimitsForm>({ required: true });
@@ -34,7 +34,7 @@ const model = defineModel<LimitsForm>({ required: true });
       label="Memory"
       placeholder="unlimited"
       persistent-placeholder
-      :rules="[quantityRule('16Gi')]"
+      :rules="[sizeRule('16Gi')]"
       hint="Total of the running workspaces, e.g. 16Gi. Default: unlimited."
       persistent-hint
       class="limit-field"
@@ -45,7 +45,7 @@ const model = defineModel<LimitsForm>({ required: true });
       label="Storage"
       placeholder="unlimited"
       persistent-placeholder
-      :rules="[quantityRule('100Gi')]"
+      :rules="[sizeRule('100Gi')]"
       hint="All home volumes, also retained ones, e.g. 100Gi. Default: unlimited."
       persistent-hint
       class="limit-field"

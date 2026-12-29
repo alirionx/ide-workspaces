@@ -17,6 +17,8 @@ import {
   parseQuantity,
   podAmounts,
   quantityRule,
+  sizeRule,
+  validForm,
   shortages,
   toForm,
   useRows,
@@ -78,6 +80,9 @@ describe('limits (FP9-F-12, FP9-F-13)', () => {
     expect(short[0]).toContain('delete one first');
     expect(short[1]).toContain('1 needed, 0.5 left of 4. Choose less, or stop another workspace');
     expect(short[2]).toContain('retained volume');
+    // Nobody can stop another workspace while none runs.
+    const idle = { ...info, used: { ...info.used, cpu: '0' } };
+    expect(shortages(idle, { cpu: 5 })[0]).toMatch(/Choose less\.$/);
     // The workspace gives back what it uses itself.
     expect(shortages(info, { cpu: 1.5 }, { cpu: 1 })).toEqual([]);
     expect(podAmounts({ cpu: '1', memory: '2Gi' }, { cpu: '500m', memory: '1Gi' })).toEqual({
@@ -98,6 +103,12 @@ describe('limits (FP9-F-12, FP9-F-13)', () => {
     expect(quantityRule('8')('')).toBe(true);
     expect(quantityRule('8', true)('')).not.toBe(true);
     expect(quantityRule('8')('0')).not.toBe(true);
+    // A forgotten unit would be a limit of a few bytes.
+    expect(sizeRule('16Gi')('10')).toBe('Add a unit, e.g. 10Gi; 10 alone means bytes');
+    for (const bad of ['0', '100Ki', '10m', 'x']) expect(sizeRule('16Gi')(bad)).not.toBe(true);
+    for (const good of ['', '1Mi', '16Gi', '10G']) expect(sizeRule('16Gi')(good)).toBe(true);
+    expect(validForm(toForm({ cpu: '10', memory: '10Gi' }))).toBe(true);
+    expect(validForm(toForm({ storage: '24' }))).toBe(false);
   });
 });
 

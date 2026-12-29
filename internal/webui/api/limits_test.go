@@ -234,7 +234,8 @@ func TestChangeLimits_FP9_F_15(t *testing.T) {
 	if code, _ := patch("alice", `{}`); code != http.StatusForbidden {
 		t.Errorf("a user changed the own limits: %d", code)
 	}
-	for _, bad := range []string{`{"workspaces":-1}`, `{"workspaces":1001}`, `{"cpu":"0"}`, `{"cpu":"many"}`, `{"disk":"1Gi"}`, `5`} {
+	for _, bad := range []string{`{"workspaces":-1}`, `{"workspaces":1001}`, `{"cpu":"0"}`, `{"cpu":"many"}`,
+		`{"memory":"10"}`, `{"storage":"24"}`, `{"disk":"1Gi"}`, `5`} {
 		if code, _ := patch("root", bad); code != http.StatusUnprocessableEntity {
 			t.Errorf("limits %s = %d, want 422", bad, code)
 		}
@@ -339,6 +340,7 @@ func TestSettingsRefused_FP9_F_20_F_23(t *testing.T) {
 		{"egressBlockedCIDRs": []string{""}}, {"egressBlockedCIDRs": []string{"::/0"}}, {"egressBlockedCIDRs": "10.0.0.0/8"},
 		{"egressBlockedCIDRs": make([]string, 101)}, {"containerDefaults": map[string]any{"cpu": "1"}},
 		{"containerDefaults": map[string]any{"cpu": "0", "memory": "1Gi"}}, {"userLimits": map[string]any{"cpu": "-1"}},
+		{"userLimits": map[string]any{"memory": "4"}}, {"containerDefaults": map[string]any{"cpu": "1", "memory": "512"}},
 	} {
 		e.changeSettings("", http.StatusUnprocessableEntity, bad)
 	}

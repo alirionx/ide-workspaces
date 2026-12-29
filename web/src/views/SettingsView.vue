@@ -14,6 +14,7 @@ import {
   fromForm,
   limitsText,
   quantityRule,
+  sizeRule,
   toForm,
   validForm,
   type LimitsForm,
@@ -57,7 +58,7 @@ const defaultsDirty = computed(
   () => !!settings.value && !same(defaults.value, settings.value.containerDefaults.value),
 );
 const cpuRule = quantityRule('500m', true);
-const memoryRule = quantityRule('512Mi', true);
+const memoryRule = sizeRule('512Mi', true);
 const defaultsValid = computed(
   () => cpuRule(defaults.value.cpu) === true && memoryRule(defaults.value.memory) === true,
 );

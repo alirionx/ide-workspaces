@@ -103,7 +103,7 @@
       }
     },
     "userLimit": {
-      "description": "Greater than 0; empty is unlimited.",
+      "description": "Greater than 0, memory and storage at least 1Mi; empty is unlimited.",
       "anyOf": [
         {
           "type": [

@@ -95,6 +95,10 @@ func TestCheck_FP9_F_09(t *testing.T) {
 			t.Errorf("message %q lacks %q", msg, want)
 		}
 	}
+	// Nobody can stop another workspace while none runs.
+	if msg := Message([]Exceeded{{Kind: Memory, Limit: "4Gi", Used: "0", Needed: "6Gi"}}); !strings.Contains(msg, "needed; choose less. ") {
+		t.Errorf("message without running workspaces = %q", msg)
+	}
 	if got := Check(idev1alpha1.UserLimits{}, before, after, Workspaces, CPU, Memory, Storage); len(got) != 0 {
 		t.Errorf("without limits = %+v", got)
 	}

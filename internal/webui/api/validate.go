@@ -25,6 +25,7 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/idle"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 )
 
 // maxGitRepoLength matches the CRD's limit of spec.gitRepo and spec.dotfilesRepo.
@@ -63,6 +64,11 @@ func parseQuantity(field, value string, fallback resource.Quantity) (resource.Qu
 	}
 	if q.Sign() <= 0 {
 		return resource.Quantity{}, invalidf("%s must be greater than 0", field)
+	}
+	if field != fieldCPU {
+		if err := platform.CheckSize(field, q); err != nil {
+			return resource.Quantity{}, invalidError{msg: err.Error()}
+		}
 	}
 	return q, nil
 }
