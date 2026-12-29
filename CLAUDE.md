@@ -47,8 +47,9 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-16 | Editor extensions and settings in images (ADR-0023) | done |
 | FP-10 | Port forwarding for dev servers (ADR-0024) | done |
 | FP-7 | Idle shutdown (ADR-0025) | done |
+| FP-9 | Limits per user (ADR-0026) | specified |
 
-Release 0.1.0 = FP-0 to FP-6. Outlook (FP-9 quotas, FP-15 image components, …) in section 8 of the requirements.
+Release 0.1.0 = FP-0 to FP-6. Outlook (FP-15 image components, …) in section 8 of the requirements.
 
 ## Architecture in short
 

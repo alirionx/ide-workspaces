@@ -90,6 +90,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-16** As an admin or image maintainer, I want to put VS Code extensions and editor settings into a workspace image, so developers start with a ready editor.
 - **US-17** As a developer, I want to open the dev server I run in my workspace at its own address, so apps work there as they do on my own machine.
 - **US-18** As a user or admin, I want workspaces nobody uses to stop on their own, so they do not occupy CPU and memory, and to start them again with one click.
+- **US-19** As an admin, I want to limit how many workspaces a user has and how much CPU, memory and storage they use in total, so nobody occupies the cluster alone; as a user, I want to see what I still have left.
 
 ## 4. Architecture and tech stack
 
@@ -221,7 +222,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 | ServiceAccount | Permissions |
 | --- | --- |
 | Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only, and from FP-7 `spec.running: false` of idle workspaces, ADR-0025), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
+| Operator | Namespaces, NetworkPolicies, LimitRanges and, from FP-9, ResourceQuotas: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only, and from FP-7 `spec.running: false` of idle workspaces, ADR-0025), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -243,6 +244,11 @@ spec:
   role: user                   # user | image-maintainer (FP-11) | admin
   disabled: false
   dotfilesRepo: https://github.com/alice/dotfiles.git   # FP-12, optional, set by the user
+  limits:                      # FP-9, optional: replaces the default of the installation (ADR-0026)
+    workspaces: 5              # each field is optional; a missing one is unlimited
+    cpu: "8"                   # total of the running workspaces, with their Docker sidecars
+    memory: 16Gi
+    storage: 100Gi             # all home volumes, also retained ones
   auth:
     type: oidc                 # local | oidc, immutable (ADR-0003)
     oidc:                      # only for type oidc
@@ -402,6 +408,7 @@ status:
 | Secret | `ws-git-credentials` | From FP-13, per user namespace while the user has Git credentials: their copy in Git's credential-store format, mounted read-only into the workspace pods (ADR-0021) |
 | Secret | `ws-backup-credentials` | From FP-14, per user namespace while the user has a backup target: the environment of the backup Jobs; no workspace pod uses it (ADR-0022) |
 | Job | `ws-backup-…`, `ws-forget-…`, `ws-restore-…` | From FP-14, one at a time per user; the operator deletes each after reading its report (ADR-0022) |
+| ResourceQuota | `workspace-limits`, `workspace-running` | From FP-9, per user namespace and only while a limit applies: number of workspaces and storage; CPU and memory of the running workspaces (ADR-0026) |
 
 **Pod spec:**
 
@@ -448,8 +455,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-16 | Editor extensions and settings in images | FP-11, FP-12 |
 | FP-10 | Port forwarding for dev servers | FP-4, FP-5 |
 | FP-7 | Idle shutdown | FP-3, FP-5, FP-8 |
+| FP-9 | Limits per user | FP-5, FP-8, FP-12, FP-14 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7, FP-8, FP-10 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -1015,6 +1023,73 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] The card names the time and the reason after an idle stop.
 - [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
+### FP-9: Limits per user
+
+**Goal:** an admin limits how many workspaces a user has and how much CPU, memory and storage they use in total (US-19, ADR-0026). Users see what they have left, and get a clear message instead of a workspace that does not start. Without a setting nothing changes.
+
+**What counts**
+
+| Limit | Counts |
+| --- | --- |
+| Workspaces | All workspaces of the user, also stopped ones |
+| CPU, memory | Running workspaces, with their Docker sidecars. Stopped ones and backup and restore Jobs do not count |
+| Storage | The sizes of all home volumes, also those of stopped workspaces and retained ones |
+
+**Settings**
+
+- **FP9-F-01** MUST add `spec.limits` to `WorkspaceUser` with the optional fields `workspaces` (0 to 1000; 0 allows none), `cpu`, `memory` and `storage` (greater than 0, CEL).
+- **FP9-F-02** MUST offer the default for all users as the chart value `userLimits` with the same fields, all empty by default, validated by the chart's schema and passed to operator and web UI. `spec.limits`, if present, replaces the default as a whole: a missing field is then unlimited, and an empty block lifts all limits.
+- **FP9-F-03** MUST apply the same rules to every role. Only admins change limits, also their own; users see theirs, but cannot change them. Changes are logged like other user changes.
+
+**Operator**
+
+- **FP9-F-04** MUST reconcile two ResourceQuotas in every user namespace, built by pure builders with names from `internal/naming`: `workspace-limits` with `count/workspaces.ide.appscape.xyz` and `requests.storage`, and `workspace-running` with `requests.cpu` and `requests.memory` for the scope `NotTerminating`. A quota without any limit is removed; a changed limit or default reaches existing users.
+- **FP9-F-05** MUST set `activeDeadlineSeconds` on the pods of backup and restore Jobs, not shorter than the Job's own deadline, so the scope leaves them out: a user at the limit can still back up.
+- **FP9-F-06** MUST NOT stop, change or delete anything because a limit was lowered. A running workspace keeps running until its pod is replaced.
+- **FP9-F-07** MUST report a pod or volume refused by a quota in the workspace's condition as `LimitExceeded`, in plain words: which limit, how much is in use, and what to do. This covers `kubectl`, two requests at the same time, and pods replaced after a limit was lowered.
+
+**Web UI backend**
+
+- **FP9-F-08** MUST calculate limits and use in one shared package (`internal/limits`), used by both binaries. A test compares its CPU and memory of a workspace with the pod the builder creates, with and without Docker.
+- **FP9-F-09** MUST check the limits of the **owner**, also when an admin acts, before it writes and in the preview (`dryRun`): creating (all limits, with a reused retained volume counted once), starting and restarting (CPU, memory), growing storage, and every change that replaces the pod of a running workspace, such as resources, template or image with Docker (CPU, memory). It refuses with `409`, the code `limit_exceeded` and a message with limit, use and demand.
+- **FP9-F-10** MUST always allow stopping, deleting and changes that touch no limit, also while the user is above a limit. A stopped workspace may be changed beyond the free CPU and memory; the check follows at the start.
+- **FP9-F-11** MUST translate a refusal by Kubernetes (`exceeded quota`) into the same code and message, in case two requests pass the check at the same time.
+
+**User interface**
+
+- **FP9-F-12** MUST show users with a limit their use on the **Workspaces** page: workspaces, CPU, memory and storage, each "used of limit", with the share of retained volumes, updated live. Without limits nothing is shown.
+- **FP9-F-13** MUST show in the create wizard and under **Change resources** what is left, and name the limit that stands in the way before the user reaches the preview. If CPU or memory is short, the message says that stopping another workspace helps; for storage it names retained volumes, and for the number of workspaces deleting one.
+- **FP9-F-14** MUST show the message of a refused start on the card and on the start page of FP-7.
+- **FP9-F-15** MUST let admins see use and limits per user on the **Users** page, and choose between **Default of the installation** and **Own limits**, with fields prefilled from the default. Limits below the current use are allowed, with a warning that running workspaces keep running but may not start again.
+
+**Tests and documentation**
+
+- **FP9-F-16** MUST cover the quotas with golden files; the operator with envtests (no limit, default, own limits, changed and removed limits, a refused pod); the API with table-driven tests for every check, including admins acting for others; the UI with Vitest; and create, refusal, stop and start with the end-to-end test against real quotas.
+- **FP9-F-17** MUST document for users what counts and how to free something; for admins the chart values, the exceptions, what lowering a limit does, and that limits reserve nothing: their sum may exceed the cluster.
+
+**Not in this pack:** limits per role or group, limits for GPUs or network traffic, the storage of backups (it is the user's own bucket), queues for waiting workspaces, requests for more by users, and billing.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/me/limits` | Own limits and use: `limits` (a missing field is unlimited), `used`, `retainedStorage` |
+| GET | `/api/admin/users/{owner}/limits` | Admin: the same for a user, for dialogs that act for the owner |
+| GET | `/api/users`, `/api/users/{username}` | Additionally `limits` (own ones or null), `effectiveLimits` and `used` |
+| PATCH | `/api/users/{username}` | Additionally `limits`; `null` returns to the default |
+
+**Acceptance criteria**
+
+- [ ] Without `userLimits` and `spec.limits` there are no ResourceQuotas, and everything behaves as before; the upgrade restarts no workspace.
+- [ ] With a default of two workspaces the third is refused with a clear message, in the UI and with `kubectl`; an exception for one user allows it at once.
+- [ ] A user at the CPU limit cannot start another workspace, sees why, stops one and can then start the other. A workspace with Docker counts with its sidecar.
+- [ ] A user at the CPU and memory limits can still back up. A restore creates a new workspace and needs room for it like any other.
+- [ ] Storage: creating and growing beyond the limit is refused; a retained volume counts, and deleting it frees its share (growing is tried on RKE2, as the StorageClass of kind cannot grow volumes).
+- [ ] Lowering a limit below the use stops nothing. A restart is refused beforehand with the reason, so the workspace keeps running.
+- [ ] An admin who creates or starts a workspace for a user is held to that user's limits.
+- [ ] A pod that a quota refuses shows the reason on the card.
+- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -1065,7 +1140,7 @@ These requirements apply to all feature packs and are checked in every pack.
 
 - **FP-7: Idle shutdown.** Specified in section 6 (ADR-0025).
 - **FP-8: Administration in the UI.** Specified in section 6.
-- **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
+- **FP-9: Limits per user.** Specified in section 6 (ADR-0026).
 - **FP-10: Port forwarding.** Specified in section 6 (a host per port, ADR-0024). Sharing ports with other users or publicly stays in the outlook; before that, a separate registrable domain has to be looked at again.
 - **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
@@ -1147,6 +1222,11 @@ These requirements apply to all feature packs and are checked in every pack.
 | Idle shutdown: work without a browser | Does not count; users raise the timeout or switch it off where the template allows it (FP-7, ADR-0025, the user's choice 2026-12-29) |
 | Idle shutdown: who sets it | The template gives a default and an optional maximum, users choose within them; without a setting nothing stops (FP-7, ADR-0025, the user's choice 2026-12-29) |
 | Opening a stopped workspace | A page with a start button, no automatic start (FP-7, ADR-0025, the user's choice 2026-12-29) |
+| Order after FP-7 | FP-9 limits per user next. The user's choice (2026-12-29) |
+| Limits: CPU and memory | Only running workspaces count; stopped ones do not (FP-9, ADR-0026, the user's choice 2026-12-29) |
+| Limits: where they are set | A default for everyone in the Helm values, exceptions per user by admins on the **Users** page; without a setting nothing is limited (FP-9, ADR-0026, the user's choice 2026-12-29) |
+| Limits: admins | The same rules as for everyone; an admin can change the own limits (FP-9, ADR-0026, the user's choice 2026-12-29) |
+| Limits: retained volumes | Count towards the storage, and the UI names their share (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |
@@ -1176,7 +1256,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - [ ] Which cluster and StorageClass (does it allow volume expansion)? Not needed for 0.1.0. A QA run on an RKE2 test cluster at Infomaniak (OpenStack, Calico, Cinder CSI with volume expansion) passed on 2026-12-08: end-to-end test, network isolation and online volume growth; it is not part of CI. The acceptance of FP-12 ran there on 2026-12-23 (RKE2 v1.37.2, Debian 13, Let's Encrypt certificates): all three end-to-end tests pass, Docker with the chart's TUN device plugin; privileged inner containers are refused there (ADR-0020).
 - [x] Docker inside workspaces (FP-12)? Yes, with Sysbox, see the decisions (2026-12-08); revised to a rootless sidecar with user namespaces (ADR-0020, 2026-12-10).
 - [x] Backups of home volumes (FP-14) before the first productive use? As a platform function with S3 after FP-8 and FP-12, see the decisions (2026-12-08).
-- [ ] Per-user limits (FP-9)?
+- [x] Per-user limits (FP-9)? Yes: number of workspaces, CPU and memory of the running ones, storage; see the decisions (2026-12-29).
 
 ### Notes for Claude Code and other coding agents
 
