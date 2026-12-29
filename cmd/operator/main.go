@@ -23,7 +23,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -36,7 +35,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -56,6 +54,7 @@ import (
 	"github.com/alirionx/ide-workspaces/internal/controller"
 	"github.com/alirionx/ide-workspaces/internal/idle"
 	"github.com/alirionx/ide-workspaces/internal/naming"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 	"github.com/alirionx/ide-workspaces/internal/version"
 	// +kubebuilder:scaffold:imports
 )
@@ -75,11 +74,12 @@ func init() {
 func main() {
 	var metricsAddr, probeAddr string
 	var enableLeaderElection, secureMetrics, enableHTTP2 bool
-	var storageClass, defaultCPU, defaultMemory string
+	var storageClass string
+	var settings platform.Flags
 	var gateway builder.GatewayOptions
 	var backups backupFlags
 	var operatorNamespace, operatorPodLabels string
-	var proxyNamespace, blockedCIDRs, pullSecretNamespace, gitCredentialNamespace, dockerImage, tunResource string
+	var proxyNamespace, pullSecretNamespace, gitCredentialNamespace, dockerImage, tunResource string
 	flag.StringVar(&gateway.BaseDomain, "base-domain", "",
 		"Base domain of the app and workspace hosts, e.g. ide-workspace.example.org (required).")
 	flag.StringVar(&gateway.Name, "gateway-name", "ide-workspaces", "Name of the Gateway the workspace routes attach to.")
@@ -93,9 +93,7 @@ func main() {
 			"empty keeps them out of the workspaces, and none is stopped for being idle.")
 	flag.StringVar(&operatorPodLabels, "operator-pod-labels", "",
 		"Labels that select the operator's pods in --operator-namespace, e.g. app=operator,tier=system.")
-	flag.StringVar(&blockedCIDRs, "egress-blocked-cidrs", defaultBlockedCIDRs,
-		"Comma-separated IPv4 and IPv6 ranges workspaces must not reach (private ranges, pod and service "+
-			"networks, metadata addresses); the API server's addresses are always blocked.")
+	settings.Bind(flag.CommandLine)
 	flag.StringVar(&pullSecretNamespace, "pull-secret-namespace", "",
 		"Namespace of the image repositories' pull Secrets, which are copied into the user namespaces "+
 			"that need them (FP11-F-07); empty disables the copies.")
@@ -126,10 +124,6 @@ func main() {
 			"(FP12-F-03, ADR-0020); empty makes workspaces with Docker fail with DockerUnavailable.")
 	flag.StringVar(&storageClass, "storage-class", "",
 		"StorageClass of new home volumes; empty uses the cluster's default StorageClass.")
-	flag.StringVar(&defaultCPU, "limitrange-default-cpu", "500m",
-		"Default CPU request and limit of containers without resources in user namespaces (LimitRange).")
-	flag.StringVar(&defaultMemory, "limitrange-default-memory", "512Mi",
-		"Default memory request and limit of containers without resources in user namespaces (LimitRange).")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
@@ -146,18 +140,13 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
-	limitRange, err := parseLimitRange(defaultCPU, defaultMemory)
+	defaults, err := settings.Values()
 	if err != nil {
-		setupLog.Error(err, "Invalid LimitRange flags")
+		setupLog.Error(err, "Invalid settings")
 		os.Exit(1)
 	}
 	if err := validateGateway(gateway); err != nil {
 		setupLog.Error(err, "Invalid Gateway flags")
-		os.Exit(1)
-	}
-	blocked, err := parseCIDRs(blockedCIDRs)
-	if err != nil {
-		setupLog.Error(err, "Invalid --egress-blocked-cidrs")
 		os.Exit(1)
 	}
 	operatorPods, err := parseOperatorPods(operatorNamespace, operatorPodLabels)
@@ -202,14 +191,13 @@ func main() {
 	}
 
 	if err := (&controller.WorkspaceUserReconciler{
-		Client:     mgr.GetClient(),
-		APIReader:  mgr.GetAPIReader(),
-		LimitRange: limitRange,
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+		Defaults:  defaults,
 		Network: builder.NetworkPolicyInput{
 			Gateway:        gateway,
 			ProxyNamespace: proxyNamespace,
 			Operator:       operatorPods,
-			BlockedCIDRs:   blocked,
 		},
 		PullSecretNamespace:    pullSecretNamespace,
 		GitCredentialNamespace: gitCredentialNamespace,
@@ -265,12 +253,6 @@ func main() {
 	}
 }
 
-// defaultBlockedCIDRs are the ranges workspaces must not reach by default (FP3-F-06): private
-// ranges (RFC 1918, which usually hold pod, service and node networks), carrier-grade NAT,
-// loopback, link-local (cloud metadata at 169.254.169.254) and their IPv6 counterparts.
-const defaultBlockedCIDRs = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16," +
-	"fc00::/7,fe80::/10,::1/128"
-
 // managedOnly limits the cache of the child resource kinds to objects the operator manages, so it
 // does not hold every Deployment, Pod, Service, volume and namespace of the cluster. EndpointSlices are
 // only read for the API server (namespace default, where the chart grants the right). Secrets are
@@ -289,6 +271,7 @@ func managedOnly(secretNamespaces ...string) map[client.Object]cache.ByObject {
 		&corev1.Secret{}:                secrets,
 		&corev1.Namespace{}:             managed,
 		&corev1.LimitRange{}:            managed,
+		&corev1.ResourceQuota{}:         managed,
 		&corev1.PersistentVolumeClaim{}: managed,
 		&corev1.Service{}:               managed,
 		&appsv1.Deployment{}:            managed,
@@ -333,29 +316,6 @@ func parseOperatorPods(namespace, podLabels string) (builder.PodSelection, error
 	return builder.PodSelection{Namespace: namespace, Labels: set}, nil
 }
 
-// parseCIDRs parses a comma-separated list of IPv4 and IPv6 ranges.
-func parseCIDRs(list string) ([]netip.Prefix, error) {
-	var out []netip.Prefix
-	for field := range strings.SplitSeq(list, ",") {
-		field = strings.TrimSpace(field)
-		if field == "" {
-			continue
-		}
-		p, err := netip.ParsePrefix(field)
-		if err != nil {
-			return nil, err
-		}
-		if p.Bits() == 0 {
-			// A NetworkPolicy exception cannot hold a whole address family; it would be dropped
-			// silently and leave the range open (FP6-F-05).
-			return nil, fmt.Errorf("%s covers a whole address family, which a NetworkPolicy exception "+
-				"cannot block; list narrower ranges", p)
-		}
-		out = append(out, p)
-	}
-	return out, nil
-}
-
 // backupFlags are the flags of the backups (FP14-F-13).
 type backupFlags struct {
 	credentialNamespace, image, resources, allowedCIDRs, caFile string
@@ -380,20 +340,8 @@ func (f backupFlags) options() (builder.BackupOptions, error) {
 			"and one of them must be positive")
 	}
 	var err error
-	if out.AllowedCIDRs, err = parseCIDRs(f.allowedCIDRs); err != nil {
+	if out.AllowedCIDRs, err = platform.ParseCIDRs(strings.Split(f.allowedCIDRs, ",")); err != nil {
 		return out, fmt.Errorf("--backup-allowed-cidrs: %w", err)
 	}
 	return out, nil
-}
-
-func parseLimitRange(cpu, memory string) (builder.LimitRangeOptions, error) {
-	c, err := resource.ParseQuantity(cpu)
-	if err != nil {
-		return builder.LimitRangeOptions{}, err
-	}
-	m, err := resource.ParseQuantity(memory)
-	if err != nil {
-		return builder.LimitRangeOptions{}, err
-	}
-	return builder.LimitRangeOptions{DefaultCPU: c, DefaultMemory: m}, nil
 }

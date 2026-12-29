@@ -141,6 +141,52 @@ spec:
                 format: email
                 maxLength: 254
                 type: string
+              limits:
+                description: |-
+                  limits replaces the default limits of the installation for this user as a whole; an empty
+                  block lifts all limits (FP9-F-01, FP9-F-02, ADR-0026).
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu is the total of the running workspaces with their
+                      Docker sidecars, in cores.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: cpu must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory is the total of the running workspaces with
+                      their Docker sidecars, e.g. 16Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: memory must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  storage:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: storage is the total size of all home volumes, also
+                      retained ones, e.g. 100Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: storage must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  workspaces:
+                    description: workspaces is the number of workspaces, also stopped
+                      ones; 0 allows none.
+                    format: int32
+                    maximum: 1000
+                    minimum: 0
+                    type: integer
+                type: object
               role:
                 default: user
                 description: role is user, image-maintainer or admin; roles are managed

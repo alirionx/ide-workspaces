@@ -32,3 +32,10 @@ resources:
   kind: Workspace
   path: github.com/alirionx/ide-workspaces/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+  domain: appscape.xyz
+  group: ide
+  kind: PlatformSettings
+  path: github.com/alirionx/ide-workspaces/api/v1alpha1
+  version: v1alpha1

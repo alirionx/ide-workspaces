@@ -31,6 +31,7 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/gitcred"
+	"github.com/alirionx/ide-workspaces/internal/limits"
 )
 
 // update rewrites the golden files: go test ./internal/builder -update
@@ -102,6 +103,68 @@ func TestLimitRange_FP2_F_01(t *testing.T) {
 		DefaultCPU:    resource.MustParse("500m"),
 		DefaultMemory: resource.MustParse("512Mi"),
 	}))
+}
+
+func TestQuotas_FP9_F_04(t *testing.T) {
+	all := idev1alpha1.UserLimits{
+		Workspaces: new(int32(5)), CPU: new(resource.MustParse("8")),
+		Memory: new(resource.MustParse("16Gi")), Storage: new(resource.MustParse("100Gi")),
+	}
+	golden(t, "quota-limits", LimitsQuota(user(), all))
+	golden(t, "quota-running", RunningQuota(user(), all))
+	if q := LimitsQuota(user(), idev1alpha1.UserLimits{CPU: all.CPU, Memory: all.Memory}); q != nil {
+		t.Errorf("LimitsQuota without its limits = %+v", q)
+	}
+	if q := RunningQuota(user(), idev1alpha1.UserLimits{Workspaces: all.Workspaces, Storage: all.Storage}); q != nil {
+		t.Errorf("RunningQuota without its limits = %+v", q)
+	}
+	// "No workspaces" is a limit, not a missing one.
+	none := LimitsQuota(user(), idev1alpha1.UserLimits{Workspaces: new(int32(0))})
+	if none == nil {
+		t.Fatal("LimitsQuota for no workspaces is missing")
+	}
+	if count, ok := (*none.Spec.Hard)[limits.CountWorkspaces]; !ok || !count.IsZero() {
+		t.Errorf("LimitsQuota for no workspaces = %+v", *none.Spec.Hard)
+	}
+}
+
+// TestWorkspaceResources_FP9_F_08 compares the shared calculation with the pod Kubernetes counts:
+// containers and native sidecars run together; an init container needs its part only before.
+func TestWorkspaceResources_FP9_F_08(t *testing.T) {
+	for _, docker := range []*idev1alpha1.DockerSpec{nil, {CPU: resource.MustParse("2"), Memory: resource.MustParse("4Gi")}} {
+		ws := workspace()
+		ws.Spec.GitRepo, ws.Spec.DotfilesRepo = "https://github.com/example/backend.git", "https://github.com/example/dotfiles.git"
+		ws.Spec.Docker = docker
+		pod := Deployment(ws, DeploymentInput{BaseDomain: "ide.example.org", OwnerActive: true,
+			DockerImage: "dockerd:test", TunResource: "devic.es/tun"}).Spec.Template.Spec
+		sum := func(name corev1.ResourceName) (total resource.Quantity) {
+			for _, c := range pod.Containers {
+				total.Add((*c.Resources.Requests)[name])
+			}
+			var sidecars, peak resource.Quantity
+			for _, c := range pod.InitContainers {
+				request := (*c.Resources.Requests)[name]
+				if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+					sidecars.Add(request)
+					total.Add(request)
+				} else {
+					request.Add(sidecars)
+					if request.Cmp(peak) > 0 {
+						peak = request
+					}
+				}
+			}
+			if peak.Cmp(total) > 0 {
+				return peak
+			}
+			return total
+		}
+		cpu, memory := limits.WorkspaceResources(&ws.Spec)
+		if podCPU, podMemory := sum(corev1.ResourceCPU), sum(corev1.ResourceMemory); cpu.Cmp(podCPU) != 0 || memory.Cmp(podMemory) != 0 {
+			t.Errorf("docker %v: calculated %s and %s, the pod requests %s and %s", docker != nil,
+				cpu.String(), memory.String(), podCPU.String(), podMemory.String())
+		}
+	}
 }
 
 func TestHomePVC_FP2_F_04(t *testing.T) {

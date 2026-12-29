@@ -28,6 +28,7 @@ spec:
         ide.appscape.xyz/backup-workspace: backend
         ide.appscape.xyz/user: alice
     spec:
+      activeDeadlineSeconds: 7260
       automountServiceAccountToken: false
       containers:
       - command:

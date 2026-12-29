@@ -88,6 +88,10 @@ const (
 	LimitRangeName = "workspace-defaults"
 	// NetworkPolicyName is the NetworkPolicy that isolates every user namespace (FP3-F-06).
 	NetworkPolicyName = "workspace-isolation"
+	// LimitsQuotaName is the ResourceQuota for the number of workspaces and the storage of a user,
+	// RunningQuotaName the one for CPU and memory of the running workspaces (FP9-F-04, ADR-0026).
+	LimitsQuotaName  = "workspace-limits"
+	RunningQuotaName = "workspace-running"
 	// BackupNetworkPolicyName is the NetworkPolicy that opens private S3 servers for backup Jobs
 	// (FP14-F-13).
 	BackupNetworkPolicyName = "backup-jobs"

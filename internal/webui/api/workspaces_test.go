@@ -174,6 +174,8 @@ func newWorkspaceEnv(t *testing.T) (*env, *Hub) {
 	a := NewWorkspaces(store, svc, hub, testBase, log)
 	a.now = func() time.Time { return time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC) }
 	a.Register(e.mux)
+	NewUsers(store, svc, log).Register(e.mux)
+	NewSettings(store, svc, testOIDC, log).Register(e.mux)
 	return e, hub
 }
 

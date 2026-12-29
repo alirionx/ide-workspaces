@@ -487,3 +487,60 @@ func TestImageMaintainerRole_FP11_F_01(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = k8s.Delete(ctx, user) })
 }
+
+// TestLimitsAndSettings_FP9_F_01 checks the bounds of the limits and of the PlatformSettings.
+func TestLimitsAndSettings_FP9_F_01(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+	user := func(name string, limits map[string]any) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": idev1alpha1.GroupVersion.String(), "kind": "WorkspaceUser",
+			"metadata": map[string]any{"name": name},
+			"spec": map[string]any{"limits": limits, "auth": map[string]any{"type": "local",
+				"local": map[string]any{"passwordSecretRef": map[string]any{"name": "user-" + name + "-password"}}}},
+		}}
+	}
+	settings := func(name string, spec map[string]any) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": idev1alpha1.GroupVersion.String(), "kind": "PlatformSettings",
+			"metadata": map[string]any{"name": name}, "spec": spec,
+		}}
+	}
+	blocked := func(cidrs ...any) map[string]any {
+		return map[string]any{"egress": map[string]any{"blockedCIDRs": cidrs}}
+	}
+	for _, tt := range []struct {
+		name    string
+		obj     *unstructured.Unstructured
+		wantErr string
+	}{
+		{name: "all limits", obj: user("limall", map[string]any{"workspaces": int64(0), "cpu": "8", "memory": "16Gi", "storage": "100Gi"})},
+		{name: "no limits", obj: user("limnone", map[string]any{})},
+		{name: "negative count", obj: user("limneg", map[string]any{"workspaces": int64(-1)}), wantErr: "workspaces"},
+		{name: "count too high", obj: user("limhigh", map[string]any{"workspaces": int64(1001)}), wantErr: "workspaces"},
+		{name: "no CPU", obj: user("limcpu", map[string]any{"cpu": "0"}), wantErr: "cpu must be greater than 0"},
+		{name: "no storage", obj: user("limstore", map[string]any{"storage": "0"}), wantErr: "storage must be greater than 0"},
+		{name: "other name", obj: settings("other", map[string]any{}), wantErr: "named default"},
+		{name: "empty settings", obj: settings("default", map[string]any{})},
+		{name: "empty list", obj: settings("default", map[string]any{"egress": map[string]any{}})},
+		{name: "networks", obj: settings("default", blocked("10.0.0.0/8", "fc00::/7", "192.0.2.1/32"))},
+		{name: "duplicate", obj: settings("default", blocked("10.0.0.0/8", "10.0.0.0/8")), wantErr: "Duplicate"},
+		{name: "host bits", obj: settings("default", blocked("10.0.0.1/8")), wantErr: "canonical form"},
+		{name: "no range", obj: settings("default", blocked("10.0.0.1")), wantErr: "canonical form"},
+		{name: "whole family", obj: settings("default", blocked("0.0.0.0/0")), wantErr: "whole address family"},
+		{name: "container defaults", obj: settings("default", map[string]any{"containerDefaults": map[string]any{"cpu": "1", "memory": "1Gi"}})},
+		{name: "half defaults", obj: settings("default", map[string]any{"containerDefaults": map[string]any{"cpu": "1"}}), wantErr: "memory"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := k8s.Create(ctx, tt.obj)
+			if err == nil {
+				if derr := k8s.Delete(ctx, tt.obj); derr != nil {
+					t.Fatal(derr)
+				}
+			}
+			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("create = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}

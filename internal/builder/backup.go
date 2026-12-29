@@ -285,6 +285,9 @@ func BackupJob(in BackupJobInput, opts BackupOptions) *batchv1ac.JobApplyConfigu
 		WithVolumeMounts(corev1ac.VolumeMount().WithName(tmpVolume).WithMountPath(tmpDir))
 	pod := corev1ac.PodSpec().
 		WithRestartPolicy(corev1.RestartPolicyNever).
+		// A deadline of its own takes the pod out of the quota of running workspaces, so users at
+		// their limit can still back up (FP9-F-05). The Job's deadline ends it first.
+		WithActiveDeadlineSeconds(int64((opts.Timeout + time.Minute).Seconds())).
 		WithAutomountServiceAccountToken(false).
 		WithEnableServiceLinks(false).
 		WithSecurityContext(podSecurityContext()).

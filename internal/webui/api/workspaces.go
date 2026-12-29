@@ -75,6 +75,7 @@ func (a *Workspaces) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/volumes", s(a.listVolumes))
 	mux.Handle("DELETE /api/volumes/{name}", s(a.deleteVolume))
 	mux.Handle("GET /api/events", s(a.events))
+	mux.Handle("GET /api/me/limits", s(a.limits))
 
 	mux.Handle("GET /api/admin/workspaces", admin(a.listAll))
 	mux.Handle("GET /api/admin/templates", admin(a.listAdminTemplates))
@@ -90,6 +91,7 @@ func (a *Workspaces) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/admin/users/{owner}/workspaces/{name}", of(a.delete))
 	mux.Handle("GET /api/admin/users/{owner}/workspaces/{name}/diagnostics", of(a.diagnostics))
 	mux.Handle("GET /api/admin/users/{owner}/workspaces/{name}/yaml", of(a.yaml))
+	mux.Handle("GET /api/admin/users/{owner}/limits", of(a.limits))
 	mux.Handle("GET /api/admin/users/{owner}/volumes", of(a.listVolumes))
 	mux.Handle("DELETE /api/admin/users/{owner}/volumes/{name}", of(a.deleteVolume))
 }
@@ -426,14 +428,17 @@ func (a *Workspaces) get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// writeError answers a missing user with 404, a forbidden action with 403, a refused value with 422, a conflicting state with
-// 409 and everything else as a Kubernetes error.
+// writeError answers a missing user with 404, a forbidden action with 403, a refused value with 422,
+// a conflicting state or an exceeded limit with 409 and everything else as a Kubernetes error.
 func (a *Workspaces) writeError(w http.ResponseWriter, what string, err error) {
 	var invalid invalidError
 	var conflict conflictError
 	var missing notFoundError
 	var forbidden forbiddenError
+	var limit limitError
 	switch {
+	case errors.As(err, &limit):
+		httpx.WriteError(w, http.StatusConflict, httpx.CodeLimitExceeded, limit.msg)
 	case errors.As(err, &forbidden):
 		httpx.WriteError(w, http.StatusForbidden, httpx.CodeForbidden, forbidden.msg)
 	case errors.As(err, &missing):
@@ -532,6 +537,10 @@ func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
 	if volume != nil && !req.AdoptVolume && !dryRun {
 		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, "a home volume of an earlier workspace "+req.Name+
 			" was kept; reuse it or delete it under retained volumes first")
+		return
+	}
+	if err := a.checkUserLimits(r.Context(), nil, ws, false); err != nil {
+		a.writeError(w, what, err)
 		return
 	}
 	if err := a.store.CreateWorkspace(r.Context(), ws, dryRun); err != nil {
@@ -715,6 +724,9 @@ func (a *Workspaces) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := a.applyChanges(r, ws, &req)
+	if err == nil {
+		err = a.checkUserLimits(r.Context(), ws, d, false)
+	}
 	if err != nil {
 		a.writeError(w, what, err)
 		return
@@ -912,7 +924,13 @@ func (a *Workspaces) restart(w http.ResponseWriter, r *http.Request) {
 		d.Annotations = map[string]string{}
 	}
 	d.Annotations[idev1alpha1.AnnotationRestartRequestedAt] = a.now().UTC().Format(time.RFC3339Nano)
-	a.apply(w, r, ws, d, "restarting the workspace "+ws.Name, "Workspace restarted")
+	what := "restarting the workspace " + ws.Name
+	if err := a.checkUserLimits(r.Context(), ws, d, true); err != nil {
+		// The workspace keeps running; without this check its new pod would be refused.
+		a.writeError(w, what, err)
+		return
+	}
+	a.apply(w, r, ws, d, what, "Workspace restarted")
 }
 
 // delete deletes a workspace; with deleteData=true its home volume as well, otherwise the operator

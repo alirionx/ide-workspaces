@@ -35,7 +35,7 @@ All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-web
 `-devbox-base`); no pull secret is needed.
 
 Each user gets a namespace `ws-<username>`. The operator creates it together with a NetworkPolicy
-and a LimitRange. Each workspace in it consists of a PersistentVolumeClaim for the home directory,
+and a LimitRange, and with [limits](#limits-per-user) ResourceQuotas. Each workspace in it consists of a PersistentVolumeClaim for the home directory,
 a Deployment, a Service and an HTTPRoute.
 
 ## Prerequisites
@@ -190,6 +190,8 @@ mistyped keys. Settings worth reviewing:
   private ranges, which usually hold the pod, service and node networks. Add yours if they lie
   outside them. The API server is always blocked. **If your nodes have public addresses**, add
   them too (as `/32`), or workspaces can reach the kubelet and NodePorts there (ADR-0015).
+- `userLimits`: how many workspaces, CPU, memory and storage a user may have in total (see
+  [Limits per user](#limits-per-user)). Empty by default, so nothing is limited.
 - `workspaceTemplates`: the templates users choose from (see [Templates](#templates)).
 - `gateway.workspaces.maxStreamDuration`: open editors and terminals reconnect, and pass the access
   check again, after this time (default 12 h).
@@ -370,6 +372,81 @@ minutes from 5 to 10080 (7 days):
 The operator asks code-server in every workspace with a timeout once a minute. For that, the
 NetworkPolicy of the user namespaces admits the operator's pods to port 8080 (ADR-0025). If a
 workspace does not answer, it is **not** stopped, and its card says that its last use is unknown.
+
+## Limits per user
+
+Admins can limit how many workspaces a user has and how much CPU, memory and storage they use in
+total. Without a setting nothing is limited.
+
+| Limit | What counts |
+| --- | --- |
+| Workspaces | All workspaces of the user, also stopped ones |
+| CPU, memory | Running workspaces, with their [Docker](#docker-in-workspaces) sidecars. Stopped ones and backups do not count |
+| Storage | The sizes of all home volumes, also those of stopped workspaces and retained ones |
+
+For users: the **Workspaces** page shows what is in use of each limit. The create wizard and **Change
+resources** show what is left. If a limit is in the way:
+
+- **CPU or memory:** stop another workspace, or choose less. Restoring a backup creates a workspace
+  and needs room like any other.
+- **Storage:** delete a retained volume, or a workspace together with its data.
+- **Workspaces:** delete one. Its home volume can be kept, but still counts as storage.
+
+For admins:
+
+- `userLimits` in the Helm values is the default for all users, admins included. The
+  [Settings](#settings-in-the-ui) page can override it.
+
+  ```yaml
+  userLimits:
+    workspaces: 5      # 0 allows none
+    cpu: "8"
+    memory: 16Gi
+    storage: 100Gi     # leave a field out for no limit
+  ```
+
+- Exceptions: **Users → Edit → Own limits**. They replace the default as a whole, so an empty field
+  is unlimited for this user. The page also shows what every user has in use.
+- **Lowering a limit stops nothing.** Workspaces keep running, but a user above the limit cannot
+  start or restart one until there is room. If Kubernetes replaces a pod by itself, e.g. because a
+  node fails, the new pod is refused, and the card says why.
+- **Limits reserve nothing.** Their sum over all users may exceed the cluster. A workspace within its
+  limits can still wait for a node with free resources.
+
+Kubernetes enforces the limits with the ResourceQuotas `workspace-limits` and `workspace-running` in
+every user namespace, so they also hold for `kubectl`:
+
+```bash
+kubectl -n ws-alice describe resourcequota
+```
+
+## Settings in the UI
+
+The page **Settings**, for admins only, changes some Helm values without an upgrade (ADR-0027):
+
+| Setting | Helm value |
+| --- | --- |
+| Default limits per user | `userLimits` |
+| Blocked networks | `operator.egressBlockedCIDRs` |
+| Defaults of containers | `operator.limitRange` |
+
+- **A value changed here wins over Helm**, also after an upgrade, until **Reset to the Helm value**.
+  The page shows for each setting where its value comes from. With `kubectl`:
+
+  ```bash
+  kubectl get platformsettings default -o yaml   # "not found": everything comes from Helm
+  ```
+
+- Changes apply within seconds to all users. No workspace restarts.
+- **Removing a blocked network opens it for every workspace of every user**, at once. The defaults
+  protect the pods, services and nodes of the cluster, your internal network, and the metadata
+  address of the cloud (`169.254.169.254`), which may hand out credentials. The page therefore asks
+  for a confirmation. The API server stays blocked in any case.
+- The defaults of containers hardly matter: workspaces and backups set their own resources.
+- OIDC is shown, but can be changed in the Helm values only. The client secret is never shown.
+- Every change is in the web UI's log ("Setting changed") with the admin, the old and the new value.
+
+Whoever takes over an admin account can open these networks. Keep the number of admins small.
 
 ## Docker in workspaces
 
@@ -755,6 +832,8 @@ What an upgrade does:
   listen on `localhost` are reached at their [port's address](#ports).
 - [Idle timeouts](#stopping-unused-workspaces) (FP-7) stop nothing until a template or a user sets
   one. The NetworkPolicy of every user namespace gets a rule for the operator; no workspace restarts.
+- [Limits](#limits-per-user) (FP-9) apply only after you set some. No workspace restarts. Existing
+  users above a new limit keep what they have.
 - Home volumes are never deleted or shrunk by an upgrade.
 
 ## Uninstalling
@@ -822,9 +901,11 @@ Then:
 | A port of a workspace does not open | The table in [Ports](#ports) |
 | A workspace stops by itself | Its idle timeout: the card shows the time and the stop, see [Stopping unused workspaces](#stopping-unused-workspaces) |
 | A card says that it is unknown when the workspace was last used | The operator cannot ask code-server. *Did not answer*: the NetworkPolicy `workspace-isolation` lacks the rule for the operator (flags `--operator-namespace` and `--operator-pod-labels`), or another policy blocks port 8080. *Does not contain its last use*: the image runs another version of code-server; build it on the current base image |
+| A workspace is *Failed* with "limit is …" (`LimitExceeded`) | The limits of its user, see [Limits per user](#limits-per-user). Stop another workspace, then restart this one to skip the wait for the next attempt |
+| A changed `userLimits`, `operator.egressBlockedCIDRs` or `operator.limitRange` has no effect | It was changed on the **Settings** page, which wins until it is reset, see [Settings in the UI](#settings-in-the-ui) |
 | A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: the **CA certificate** of the target, or `backups.caSecret` for all users |
 | `docker: command not found` in a workspace with Docker | Its image builds on a base image older than the Docker support, such as `0.1.0`. Edit the image on the **Images** page: a newer **Base image** and a new version. After the build use it in the template, then **Update from the template** on the workspace |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
 | A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |
-| A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` (public node addresses are not blocked by default) |
+| A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from the blocked networks (**Settings** page or `operator.egressBlockedCIDRs`; public node addresses are not blocked by default) |
 | A user's namespace is not ready (`NamespaceConflict`) | A namespace `ws-<username>` exists that ide-workspaces did not create; the operator leaves it alone. Delete or rename it, or delete the user and choose another name |

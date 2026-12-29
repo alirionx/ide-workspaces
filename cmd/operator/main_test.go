@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 
 	"github.com/alirionx/ide-workspaces/internal/builder"
 	"github.com/alirionx/ide-workspaces/internal/naming"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 )
 
 func TestParseCIDRs_FP3_F_06(t *testing.T) {
@@ -34,7 +36,7 @@ func TestParseCIDRs_FP3_F_06(t *testing.T) {
 		want    int
 		wantErr bool
 	}{
-		{in: defaultBlockedCIDRs, want: 9},
+		{in: platform.DefaultBlockedCIDRs, want: 9},
 		{in: " 10.0.0.0/8 , ,fd00::/8 ", want: 2},
 		{in: "", want: 0},
 		{in: "10.0.0.0", wantErr: true},
@@ -43,7 +45,7 @@ func TestParseCIDRs_FP3_F_06(t *testing.T) {
 		{in: "10.0.0.0/8,::/0", wantErr: true},
 	}
 	for _, tt := range tests {
-		got, err := parseCIDRs(tt.in)
+		got, err := platform.ParseCIDRs(strings.Split(tt.in, ","))
 		if (err != nil) != tt.wantErr {
 			t.Errorf("parseCIDRs(%q) error = %v, wantErr %v", tt.in, err, tt.wantErr)
 			continue

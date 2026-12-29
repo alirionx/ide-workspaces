@@ -1,0 +1,146 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: platformsettings.ide.appscape.xyz
+spec:
+  group: ide.appscape.xyz
+  names:
+    kind: PlatformSettings
+    listKind: PlatformSettingsList
+    plural: platformsettings
+    singular: platformsettings
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          PlatformSettings are the settings of the platform that admins change in the UI; there is at most
+          one, named default. The chart never creates it (FP-9, ADR-0027).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec holds the changed settings.
+            properties:
+              containerDefaults:
+                description: containerDefaults replaces the Helm value operator.limitRange.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu in cores, e.g. "500m".
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: cpu must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory, e.g. 512Mi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: memory must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                required:
+                - cpu
+                - memory
+                type: object
+              egress:
+                description: egress replaces the Helm value operator.egressBlockedCIDRs.
+                properties:
+                  blockedCIDRs:
+                    description: |-
+                      blockedCIDRs are IPv4 and IPv6 ranges in canonical form; the API server's addresses are
+                      always blocked besides them. An empty list blocks nothing else.
+                    items:
+                      maxLength: 43
+                      type: string
+                      x-kubernetes-validations:
+                      - message: must be an IP range in canonical form, e.g. 10.0.0.0/8,
+                          and not a whole address family
+                        rule: isCIDR(self) && string(cidr(self).masked()) == self
+                          && cidr(self).prefixLength() > 0
+                    maxItems: 100
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
+              userLimits:
+                description: userLimits replaces the Helm value userLimits, the default
+                  of users without own limits.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: cpu is the total of the running workspaces with their
+                      Docker sidecars, in cores.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: cpu must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: memory is the total of the running workspaces with
+                      their Docker sidecars, e.g. 16Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: memory must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  storage:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: storage is the total size of all home volumes, also
+                      retained ones, e.g. 100Gi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: storage must be greater than 0
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
+                  workspaces:
+                    description: workspaces is the number of workspaces, also stopped
+                      ones; 0 allows none.
+                    format: int32
+                    maximum: 1000
+                    minimum: 0
+                    type: integer
+                type: object
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: there is only one PlatformSettings, named default
+          rule: self.metadata.name == 'default'
+    served: true
+    storage: true
+    subresources: {}

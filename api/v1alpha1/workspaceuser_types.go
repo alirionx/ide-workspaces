@@ -76,6 +76,11 @@ type WorkspaceUserSpec struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://') && isURL(self)",message="dotfilesRepo must be an https URL"
 	DotfilesRepo string `json:"dotfilesRepo,omitempty"`
+
+	// limits replaces the default limits of the installation for this user as a whole; an empty
+	// block lifts all limits (FP9-F-01, FP9-F-02, ADR-0026).
+	// +optional
+	Limits *UserLimits `json:"limits,omitempty"`
 }
 
 // UserAuth is the auth source of a user; exactly the block matching type is set.

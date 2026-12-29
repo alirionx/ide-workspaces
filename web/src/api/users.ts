@@ -1,6 +1,7 @@
 // User administration for admins (FP4-F-12).
 import type { AuthType, Role } from './auth';
 import { getJSON, request } from './client';
+import type { Limits, Used } from './limits';
 
 export interface User {
   username: string;
@@ -16,6 +17,10 @@ export interface User {
   dotfilesRepo?: string;
   lastLogin?: string;
   createdAt: string;
+  // The user's own limits, null while the default applies (FP9-F-15).
+  limits: Limits | null;
+  effectiveLimits: Limits;
+  used: Used;
 }
 
 export interface CreateUserRequest {
@@ -31,6 +36,8 @@ export interface UpdateUserRequest {
   email?: string;
   role?: Role;
   disabled?: boolean;
+  // Replaces the own limits as a whole; null returns to the default.
+  limits?: Limits | null;
 }
 
 const path = (username: string) => `/api/users/${encodeURIComponent(username)}`;

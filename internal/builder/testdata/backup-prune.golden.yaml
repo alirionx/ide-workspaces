@@ -25,6 +25,7 @@ spec:
         ide.appscape.xyz/backup-job: prune
         ide.appscape.xyz/user: alice
     spec:
+      activeDeadlineSeconds: 7260
       automountServiceAccountToken: false
       containers:
       - command:

@@ -8,10 +8,13 @@ import {
   type UpdateWorkspaceRequest,
   type Workspace,
 } from '../../api/workspaces';
+import { limitsApi, type LimitsInfo } from '../../api/limits';
 import { useWorkspacesStore } from '../../stores/workspaces';
 import BackupContents from '../backups/BackupContents.vue';
 import ScheduleFields from '../backups/ScheduleFields.vue';
 import ErrorAlert from '../ErrorAlert.vue';
+import LimitsHint from '../limits/LimitsHint.vue';
+import { parseQuantity, podAmounts, type Amounts } from '../limits/limits';
 import { idleChoice } from './idle';
 import IdleField from './IdleField.vue';
 import { dockerLabel, sameDocker } from './phase';
@@ -25,7 +28,8 @@ export type ChangeMode = 'resources' | 'image' | 'template' | 'settings' | 'back
 // Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
 // (NF-09). Resize (FP5-F-06), update from the template and template switch (FP5-F-05, with the
 // template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08, the
-// time without use, FP7-F-13), backup schedule (FP14-F-07).
+// time without use, FP7-F-13), backup schedule (FP14-F-07). What is left of the owner's limits shows
+// before the review (FP9-F-13).
 const open = defineModel<boolean>({ required: true });
 // owner: change another user's workspace through the admin routes (FP8-F-03).
 const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode; owner?: string }>();
@@ -83,6 +87,7 @@ watch(open, async (value) => {
   idleMinutes.value = ws.value.idleTimeoutMinutes;
   schedule.value = { ...(ws.value.backupSchedule ?? { frequency: 'off', hour: 3, weekday: 0 }) };
   storageExpandable.value = true;
+  void loadLimits();
   try {
     await store.loadTemplates();
     idleMinutes.value = idleChoice(ws.value.idleTimeoutMinutes, currentTemplate.value?.idleTimeout);
@@ -121,6 +126,32 @@ const restarts = computed(() => {
     resources.value.memory !== ws.value.resources.memory
   );
 });
+
+// What the change needs of the owner's limits, and what the workspace has now (FP9-F-13).
+const limits = ref<LimitsInfo | null>(null);
+const showLimits = computed(() => ['resources', 'image', 'template'].includes(props.mode));
+const own = computed((): Partial<Amounts> =>
+  ws.value?.running ? podAmounts(ws.value.resources, ws.value.docker) : {},
+);
+const need = computed((): Partial<Amounts> => {
+  if (!ws.value) return {};
+  const grown =
+    (parseQuantity(resources.value.storage) ?? 0) -
+    (parseQuantity(ws.value.resources.storage) ?? 0);
+  // A stopped workspace takes CPU and memory only at its next start (FP9-F-10).
+  if (!restarts.value) return { storage: grown };
+  const docker = props.mode === 'resources' ? ws.value.docker : targetTemplate.value?.docker;
+  return { ...podAmounts(resources.value, docker), storage: grown };
+});
+
+async function loadLimits(): Promise<void> {
+  limits.value = null;
+  try {
+    limits.value = await limitsApi.get(props.owner);
+  } catch {
+    // The server checks the limits in the preview.
+  }
+}
 
 const storageLocked = computed(() =>
   storageExpandable.value
@@ -226,6 +257,15 @@ async function apply(): Promise<void> {
               them.
             </template>
           </v-alert>
+
+          <LimitsHint
+            v-if="showLimits"
+            :info="limits"
+            :need="need"
+            :own="own"
+            :owner="owner"
+            class="mt-4"
+          />
 
           <template v-if="mode === 'backup'">
             <ScheduleFields v-model="schedule" />

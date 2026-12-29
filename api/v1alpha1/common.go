@@ -92,6 +92,9 @@ const (
 	// ReasonPodCreationFailed: the ReplicaSet cannot create the pod, e.g. refused by an admission
 	// check (ADR-0018).
 	ReasonPodCreationFailed = "PodCreationFailed"
+	// ReasonLimitExceeded: a quota refuses the pod or the home volume, because its user is at a
+	// limit (FP9-F-07, ADR-0026).
+	ReasonLimitExceeded = "LimitExceeded"
 	// ReasonWaitingForPodSecurity: a workspace with Docker waits until its namespace enforces the
 	// Pod Security level its sidecar needs (FP12-F-03, ADR-0020).
 	ReasonWaitingForPodSecurity = "WaitingForPodSecurity"

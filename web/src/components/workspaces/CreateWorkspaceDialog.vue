@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import type { Backup } from '../../api/backups';
+import { ApiError } from '../../api/client';
+import { limitsApi, type LimitsInfo } from '../../api/limits';
 import { usersApi } from '../../api/users';
 import { useAuthStore } from '../../stores/auth';
 import {
@@ -13,6 +15,8 @@ import {
 import { useWorkspacesStore } from '../../stores/workspaces';
 import { backupTime, formatSize, formatTime, restoreStorage } from '../backups/backups';
 import ErrorAlert from '../ErrorAlert.vue';
+import LimitsHint from '../limits/LimitsHint.vue';
+import { parseQuantity, podAmounts, shortages, type Amounts } from '../limits/limits';
 import IdleField from './IdleField.vue';
 import ResourceFields from './ResourceFields.vue';
 import { dotfilesPlaceholder, dotfilesRule, gitRepoPlaceholder, gitRepoRule } from './repoUrl';
@@ -24,7 +28,8 @@ const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 // Workspace. Admins may create the workspace for another user (FP8-F-04). The dotfiles repository
 // is prefilled with the owner's setting (FP12-F-08); a template with Docker is pointed out
 // (FP12-F-06). A restore fills the new home volume from a backup (FP14-F-10). The time without use
-// starts with the template's default (FP7-F-13).
+// starts with the template's default (FP7-F-13). What is left of the owner's limits, and the one in
+// the way, shows before the review (FP9-F-13).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{
   // Reuse the retained volume of this name (FP5-F-09).
@@ -84,6 +89,39 @@ const api = computed(() => workspacesApiFor(chosenOwner.value ?? undefined));
 // Deprecated templates are not offered (FP8-F-09).
 const offered = computed(() => store.templates.filter((t) => !t.deprecated));
 const ownerMissing = computed(() => !!props.chooseOwner && !chosenOwner.value);
+
+// The limits of the owner; null while loading, and the dialog works without them.
+const limits = ref<LimitsInfo | null>(null);
+const otherOwner = computed(() =>
+  chosenOwner.value && chosenOwner.value !== auth.me?.username ? chosenOwner.value : undefined,
+);
+const need = computed((): Partial<Amounts> => {
+  if (!template.value) return { workspaces: 1 };
+  return {
+    workspaces: 1,
+    ...podAmounts(resources.value, template.value.docker),
+    // A reused volume counts already; the server knows its size.
+    storage: adoptVolume.value ? 0 : (parseQuantity(resources.value.storage) ?? 0),
+  };
+});
+// The hint above says the same as the server.
+const shownPreviewError = computed(() => {
+  const e = previewError.value;
+  const same = e instanceof ApiError && e.code === 'limit_exceeded' && limits.value;
+  return same && shortages(same, need.value).length > 0 ? null : e;
+});
+
+watch([open, chosenOwner], async () => {
+  limits.value = null;
+  if (!open.value || ownerMissing.value) return;
+  const owner = chosenOwner.value;
+  try {
+    const info = await limitsApi.get(owner ?? undefined);
+    if (owner === chosenOwner.value) limits.value = info;
+  } catch {
+    // The server checks the limits in the preview.
+  }
+});
 
 const canContinue = computed(
   () =>
@@ -217,6 +255,7 @@ function formatDate(value?: string): string {
             class="mb-4"
             data-testid="field-owner"
           />
+          <LimitsHint :info="limits" :need="need" :owner="otherOwner" class="mb-4" />
           <p class="text-body-medium mb-3">Choose a template: it sets the image and the limits.</p>
           <v-list lines="three" density="comfortable" data-testid="template-list">
             <v-list-item
@@ -317,6 +356,7 @@ function formatDate(value?: string): string {
             :limits="template.limits"
             class="mb-3"
           />
+          <LimitsHint :info="limits" :need="need" :owner="otherOwner" class="mb-4" />
           <IdleField v-model="idleMinutes" :template="template.idleTimeout" class="mb-3" />
           <v-text-field
             v-model="gitRepo"
@@ -337,7 +377,7 @@ function formatDate(value?: string): string {
             class="mb-3"
             data-testid="field-dotfiles"
           />
-          <ErrorAlert :error="previewError" data-testid="preview-error" />
+          <ErrorAlert :error="shownPreviewError" data-testid="preview-error" />
         </template>
 
         <template v-else-if="step === 3 && preview">

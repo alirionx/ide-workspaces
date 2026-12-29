@@ -1,0 +1,8 @@
+# expect: canonical form
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: PlatformSettings
+metadata:
+  name: default
+spec:
+  egress:
+    blockedCIDRs: ["10.0.0.1/8"]

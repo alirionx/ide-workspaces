@@ -83,6 +83,12 @@ export const router = createRouter({
       meta: { admin: true },
     },
     {
+      path: '/admin/settings',
+      name: 'settings',
+      component: () => import('../views/SettingsView.vue'),
+      meta: { admin: true },
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
       component: () => import('../views/NotFoundView.vue'),

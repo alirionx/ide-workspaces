@@ -9,6 +9,19 @@ baseDomain: ""
 # packages of ide-workspaces are public. Example: imagePullSecrets: [{ name: registry-pull }]
 imagePullSecrets: []
 
+# Default limits per user (FP9-F-02, ADR-0026); empty means unlimited. They apply to every user
+# without own limits, which admins set on the Users page. They reserve nothing: their sum over all
+# users may exceed the cluster. Admins can override them on the Settings page of the UI; the value
+# there wins until it is reset (ADR-0027).
+userLimits:
+  # Number of workspaces, also stopped ones; 0 allows none.
+  workspaces: ""
+  # Total CPU and memory of the running workspaces with their Docker sidecars, e.g. "8" and 16Gi.
+  cpu: ""
+  memory: ""
+  # Total size of all home volumes, also of stopped workspaces and retained ones, e.g. 100Gi.
+  storage: ""
+
 operator:
   image:
     repository: ghcr.io/alirionx/ide-workspaces-operator
@@ -32,14 +45,15 @@ operator:
   # can only grow when the StorageClass sets allowVolumeExpansion (FP2-F-10).
   storageClass: ""
   # Defaults for containers without resources in user namespaces (LimitRange, FP2-F-01); workspace
-  # containers always set their own resources.
+  # containers always set their own resources. Can be overridden on the Settings page (ADR-0027).
   limitRange:
     defaultCPU: 500m
     defaultMemory: 512Mi
   # NetworkPolicy of every user namespace (FP3-F-06): workspaces reach DNS and the internet, but
   # not these ranges. The defaults cover private ranges (which usually hold pod, service and node
   # networks), carrier-grade NAT, loopback and link-local (cloud metadata); add pod or service
-  # networks outside them. The API server's addresses are always blocked, also public ones.
+  # networks outside them. The API server's addresses are always blocked, also public ones. Can be
+  # overridden on the Settings page (ADR-0027).
   egressBlockedCIDRs:
     - 10.0.0.0/8
     - 172.16.0.0/12

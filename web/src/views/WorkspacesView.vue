@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { mdiDatabaseOutline, mdiDelete, mdiPlus, mdiRecycle } from '@mdi/js';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ApiError } from '../api/client';
+import { limitsApi, type LimitsInfo } from '../api/limits';
 import { workspacesApi, type Volume, type Workspace } from '../api/workspaces';
 import { backupsApi } from '../api/backups';
 import ErrorAlert from '../components/ErrorAlert.vue';
+import LimitsUse from '../components/limits/LimitsUse.vue';
 import PageHeader from '../components/PageHeader.vue';
 import ChangeWorkspaceDialog, {
   type ChangeMode,
@@ -39,12 +42,33 @@ const confirm = ref<{ action: 'stop' | 'restart'; ws: Workspace } | null>(null);
 const volumeToDelete = ref<Volume | null>(null);
 const volumeError = ref<unknown>(null);
 
+// What the user has in use of the limits (FP9-F-12), read again when a workspace or volume changed.
+const limits = ref<LimitsInfo | null>(null);
+// The start or restart a limit refused, shown on the card (FP9-F-14).
+const refused = ref<{ name: string; message: string } | null>(null);
+const counted = computed(() =>
+  JSON.stringify([
+    store.items.map((w) => [w.name, w.running, w.deleting, w.resources, w.docker]),
+    store.volumes.map((v) => [v.name, v.size]),
+  ]),
+);
+watch(counted, () => void loadLimits());
+
+async function loadLimits(): Promise<void> {
+  try {
+    limits.value = await limitsApi.get();
+  } catch {
+    // Only informative; the server checks every change.
+  }
+}
+
 const streamLabel = computed(() =>
   store.state === 'live' ? 'Live' : store.state === 'connecting' ? 'Connecting…' : 'Reconnecting…',
 );
 
 onMounted(async () => {
   store.connect();
+  void loadLimits();
   try {
     await Promise.all([store.loadTemplates(), store.loadVolumes()]);
   } catch (e) {
@@ -77,7 +101,7 @@ function openChange(ws: Workspace, mode: ChangeMode): void {
 
 async function run(ws: Workspace, action: 'start' | 'stop' | 'restart'): Promise<void> {
   busy.value = ws.name;
-  error.value = null;
+  error.value = refused.value = null;
   confirm.value = null;
   try {
     const result =
@@ -88,7 +112,12 @@ async function run(ws: Workspace, action: 'start' | 'stop' | 'restart'): Promise
     notice.value =
       { start: 'Starting', stop: 'Stopping', restart: 'Restarting' }[action] + ` ${ws.name}.`;
   } catch (e) {
-    error.value = e;
+    if (e instanceof ApiError && e.code === 'limit_exceeded') {
+      refused.value = { name: ws.name, message: `Cannot ${action} it: ${e.message}.` };
+      void loadLimits();
+    } else {
+      error.value = e;
+    }
   } finally {
     busy.value = null;
   }
@@ -159,6 +188,8 @@ function formatDate(value?: string): string {
 
   <ErrorAlert :error="error" class="mb-4" />
 
+  <LimitsUse :info="limits" />
+
   <v-progress-linear v-if="!store.loaded" indeterminate class="mb-4" />
   <v-empty-state
     v-else-if="store.items.length === 0"
@@ -177,6 +208,7 @@ function formatDate(value?: string): string {
         :workspace="ws"
         :template-name="templateName(ws)"
         :busy="busy === ws.name"
+        :refused="refused?.name === ws.name ? refused.message : undefined"
         @start="run(ws, 'start')"
         @stop="confirm = { action: 'stop', ws }"
         @restart="confirm = { action: 'restart', ws }"

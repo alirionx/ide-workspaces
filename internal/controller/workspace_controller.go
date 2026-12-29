@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -44,6 +45,7 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	wsbuilder "github.com/alirionx/ide-workspaces/internal/builder"
+	"github.com/alirionx/ide-workspaces/internal/limits"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 )
 
@@ -106,7 +108,27 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if statusErr := r.patchStatus(ctx, orig, ws); err == nil {
 		err = statusErr
 	}
+	if _, ok := errors.AsType[limitError](err); ok {
+		// Nothing tells the operator when another volume makes room (FP9-F-07).
+		return ctrl.Result{RequeueAfter: limitRetry}, nil
+	}
 	return ctrl.Result{}, err
+}
+
+// limitRetry is the time between two attempts to create a home volume a quota refused.
+const limitRetry = 30 * time.Second
+
+// limitError is a home volume a quota refused; the status already explains it.
+type limitError struct{ msg string }
+
+func (e limitError) Error() string { return e.msg }
+
+// quotaRefusal returns the limit behind an error of the Kubernetes API in plain words (FP9-F-07).
+func quotaRefusal(err error) (string, bool) {
+	if !apierrors.IsForbidden(err) {
+		return "", false
+	}
+	return limits.FromQuota(err.Error())
 }
 
 func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1alpha1.Workspace) error {
@@ -454,7 +476,16 @@ func (r *WorkspaceReconciler) reconcileVolume(ctx context.Context, ws *idev1alph
 	}
 
 	if err := apply(ctx, r.Client, wsbuilder.HomePVC(ws, r.StorageClassName, size)); err != nil {
-		return nil, false, fmt.Errorf("applying home volume: %w", err)
+		why, refused := quotaRefusal(err)
+		switch {
+		case !refused:
+			return nil, false, fmt.Errorf("applying home volume: %w", err)
+		case !found:
+			r.fail(ws, idev1alpha1.ConditionVolumeReady, idev1alpha1.ReasonLimitExceeded, "the home volume cannot be created: "+why)
+			return nil, false, limitError{why}
+		}
+		// The volume keeps its size, and the workspace goes on with it.
+		reason, message = idev1alpha1.ReasonLimitExceeded, "the home volume cannot grow: "+why
 	}
 	pvc := &corev1.PersistentVolumeClaim{}
 	if err := r.Get(ctx, key, pvc); err != nil {
@@ -462,7 +493,7 @@ func (r *WorkspaceReconciler) reconcileVolume(ctx context.Context, ws *idev1alph
 	}
 
 	switch {
-	case reason == idev1alpha1.ReasonExpansionNotSupported:
+	case reason == idev1alpha1.ReasonExpansionNotSupported, reason == idev1alpha1.ReasonLimitExceeded:
 		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionVolumeReady, metav1.ConditionFalse, reason, message)
 	case pvc.Status.Phase != corev1.ClaimBound:
 		setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionVolumeReady, metav1.ConditionFalse,
@@ -567,6 +598,12 @@ func (r *WorkspaceReconciler) deriveStatus(ws *idev1alpha1.Workspace, desired in
 		setPodReady(false, f.reason, f.message)
 	case replicaFailure(deploy) != "":
 		ws.Status.Phase = idev1alpha1.PhaseFailed
+		if why, ok := limits.FromQuota(replicaFailure(deploy)); ok {
+			// FP9-F-07: with kubectl, two starts at once, or a pod replaced after a limit was lowered.
+			setPodReady(false, idev1alpha1.ReasonLimitExceeded, "the workspace cannot start: "+why+
+				". Once there is room it starts by itself after a while; a restart tries at once")
+			return
+		}
 		setPodReady(false, idev1alpha1.ReasonPodCreationFailed,
 			"the pod cannot be created: "+detail(replicaFailure(deploy), "FailedCreate"))
 	case progressDeadlineExceeded(deploy):

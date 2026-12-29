@@ -10,6 +10,7 @@ rules:
   - limitranges
   - namespaces
   - persistentvolumeclaims
+  - resourcequotas
   - secrets
   - services
   verbs:
@@ -75,6 +76,7 @@ rules:
   - ide.appscape.xyz
   resources:
   - imagerepositories
+  - platformsettings
   - workspacetemplates
   verbs:
   - get

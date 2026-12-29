@@ -17,7 +17,8 @@ limitations under the License.
 // Package k8s gives the web UI its view of the cluster: users and workspaces from an informer
 // cache (NF-14), Secrets of the system namespace read directly from the API server. The web UI
 // writes only WorkspaceUser, Workspace, WorkspaceTemplate, ImageRepository and its Secrets,
-// WorkspaceBackup, and the users' Git credential and backup target Secrets (hard rule 2).
+// WorkspaceBackup, PlatformSettings, and the users' Git credential and backup target Secrets (hard
+// rule 2).
 package k8s
 
 import (
@@ -38,6 +39,7 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 )
 
 // FieldManager is the field manager of every write of the web UI.
@@ -71,6 +73,8 @@ type Store struct {
 	// BackupCredentialNamespace holds the users' backup target Secrets, which the operator reads
 	// (FP14-F-01, ADR-0022); empty turns backups off.
 	BackupCredentialNamespace string
+	// Defaults are the Helm values that PlatformSettings can override (FP9-F-18, ADR-0027).
+	Defaults platform.Values
 	// Logs reads container logs for the diagnostics (FP5-F-08).
 	Logs LogReader
 }
@@ -88,8 +92,8 @@ func Scheme() (*runtime.Scheme, error) {
 }
 
 // NewCluster returns the cache and client of the web UI; the caller starts it and waits for the
-// cache before serving. Users, workspaces and templates are cached. Secrets, volumes, pods, events
-// and StorageClasses are read from the API server: the web UI needs only a few of them, and a cache
+// cache before serving. Users, workspaces and templates are cached. Secrets, volumes, pods, events,
+// StorageClasses and PlatformSettings are read from the API server: the web UI needs only a few of them, and a cache
 // would hold every one of them in the cluster in memory.
 func NewCluster(cfg *rest.Config) (cluster.Cluster, error) {
 	scheme, err := Scheme()
@@ -101,7 +105,7 @@ func NewCluster(cfg *rest.Config) (cluster.Cluster, error) {
 		o.Client.Cache = &client.CacheOptions{
 			DisableFor: []client.Object{
 				&corev1.Secret{}, &corev1.PersistentVolumeClaim{}, &corev1.Pod{}, &corev1.Event{},
-				&storagev1.StorageClass{},
+				&storagev1.StorageClass{}, &idev1alpha1.PlatformSettings{},
 			},
 		}
 	})

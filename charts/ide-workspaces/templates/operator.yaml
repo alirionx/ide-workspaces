@@ -130,15 +130,13 @@ spec:
             - --health-probe-bind-address=:8081
             - --leader-elect={{ .Values.operator.leaderElection }}
             - --storage-class={{ .Values.operator.storageClass }}
-            - --limitrange-default-cpu={{ .Values.operator.limitRange.defaultCPU }}
-            - --limitrange-default-memory={{ .Values.operator.limitRange.defaultMemory }}
+            {{- include "ide-workspaces.settingsArgs" . | nindent 12 }}
             - --base-domain={{ required "baseDomain is required" .Values.baseDomain }}
             - --gateway-name={{ .Release.Name }}
             - --gateway-namespace={{ .Release.Namespace }}
             - --envoy-namespace={{ .Values.gateway.envoyNamespace }}
             - --operator-namespace={{ .Release.Namespace }}
             - --operator-pod-labels={{ include "ide-workspaces.selectorLabels" $ctx | replace ": " "=" | replace "\n" "," }}
-            - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
             - --git-credential-namespace={{ include "ide-workspaces.gitCredentialNamespace" . }}
             - --backup-credential-namespace={{ include "ide-workspaces.backupCredentialNamespace" . }}

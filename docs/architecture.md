@@ -71,7 +71,8 @@ Every resource has exactly one writer (hard rule 2), which keeps the two binarie
 | Password Secrets, `<release>-keys`, `<release>-initial-admin` | Web UI | `ide-webui` |
 | `WorkspaceTemplate` | Admins: Helm values or `kubectl`; templates not managed by Helm also in the UI (ADR-0017) | `ide-webui` for UI changes |
 | `ImageRepository`, its token and pull Secrets | Web UI (FP-11, ADR-0019) | `ide-webui` |
-| User namespace, LimitRange, NetworkPolicy, `WorkspaceUser` status | Operator | `ide-operator` |
+| `PlatformSettings` | Web UI (FP-9, ADR-0027) | `ide-webui` |
+| User namespace, LimitRange, ResourceQuotas, NetworkPolicy, `WorkspaceUser` status | Operator | `ide-operator` |
 | PVC, Deployment, Service, HTTPRoute, `Workspace` status, finalizers | Operator | `ide-operator` |
 | Pull-secret copies `ws-pull-<name>` in user namespaces | Operator | `ide-operator` |
 
@@ -96,7 +97,7 @@ flowchart TD
     D -- no --> F[Add finalizer]
     F --> N{Namespace ws-user<br/>still terminating?}
     N -- yes --> W[Condition NamespaceReady=False<br/>retry later]
-    N -- no --> AP[Apply namespace with labels,<br/>LimitRange, NetworkPolicy]
+    N -- no --> AP[Apply namespace with labels,<br/>LimitRange, ResourceQuotas, NetworkPolicy]
     AP --> ST[status.namespace,<br/>NamespaceReady=True]
     D -- yes --> X{Workspaces or<br/>home volumes left?}
     X -- yes --> BL[DeletionBlocked=True<br/>wait]
@@ -111,8 +112,13 @@ flowchart TD
     from the EndpointSlices of `default/kubernetes` and updates every policy when they change.
 - A user is deleted only after all their workspaces and retained volumes are gone, so no home
   directory disappears by accident.
-- Changed or deleted LimitRanges and NetworkPolicies are repaired at once, because the operator
-  watches them.
+- The **ResourceQuotas** hold the limits of the user (FP-9, ADR-0026): `workspace-limits` the number
+  of workspaces and the storage, `workspace-running` the CPU and memory of running pods. Its scope
+  `NotTerminating` leaves out pods with a deadline, which are the backup Jobs. Without a limit there
+  is no quota.
+- Changed or deleted LimitRanges, ResourceQuotas and NetworkPolicies are repaired at once, because
+  the operator watches them.
+- A change of the `PlatformSettings` reconciles all users.
 
 ### Workspace → pod
 
@@ -231,6 +237,14 @@ Admins manage every workspace and the templates in the UI (FP-8, ADR-0017):
   creates, edits, deprecates and deletes those that Helm does not manage. Templates with the label
   `app.kubernetes.io/managed-by: Helm` answer `409` to every write. A template in use cannot be deleted
   (`409`). A deprecated template is refused for new workspaces and template switches (`422`).
+- **Limits:** the web UI checks the limits of the owner before it writes and in every dry run, and
+  answers `409` with the code `limit_exceeded` (FP-9, ADR-0026). The ResourceQuotas are the second
+  line, for `kubectl` and for requests at the same time; their refusal gets the same code. Both
+  binaries and the check use `internal/limits`.
+- **Settings:** `/api/admin/settings` changes the cluster-scoped `PlatformSettings` named `default`
+  (FP-9, ADR-0027). Each block in it replaces a Helm value, which both binaries get as flags
+  (`internal/platform`). The web UI reads the resource from the API server, so all replicas act on a
+  change at once.
 - **Audit:** every change logs an audit event with the acting user, the owner when it is someone
   else, and the change.
 
@@ -340,6 +354,8 @@ route, and ends when the user loses the admin role.
 | --- | --- |
 | `api/v1alpha1` | CRD types and CEL validation |
 | `internal/naming` | Every name, host and label, plus the naming rules |
+| `internal/limits` | Limits per user: what applies, what is in use, how a refusal reads |
+| `internal/platform` | Helm values admins can change in the UI, and their overrides |
 | `internal/builder` | Pure builders for namespaces, policies and workspace children (golden-file tests) |
 | `internal/controller` | The two reconcilers (envtest) |
 | `internal/webui/auth` | Local and OIDC sign-in, sessions, `/authz` |

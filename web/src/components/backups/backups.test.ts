@@ -395,6 +395,9 @@ describe('EditUserDialog (FP14-F-12)', () => {
       mustChangePassword: false,
       namespaceReady: true,
       createdAt: '2026-12-01T00:00:00Z',
+      limits: null,
+      effectiveLimits: {},
+      used: { workspaces: 0, cpu: '0', memory: '0', storage: '0' },
     };
     const wrapper = open(EditUserDialog, { user, self: false, modelValue: false });
     await wrapper.setProps({ modelValue: true });

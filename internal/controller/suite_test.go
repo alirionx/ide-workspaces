@@ -41,6 +41,7 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/builder"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 )
 
 // testStorageClass is the StorageClass the test operator puts on new home volumes.
@@ -64,11 +65,18 @@ const testTunResource = corev1.ResourceName("devic.es/tun")
 
 var testGateway = builder.GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-system"}
 
+// testDefaults are the Helm values of the test operator that PlatformSettings can override.
+var testDefaults = platform.Values{
+	BlockedCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")},
+	ContainerDefaults: idev1alpha1.ContainerDefaults{
+		CPU: resource.MustParse("500m"), Memory: resource.MustParse("512Mi"),
+	},
+}
+
 // testNetwork are the NetworkPolicy settings of the test operator.
 var testNetwork = builder.NetworkPolicyInput{
 	Gateway:        testGateway,
 	ProxyNamespace: "envoy-gateway-system",
-	BlockedCIDRs:   []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")},
 }
 
 var (
@@ -138,11 +146,9 @@ func run(m *testing.M) int {
 		return 1
 	}
 	if err := (&WorkspaceUserReconciler{
-		Client:    mgr.GetClient(),
-		APIReader: mgr.GetAPIReader(),
-		LimitRange: builder.LimitRangeOptions{
-			DefaultCPU: resource.MustParse("500m"), DefaultMemory: resource.MustParse("512Mi"),
-		},
+		Client:                 mgr.GetClient(),
+		APIReader:              mgr.GetAPIReader(),
+		Defaults:               testDefaults,
 		Network:                testNetwork,
 		PullSecretNamespace:    testPullNamespace,
 		GitCredentialNamespace: testGitNamespace,

@@ -14,6 +14,7 @@ import PageHeader from '../components/PageHeader.vue';
 import CreateUserDialog from '../components/users/CreateUserDialog.vue';
 import EditUserDialog from '../components/users/EditUserDialog.vue';
 import ResetPasswordDialog from '../components/users/ResetPasswordDialog.vue';
+import { useRows } from '../components/limits/limits';
 import { roleTitle } from '../components/users/roles';
 import { useAuthStore } from '../stores/auth';
 
@@ -40,6 +41,7 @@ const headers = [
   { title: 'Role', key: 'role' },
   { title: 'Sign-in', key: 'authType' },
   { title: 'Status', key: 'status', sortable: false },
+  { title: 'In use', key: 'used', sortable: false },
   { title: 'Last sign-in', key: 'lastLogin' },
   { title: '', key: 'actions', sortable: false, align: 'end' as const },
 ];
@@ -89,6 +91,11 @@ async function confirmDelete(): Promise<void> {
   } finally {
     deleting.value = false;
   }
+}
+
+// What the user has in use, with the limit where there is one (FP9-F-15).
+function useOf(user: User) {
+  return useRows({ limits: user.effectiveLimits, used: user.used, retainedStorage: '0' }, true);
 }
 
 function formatTime(value?: string): string {
@@ -149,6 +156,14 @@ function formatTime(value?: string): string {
         </v-chip>
         <span v-if="!item.disabled && !item.mustChangePassword && item.namespaceReady">Active</span>
       </div>
+    </template>
+    <template #[`item.used`]="{ item }">
+      <div class="text-body-small use" :data-testid="`use-${item.username}`">
+        <span v-for="row in useOf(item)" :key="row.kind" :class="{ 'text-error': row.over }">
+          {{ row.title }} {{ row.used }}<template v-if="row.limit"> of {{ row.limit }}</template>
+        </span>
+      </div>
+      <v-chip v-if="item.limits" size="x-small" label class="mt-1">Own limits</v-chip>
     </template>
     <template #[`item.lastLogin`]="{ item }">{{ formatTime(item.lastLogin) }}</template>
     <template #[`item.actions`]="{ item }">
@@ -221,3 +236,12 @@ function formatTime(value?: string): string {
     {{ notice }}
   </v-snackbar>
 </template>
+
+<style scoped>
+.use {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  column-gap: 12px;
+  white-space: nowrap;
+}
+</style>

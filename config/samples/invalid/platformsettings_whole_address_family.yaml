@@ -1,0 +1,8 @@
+# expect: whole address family
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: PlatformSettings
+metadata:
+  name: default
+spec:
+  egress:
+    blockedCIDRs: ["0.0.0.0/0"]

@@ -5,7 +5,15 @@ import { createVuetify } from 'vuetify';
 import type { User } from '../api/users';
 import UsersView from './UsersView.vue';
 
-const base = { authType: 'local', namespaceReady: true, mustChangePassword: false, createdAt: '' };
+const base = {
+  authType: 'local',
+  namespaceReady: true,
+  mustChangePassword: false,
+  createdAt: '',
+  limits: null,
+  effectiveLimits: { workspaces: 5 },
+  used: { workspaces: 6, cpu: '1500m', memory: '2Gi', storage: '30Gi' },
+};
 const users: User[] = [
   { ...base, username: 'alice', role: 'user', disabled: true } as User,
   { ...base, username: 'admin', role: 'admin', disabled: false, mustChangePassword: true } as User,
@@ -28,6 +36,11 @@ describe('UsersView (FP4-F-12)', () => {
     expect(table).toContain('Admin');
     expect(table).toContain('Image maintainer'); // FP11-F-01
     expect(table).toContain('Password change due');
+    // FP9-F-15
+    const use = wrapper.get('[data-testid="use-alice"]');
+    expect(use.text()).toContain('Workspaces 6 of 5');
+    expect(use.text()).toContain('CPU 1.5');
+    expect(use.get('.text-error').text()).toContain('Workspaces');
   });
 
   it('shows a translated error with the original as details', async () => {

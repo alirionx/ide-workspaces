@@ -26,6 +26,8 @@ import (
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"github.com/alirionx/ide-workspaces/internal/limits"
 )
 
 // maxBodyBytes bounds every JSON request body.
@@ -52,6 +54,8 @@ const (
 	CodeConflict               = "conflict"
 	CodeNotFound               = "not_found"
 	CodeInternal               = "internal"
+	// CodeLimitExceeded marks a change that exceeds the limits of the owner (FP9-F-09).
+	CodeLimitExceeded = "limit_exceeded"
 	// CodeUpstream marks a failure of a Git provider or registry the web UI called (FP11-F-09).
 	CodeUpstream = "upstream"
 )
@@ -88,6 +92,7 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 func WriteKubeError(w http.ResponseWriter, log *slog.Logger, what string, err error) {
 	resp := ErrorResponse{Details: err.Error()}
 	status := http.StatusInternalServerError
+	limit, quota := limits.FromQuota(err.Error())
 	switch {
 	case apierrors.IsNotFound(err):
 		status, resp.Code, resp.Error = http.StatusNotFound, CodeNotFound, what+" failed: it does not exist (anymore)"
@@ -98,6 +103,9 @@ func WriteKubeError(w http.ResponseWriter, log *slog.Logger, what string, err er
 			what+" failed: someone else changed it meanwhile; reload and try again"
 	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
 		status, resp.Code, resp.Error = http.StatusBadRequest, CodeInvalid, what+" failed: "+invalidCauses(err)
+	case apierrors.IsForbidden(err) && quota:
+		// Two requests passed the check at the same time (FP9-F-11).
+		status, resp.Code, resp.Error = http.StatusConflict, CodeLimitExceeded, limit
 	case apierrors.IsForbidden(err):
 		log.Error("The web UI lacks a permission", "action", what, "error", err)
 		resp.Code, resp.Error = CodeInternal, what+" failed: the web UI lacks a permission; check its RBAC"

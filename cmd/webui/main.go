@@ -44,6 +44,7 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 	"github.com/alirionx/ide-workspaces/internal/version"
 	"github.com/alirionx/ide-workspaces/internal/webui/api"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
@@ -72,6 +73,9 @@ type options struct {
 	keysSecret                string
 	admin                     auth.InitialAdmin
 	extraOrigins              string
+
+	// settings are the Helm values that admins can change in the UI; the operator gets the same.
+	settings platform.Flags
 
 	oidcIssuer, oidcClientID, oidcDisplayName, oidcGroupsClaim string
 	oidcAllowedDomains, oidcAllowedGroups, oidcCAFile          string
@@ -124,6 +128,7 @@ func main() {
 	flag.StringVar(&o.openVSXURL, "open-vsx-url", openvsx.DefaultURL,
 		"Registry that the VS Code extensions of images are checked against (FP16-F-05); "+
 			"empty turns the check off.")
+	o.settings.Bind(flag.CommandLine)
 	flag.Parse()
 
 	// Structured JSON logs (NF-21).
@@ -143,6 +148,10 @@ func run(o options, log *slog.Logger) error {
 	}
 	if o.systemNamespace == "" {
 		return errors.New("--system-namespace (or $POD_NAMESPACE) is required")
+	}
+	defaults, err := o.settings.Values()
+	if err != nil {
+		return err
 	}
 	oidcCfg, err := oidcConfig(o)
 	if err != nil {
@@ -194,7 +203,8 @@ func run(o options, log *slog.Logger) error {
 	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
 		PasswordNamespace: o.passwordNamespace, PullSecretNamespace: o.pullSecretNamespace,
 		GitCredentialNamespace: o.gitCredentialNamespace, BackupCredentialNamespace: o.backupCredentialNamespace,
-		Logs: k8s.ClientsetLogs{Clientset: clientset}}
+		Defaults: defaults,
+		Logs:     k8s.ClientsetLogs{Clientset: clientset}}
 
 	codec, err := auth.LoadCodec(ctx, store, o.keysSecret)
 	if err != nil {
@@ -230,7 +240,8 @@ func run(o options, log *slog.Logger) error {
 		Addr: o.listenAddr,
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
 			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log),
-				api.NewGitCredentials(store, svc, log), api.NewBackups(store, svc, log), imageRepos)),
+				api.NewGitCredentials(store, svc, log), api.NewBackups(store, svc, log), imageRepos,
+				api.NewSettings(store, svc, oidcCfg, log))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Open event streams would hold up the shutdown until its timeout.

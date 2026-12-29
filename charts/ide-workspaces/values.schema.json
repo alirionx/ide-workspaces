@@ -101,6 +101,25 @@
           "type": "object"
         }
       }
+    },
+    "userLimit": {
+      "description": "Greater than 0; empty is unlimited.",
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 0
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/quantity"
+            }
+          ]
+        }
+      ]
     }
   },
   "properties": {
@@ -121,6 +140,38 @@
             "type": "string",
             "minLength": 1
           }
+        }
+      }
+    },
+    "userLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaces": {
+          "description": "0 to 1000; empty is unlimited.",
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          ]
+        },
+        "cpu": {
+          "$ref": "#/definitions/userLimit"
+        },
+        "memory": {
+          "$ref": "#/definitions/userLimit"
+        },
+        "storage": {
+          "$ref": "#/definitions/userLimit"
         }
       }
     },

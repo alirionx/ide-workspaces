@@ -19,8 +19,8 @@ its own.
 ## Decision
 
 - **One custom resource, `PlatformSettings` `default`.** It holds only what admins changed in the UI.
-  State stays in custom resources (hard rule 1), and operator and web UI watch it, so changes apply
-  without a restart.
+  State stays in custom resources (hard rule 1). The operator watches it and the web UI reads it for
+  every check, so changes apply without a restart.
 - **Helm gives the starting value, the UI overrides it.** A block in the resource replaces its Helm
   value as a whole, and removing the block brings the Helm value back. The chart never creates or
   changes the resource, so an upgrade does not undo what an admin set. The page always shows which

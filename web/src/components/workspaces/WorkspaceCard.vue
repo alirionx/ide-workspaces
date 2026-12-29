@@ -9,7 +9,13 @@ import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
 import WorkspaceMenu from './WorkspaceMenu.vue';
 
 // One workspace on the dashboard (FP5-F-02) with its actions (FP5-F-04 to FP5-F-09, FP5-F-11).
-const props = defineProps<{ workspace: Workspace; templateName?: string; busy?: boolean }>();
+const props = defineProps<{
+  workspace: Workspace;
+  templateName?: string;
+  busy?: boolean;
+  // Why a limit refused the last start or restart (FP9-F-14).
+  refused?: string;
+}>();
 const emit = defineEmits<{
   start: [];
   stop: [];
@@ -90,6 +96,16 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
         data-testid="problem"
       >
         {{ hint }}
+      </v-alert>
+      <v-alert
+        v-if="refused"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mt-3"
+        data-testid="refused"
+      >
+        {{ refused }}
       </v-alert>
       <v-alert
         v-if="workspace.idle?.message"

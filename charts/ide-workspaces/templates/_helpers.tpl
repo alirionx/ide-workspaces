@@ -48,6 +48,21 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s:%s" .image.repository (.image.tag | default .root.Chart.AppVersion | toString) }}
 {{- end }}
 
+{{/* Settings that admins can change in the UI (FP-9, ADR-0027); operator and web UI get the same. */}}
+{{- define "ide-workspaces.settingsArgs" -}}
+{{- $limits := dict }}
+{{- range $key := list "workspaces" "cpu" "memory" "storage" }}
+{{- $value := index $.Values.userLimits $key }}
+{{- if not (or (kindIs "invalid" $value) (eq (toString $value) "")) }}
+{{- $_ := set $limits $key $value }}
+{{- end }}
+{{- end -}}
+- {{ printf "--user-limits=%s" (toJson $limits) | squote }}
+- --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
+- --limitrange-default-cpu={{ .Values.operator.limitRange.defaultCPU }}
+- --limitrange-default-memory={{ .Values.operator.limitRange.defaultMemory }}
+{{- end }}
+
 {{/* Restricted pod and container security settings shared by both components. */}}
 {{- define "ide-workspaces.podSecurityContext" -}}
 runAsNonRoot: true

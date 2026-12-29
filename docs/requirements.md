@@ -1117,19 +1117,19 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] Without `userLimits` and `spec.limits` there are no ResourceQuotas, and everything behaves as before; the upgrade restarts no workspace.
-- [ ] With a default of two workspaces the third is refused with a clear message, in the UI and with `kubectl`; an exception for one user allows it at once.
-- [ ] A user at the CPU limit cannot start another workspace, sees why, stops one and can then start the other. A workspace with Docker counts with its sidecar.
-- [ ] A user at the CPU and memory limits can still back up. A restore creates a new workspace and needs room for it like any other.
-- [ ] Storage: creating and growing beyond the limit is refused; a retained volume counts, and deleting it frees its share (growing is tried on RKE2, as the StorageClass of kind cannot grow volumes).
-- [ ] Lowering a limit below the use stops nothing. A restart is refused beforehand with the reason, so the workspace keeps running.
-- [ ] An admin who creates or starts a workspace for a user is held to that user's limits.
-- [ ] A pod that a quota refuses shows the reason on the card.
-- [ ] A default limit changed on the **Settings** page applies to all users without own limits, without a restart and also after a Helm upgrade; the reset brings the Helm value back.
-- [ ] A network added on the **Settings** page is no longer reachable from a running workspace, and one removed there, also from Helm's list, is reachable after the confirmation. The API server stays blocked.
-- [ ] Changed container defaults reach the LimitRange of every user namespace; no workspace restarts.
-- [ ] The page shows OIDC without the client secret; users who are not admins get `403`.
-- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+- [x] Without `userLimits` and `spec.limits` there are no ResourceQuotas, and everything behaves as before; the upgrade restarts no workspace.
+- [x] With a default of two workspaces the third is refused with a clear message, in the UI and with `kubectl`; an exception for one user allows it at once.
+- [x] A user at the CPU limit cannot start another workspace, sees why, stops one and can then start the other. A workspace with Docker counts with its sidecar.
+- [x] A user at the CPU and memory limits can still back up. A restore creates a new workspace and needs room for it like any other.
+- [ ] Storage: creating and growing beyond the limit is refused; a retained volume counts, and deleting it frees its share (all tried on kind except growing, which its StorageClass cannot do: to be tried on RKE2).
+- [x] Lowering a limit below the use stops nothing. A restart is refused beforehand with the reason, so the workspace keeps running.
+- [x] An admin who creates or starts a workspace for a user is held to that user's limits.
+- [x] A pod that a quota refuses shows the reason on the card.
+- [x] A default limit changed on the **Settings** page applies to all users without own limits, without a restart and also after a Helm upgrade; the reset brings the Helm value back.
+- [x] A network added on the **Settings** page is no longer reachable from a running workspace, and one removed there, also from Helm's list, is reachable after the confirmation. The API server stays blocked.
+- [x] Changed container defaults reach the LimitRange of every user namespace; no workspace restarts.
+- [x] The page shows OIDC without the client secret; users who are not admins get `403`.
+- [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
 

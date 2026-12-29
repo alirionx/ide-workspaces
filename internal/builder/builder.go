@@ -28,6 +28,7 @@ import (
 	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/limits"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 )
 
@@ -222,6 +223,45 @@ func LimitRange(user *idev1alpha1.WorkspaceUser, opts LimitRangeOptions) *corev1
 				WithDefault(defaults).
 				WithDefaultRequest(defaults),
 		))
+}
+
+// LimitsQuota builds the ResourceQuota for the number of workspaces and the storage of a user
+// (FP9-F-04, ADR-0026), nil when neither is limited.
+func LimitsQuota(user *idev1alpha1.WorkspaceUser, l idev1alpha1.UserLimits) *corev1ac.ResourceQuotaApplyConfiguration {
+	hard := corev1.ResourceList{}
+	if l.Workspaces != nil {
+		hard[limits.CountWorkspaces] = *resource.NewQuantity(int64(*l.Workspaces), resource.DecimalSI)
+	}
+	if l.Storage != nil {
+		hard[corev1.ResourceRequestsStorage] = *l.Storage
+	}
+	if len(hard) == 0 {
+		return nil
+	}
+	return quota(naming.LimitsQuotaName, user, corev1ac.ResourceQuotaSpec().WithHard(hard))
+}
+
+// RunningQuota builds the ResourceQuota for CPU and memory of a user's running workspaces, nil
+// when neither is limited. Its scope leaves out pods with a deadline, which are the backup Jobs
+// (FP9-F-04, FP9-F-05).
+func RunningQuota(user *idev1alpha1.WorkspaceUser, l idev1alpha1.UserLimits) *corev1ac.ResourceQuotaApplyConfiguration {
+	hard := corev1.ResourceList{}
+	if l.CPU != nil {
+		hard[corev1.ResourceRequestsCPU] = *l.CPU
+	}
+	if l.Memory != nil {
+		hard[corev1.ResourceRequestsMemory] = *l.Memory
+	}
+	if len(hard) == 0 {
+		return nil
+	}
+	return quota(naming.RunningQuotaName, user,
+		corev1ac.ResourceQuotaSpec().WithHard(hard).WithScopes(corev1.ResourceQuotaScopeNotTerminating))
+}
+
+func quota(name string, user *idev1alpha1.WorkspaceUser, spec *corev1ac.ResourceQuotaSpecApplyConfiguration) *corev1ac.ResourceQuotaApplyConfiguration {
+	return corev1ac.ResourceQuota(name, naming.Namespace(user.Name)).
+		WithLabels(naming.UserLabels(user.Name)).WithSpec(spec)
 }
 
 // HomePVC builds the home volume of a workspace with the given size (FP2-F-04, FP2-F-10). The

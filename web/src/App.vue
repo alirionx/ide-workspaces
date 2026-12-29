@@ -4,6 +4,7 @@ import {
   mdiAccountCog,
   mdiAccountGroup,
   mdiCloudUploadOutline,
+  mdiCogOutline,
   mdiKeyVariant,
   mdiLogout,
   mdiLogoutVariant,
@@ -102,6 +103,13 @@ async function signOut(everywhere: boolean): Promise<void> {
           :to="{ name: 'users' }"
           :prepend-icon="mdiAccountGroup"
           title="Users"
+        />
+        <v-list-item
+          v-if="auth.isAdmin"
+          :to="{ name: 'settings' }"
+          :prepend-icon="mdiCogOutline"
+          title="Settings"
+          data-testid="nav-settings"
         />
       </v-list>
       <template #append>

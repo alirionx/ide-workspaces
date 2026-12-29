@@ -18,6 +18,7 @@ limitations under the License.
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,9 +27,11 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/limits"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
 	"github.com/alirionx/ide-workspaces/internal/webui/httpx"
@@ -78,14 +81,23 @@ type UserResponse struct {
 	DotfilesRepo string     `json:"dotfilesRepo,omitempty"`
 	LastLogin    *time.Time `json:"lastLogin,omitempty"`
 	CreatedAt    time.Time  `json:"createdAt"`
+	// Limits are the user's own limits, null while the default applies; EffectiveLimits are those
+	// that apply and Used is what the user has in use (FP9-F-15).
+	Limits          *LimitsValues `json:"limits"`
+	EffectiveLimits LimitsValues  `json:"effectiveLimits"`
+	Used            UsedValues    `json:"used"`
 }
 
-func userResponse(user *idev1alpha1.WorkspaceUser) UserResponse {
+func userResponse(user *idev1alpha1.WorkspaceUser, def idev1alpha1.UserLimits, used limits.Usage) UserResponse {
 	r := UserResponse{
 		Username: user.Name, DisplayName: user.Spec.DisplayName, Email: user.Spec.Email,
 		Role: string(user.Spec.Role), AuthType: string(user.Spec.Auth.Type), Disabled: user.Spec.Disabled,
 		MustChangePassword: user.Status.MustChangePassword, Namespace: user.Status.Namespace,
 		DotfilesRepo: user.Spec.DotfilesRepo, CreatedAt: user.CreationTimestamp.UTC(),
+		EffectiveLimits: limitsValues(limits.For(user, def)), Used: usedValues(used),
+	}
+	if user.Spec.Limits != nil {
+		r.Limits = new(limitsValues(*user.Spec.Limits))
 	}
 	if r.Role == "" {
 		r.Role = string(idev1alpha1.RoleUser)
@@ -108,12 +120,60 @@ func (u *Users) list(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteKubeError(w, u.log, "listing the users", err)
 		return
 	}
+	settings, _, err := u.store.Settings(r.Context())
+	if err != nil {
+		httpx.WriteKubeError(w, u.log, "reading the settings", err)
+		return
+	}
+	usage, err := u.usage(r.Context())
+	if err != nil {
+		httpx.WriteKubeError(w, u.log, "adding up what the users use", err)
+		return
+	}
 	out := make([]UserResponse, 0, len(users))
 	for i := range users {
-		out = append(out, userResponse(&users[i]))
+		out = append(out, userResponse(&users[i], settings.UserLimits, usage(users[i].Name)))
 	}
 	slices.SortFunc(out, func(a, b UserResponse) int { return strings.Compare(a.Username, b.Username) })
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// usage returns a function with the use of each user, from one read of all workspaces and volumes.
+func (u *Users) usage(ctx context.Context) (func(username string) limits.Usage, error) {
+	workspaces, err := u.store.ListAllWorkspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	volumes, err := u.store.AllHomeVolumes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	workspacesOf := map[string][]idev1alpha1.Workspace{}
+	for _, ws := range workspaces {
+		workspacesOf[ws.Namespace] = append(workspacesOf[ws.Namespace], ws)
+	}
+	volumesOf := map[string][]corev1.PersistentVolumeClaim{}
+	for _, v := range volumes {
+		volumesOf[v.Namespace] = append(volumesOf[v.Namespace], v)
+	}
+	return func(username string) limits.Usage {
+		ns := naming.Namespace(username)
+		return limits.Use(workspacesOf[ns], volumesOf[ns])
+	}, nil
+}
+
+// respond answers with one user, including limits and use.
+func (u *Users) respond(w http.ResponseWriter, r *http.Request, status int, user *idev1alpha1.WorkspaceUser) {
+	settings, _, err := u.store.Settings(r.Context())
+	var used limits.Usage
+	if err == nil {
+		used, err = u.store.Usage(r.Context(), user.Name)
+	}
+	if err != nil {
+		httpx.WriteKubeError(w, u.log, "reading the limits of "+user.Name, err)
+		return
+	}
+	httpx.WriteJSON(w, status, userResponse(user, settings.UserLimits, used))
 }
 
 // target reads the user named in the path; it writes the error response itself.
@@ -133,7 +193,7 @@ func (u *Users) target(w http.ResponseWriter, r *http.Request) (*idev1alpha1.Wor
 
 func (u *Users) get(w http.ResponseWriter, r *http.Request) {
 	if user, ok := u.target(w, r); ok {
-		httpx.WriteJSON(w, http.StatusOK, userResponse(user))
+		u.respond(w, r, http.StatusOK, user)
 	}
 }
 
@@ -200,7 +260,7 @@ func (u *Users) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.audit(r, "User created", user.Name, "role", string(user.Spec.Role))
-	httpx.WriteJSON(w, http.StatusCreated, userResponse(user))
+	u.respond(w, r, http.StatusCreated, user)
 }
 
 // UpdateUserRequest is the body of PATCH /api/users/{username}; fields left out stay unchanged.
@@ -209,6 +269,8 @@ type UpdateUserRequest struct {
 	Email       *string               `json:"email"`
 	Role        *idev1alpha1.UserRole `json:"role"`
 	Disabled    *bool                 `json:"disabled"`
+	// Limits replaces the user's own limits as a whole; null returns to the default (FP9-F-15).
+	Limits optional `json:"limits,omitempty"`
 }
 
 func (u *Users) update(w http.ResponseWriter, r *http.Request) {
@@ -242,9 +304,19 @@ func (u *Users) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wasDisabled := user.Spec.Disabled
+	ownLimits := user.Spec.Limits
+	if req.Limits != nil {
+		l, err := req.Limits.limits()
+		if err != nil {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, err.Error())
+			return
+		}
+		ownLimits = l
+	}
+
+	wasDisabled, oldLimits := user.Spec.Disabled, user.Spec.Limits
 	if err := u.store.PatchUser(r.Context(), user, func(x *idev1alpha1.WorkspaceUser) {
-		x.Spec.Role, x.Spec.DisplayName = role, displayName
+		x.Spec.Role, x.Spec.DisplayName, x.Spec.Limits = role, displayName, ownLimits
 		if req.Email != nil {
 			x.Spec.Email = *req.Email
 		}
@@ -263,8 +335,12 @@ func (u *Users) update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	u.audit(r, "User changed", user.Name, "role", string(user.Spec.Role), "disabled", user.Spec.Disabled)
-	httpx.WriteJSON(w, http.StatusOK, userResponse(user))
+	args := []any{"role", string(user.Spec.Role), "disabled", user.Spec.Disabled}
+	if req.Limits != nil {
+		args = append(args, "oldLimits", jsonText(oldLimits), "limits", jsonText(user.Spec.Limits))
+	}
+	u.audit(r, "User changed", user.Name, args...)
+	u.respond(w, r, http.StatusOK, user)
 }
 
 // UpdateMeRequest is the body of PATCH /api/me: the user's own settings; fields left out stay
@@ -354,7 +430,7 @@ func (u *Users) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.audit(r, "Password reset", user.Name)
-	httpx.WriteJSON(w, http.StatusOK, userResponse(user))
+	u.respond(w, r, http.StatusOK, user)
 }
 
 // delete removes a user without workspaces and home volumes (FP4-F-12); the operator removes the

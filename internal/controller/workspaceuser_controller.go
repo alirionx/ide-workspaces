@@ -31,10 +31,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlbuilder "sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -42,7 +44,9 @@ import (
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/builder"
+	"github.com/alirionx/ide-workspaces/internal/limits"
 	"github.com/alirionx/ide-workspaces/internal/naming"
+	"github.com/alirionx/ide-workspaces/internal/platform"
 )
 
 // namespaceGoneRequeue is how often a deleted user checks whether its namespace is gone; namespace
@@ -65,16 +69,18 @@ const (
 )
 
 // WorkspaceUserReconciler reconciles a WorkspaceUser into its namespace ws-<username> with labels,
-// a LimitRange and a NetworkPolicy (FP2-F-01, FP3-F-06, ADR-0004), and guards its deletion
-// (FP2-F-02).
+// a LimitRange, a NetworkPolicy and the ResourceQuotas of its limits (FP2-F-01, FP3-F-06, FP9-F-04,
+// ADR-0004), and guards its deletion (FP2-F-02).
 type WorkspaceUserReconciler struct {
 	client.Client
 	// APIReader reads past the cache, which holds only namespaces the operator manages, to find a
 	// foreign namespace of the user's name; optional (then Client is used).
-	APIReader  client.Reader
-	LimitRange builder.LimitRangeOptions
-	// Network holds the settings of the NetworkPolicy; the reconciler adds the API server
-	// addresses, which it looks up on every reconcile.
+	APIReader client.Reader
+	// Defaults are the Helm values that PlatformSettings can override: default limits, blocked
+	// networks and container defaults (FP9-F-18, ADR-0027).
+	Defaults platform.Values
+	// Network holds the settings of the NetworkPolicy; the reconciler adds the blocked networks and
+	// the API server addresses, which it looks up on every reconcile.
 	Network builder.NetworkPolicyInput
 	// PullSecretNamespace holds the pull Secrets of image repositories, which are copied into the
 	// user namespaces that need them (FP11-F-07); empty disables the copies.
@@ -88,6 +94,8 @@ type WorkspaceUserReconciler struct {
 // +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaceusers/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=ide.appscape.xyz,resources=workspaceusers/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=ide.appscape.xyz,resources=platformsettings,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=limitranges,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 //
@@ -138,10 +146,20 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if err := apply(ctx, r.Client, builder.Namespace(user, docker)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("applying namespace %s: %w", nsName, err)
 	}
-	if err := apply(ctx, r.Client, builder.LimitRange(user, r.LimitRange)); err != nil {
+	settings, err := r.settings(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := apply(ctx, r.Client, builder.LimitRange(user, builder.LimitRangeOptions{
+		DefaultCPU: settings.ContainerDefaults.CPU, DefaultMemory: settings.ContainerDefaults.Memory,
+	})); err != nil {
 		return ctrl.Result{}, fmt.Errorf("applying LimitRange in %s: %w", nsName, err)
 	}
+	if err := r.reconcileQuotas(ctx, user, limits.For(user, settings.UserLimits)); err != nil {
+		return ctrl.Result{}, err
+	}
 	network := r.Network
+	network.BlockedCIDRs = settings.BlockedCIDRs
 	addrs, err := r.apiServerAddrs(ctx)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -161,6 +179,49 @@ func (r *WorkspaceUserReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	setCondition(&user.Status.Conditions, user.Generation, idev1alpha1.ConditionNamespaceReady,
 		metav1.ConditionTrue, idev1alpha1.ReasonNamespaceReady, "")
 	return ctrl.Result{}, r.patchStatus(ctx, orig, user)
+}
+
+// settings returns the Helm values with the changes made in the UI (FP9-F-18).
+func (r *WorkspaceUserReconciler) settings(ctx context.Context) (platform.Values, error) {
+	ps := &idev1alpha1.PlatformSettings{}
+	if err := r.Get(ctx, types.NamespacedName{Name: idev1alpha1.PlatformSettingsName}, ps); apierrors.IsNotFound(err) {
+		return r.Defaults, nil
+	} else if err != nil {
+		return platform.Values{}, fmt.Errorf("reading the PlatformSettings: %w", err)
+	}
+	values, err := r.Defaults.With(ps)
+	if err != nil {
+		return platform.Values{}, fmt.Errorf("PlatformSettings %s: %w", ps.Name, err)
+	}
+	return values, nil
+}
+
+// reconcileQuotas applies the ResourceQuotas of the user's limits and removes those without a limit
+// (FP9-F-04). Lowering a quota never stops what runs (FP9-F-06).
+func (r *WorkspaceUserReconciler) reconcileQuotas(ctx context.Context, user *idev1alpha1.WorkspaceUser, l idev1alpha1.UserLimits) error {
+	for name, desired := range map[string]*corev1ac.ResourceQuotaApplyConfiguration{
+		naming.LimitsQuotaName:  builder.LimitsQuota(user, l),
+		naming.RunningQuotaName: builder.RunningQuota(user, l),
+	} {
+		if desired != nil {
+			if err := apply(ctx, r.Client, desired); err != nil {
+				return fmt.Errorf("applying ResourceQuota %s of %s: %w", name, user.Name, err)
+			}
+			continue
+		}
+		quota := &corev1.ResourceQuota{}
+		err := r.Get(ctx, types.NamespacedName{Namespace: naming.Namespace(user.Name), Name: name}, quota)
+		if apierrors.IsNotFound(err) || (err == nil && !managedByOperator(quota)) {
+			continue
+		}
+		if err == nil {
+			err = client.IgnoreNotFound(r.Delete(ctx, quota))
+		}
+		if err != nil {
+			return fmt.Errorf("removing ResourceQuota %s of %s: %w", name, user.Name, err)
+		}
+	}
+	return nil
 }
 
 // usesDocker reports whether a workspace of the namespace runs Docker; the namespace then enforces
@@ -333,9 +394,17 @@ func (r *WorkspaceUserReconciler) usersOfSecret(ctx context.Context, obj client.
 	return nil
 }
 
+// quotaChanged leaves out the updates of a quota's use, which come with every pod and volume.
+var quotaChanged = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+	before, ok := e.ObjectOld.(*corev1.ResourceQuota)
+	after, ok2 := e.ObjectNew.(*corev1.ResourceQuota)
+	return ok && ok2 && !equality.Semantic.DeepEqual(before.Spec, after.Spec)
+}}
+
 // SetupWithManager registers the reconciler. Workspaces, volumes and namespaces wake the user up,
-// so a blocked deletion continues as soon as the namespace is empty; changed LimitRanges and
-// NetworkPolicies are repaired at once; a change of the API server's addresses updates every
+// so a blocked deletion continues as soon as the namespace is empty; changed LimitRanges,
+// ResourceQuotas and NetworkPolicies are repaired at once; changed PlatformSettings reach every
+// user (FP9-F-19); a change of the API server's addresses updates every
 // NetworkPolicy. Templates, image repositories, pull Secrets, their copies and the Deployments
 // that reference them keep the copies in step (FP11-F-07); Deployments only count when created,
 // deleted or changed in spec. Git credential Secrets and their copies keep those in step
@@ -352,6 +421,9 @@ func (r *WorkspaceUserReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(userFromNamespace)).
 		Watches(&corev1.LimitRange{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject),
 			ctrlbuilder.WithPredicates(managed)).
+		Watches(&corev1.ResourceQuota{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject),
+			ctrlbuilder.WithPredicates(managed, quotaChanged)).
+		Watches(&idev1alpha1.PlatformSettings{}, handler.EnqueueRequestsFromMapFunc(r.allUsers)).
 		Watches(&networkingv1.NetworkPolicy{}, handler.EnqueueRequestsFromMapFunc(userFromNamespacedObject),
 			ctrlbuilder.WithPredicates(managed)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.allUsers),

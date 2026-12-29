@@ -119,7 +119,7 @@ type IdleTimeoutField struct {
 // UnmarshalJSON is only called for a field that is present, also for null.
 func (f *IdleTimeoutField) UnmarshalJSON(b []byte) error {
 	f.Set, f.Value = true, nil
-	if string(b) == "null" {
+	if string(b) == jsonNull {
 		return nil
 	}
 	f.Value = &IdleTimeout{}
@@ -163,7 +163,7 @@ type DockerField struct {
 // UnmarshalJSON is only called for a field that is present, also for null.
 func (f *DockerField) UnmarshalJSON(b []byte) error {
 	f.Set, f.Value = true, nil
-	if string(b) == "null" {
+	if string(b) == jsonNull {
 		return nil
 	}
 	f.Value = &DockerResources{}

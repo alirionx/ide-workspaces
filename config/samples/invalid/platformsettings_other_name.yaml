@@ -1,0 +1,8 @@
+# expect: named default
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: PlatformSettings
+metadata:
+  name: mine
+spec:
+  userLimits:
+    workspaces: 5
