@@ -70,6 +70,11 @@ test-e2e: web-install ## Run the Playwright end-to-end test against the kind clu
 	cd web && KUBECONFIG=$(E2E_KUBECONFIG) pnpm exec playwright install chromium && \
 		KUBECONFIG=$(E2E_KUBECONFIG) pnpm test:e2e
 
+.PHONY: test-image-editor
+test-image-editor: web-install ## Check VS Code extensions and settings in images with a running code-server (needs Docker and Open VSX).
+	cd web && pnpm exec playwright install chromium
+	hack/editor-test/run.sh
+
 .PHONY: lint
 lint: lint-go lint-web lint-helm ## Run all linters.
 

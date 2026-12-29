@@ -105,7 +105,10 @@ function saved(img: Image): void {
       a.name.localeCompare(b.name),
     );
   }
-  notice.value = `Committed ${img.name} ${img.version}; the build starts in the repository's CI.`;
+  const updated = img.bootstrap?.length
+    ? ` The repository's build files were outdated and updated first: ${img.bootstrap.map((b) => b.path).join(', ')}.`
+    : '';
+  notice.value = `Committed ${img.name} ${img.version}; the build starts in the repository's CI.${updated}`;
   poller.track(img.name, false, true);
 }
 

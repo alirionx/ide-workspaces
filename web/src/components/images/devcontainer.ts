@@ -23,6 +23,9 @@ export interface ImportResult {
   // The suggested image name, already adjusted to the naming rules; empty without a usable name.
   name: string;
   features: FeatureRow[];
+  // VS Code extensions and settings (FP16-F-03); whether Open VSX has them is checked in the form.
+  extensions: string[];
+  settings: Record<string, unknown>;
   // The image of the devcontainer.json, shown as a hint only: the base image stays the default.
   image: string;
   skipped: Skipped[];
@@ -71,7 +74,6 @@ const reasons: Record<string, string> = {
   containerUser: user,
   updateRemoteUserUID: user,
   userEnvProbe: user,
-  customizations: 'Editor settings and extensions are not imported.',
   overrideFeatureInstallOrder: 'The Dev Containers CLI orders Features by their dependencies.',
 };
 
@@ -190,6 +192,29 @@ function importFeature(id: string, value: unknown, skipped: Skipped[]): FeatureR
   return { id, options: Object.keys(options).length ? JSON.stringify(options) : '' };
 }
 
+// importVSCode takes the extensions and settings of customizations.vscode (FP16-F-03).
+function importVSCode(value: Record<string, unknown>, result: ImportResult): void {
+  const prefix = 'customizations: vscode: ';
+  for (const [key, v] of Object.entries(value)) {
+    if (key === 'extensions' && Array.isArray(v)) {
+      for (const e of v) {
+        if (typeof e === 'string' && !e.startsWith('-')) {
+          if (!result.extensions.includes(e)) result.extensions.push(e);
+        } else {
+          result.skipped.push({
+            key: `${prefix}extensions: ${String(e)}`,
+            reason: 'Only extensions of the list are installed, so there is nothing to exclude.',
+          });
+        }
+      }
+    } else if (key === 'settings' && isObject(v)) {
+      result.settings = v;
+    } else {
+      result.skipped.push({ key: prefix + key, reason: 'Not used by ide-workspaces.' });
+    }
+  }
+}
+
 // importDevcontainer reads a devcontainer.json; it throws an Error with a readable message when
 // the text is no JSON object.
 export function importDevcontainer(text: string): ImportResult {
@@ -204,7 +229,14 @@ export function importDevcontainer(text: string): ImportResult {
   }
   if (!isObject(doc)) throw new Error('A devcontainer.json is a JSON object.');
 
-  const result: ImportResult = { name: '', features: [], image: '', skipped: [] };
+  const result: ImportResult = {
+    name: '',
+    features: [],
+    extensions: [],
+    settings: {},
+    image: '',
+    skipped: [],
+  };
   for (const [key, value] of Object.entries(doc)) {
     if (key === 'name' && typeof value === 'string') {
       result.name = imageName(value);
@@ -214,6 +246,17 @@ export function importDevcontainer(text: string): ImportResult {
       for (const [id, options] of Object.entries(value)) {
         const row = importFeature(id, options, result.skipped);
         if (row) result.features.push(row);
+      }
+    } else if (key === 'customizations' && isObject(value)) {
+      for (const [tool, v] of Object.entries(value)) {
+        if (tool === 'vscode' && isObject(v)) {
+          importVSCode(v, result);
+        } else {
+          result.skipped.push({
+            key: `customizations: ${tool}`,
+            reason: 'Only the customizations of VS Code are used.',
+          });
+        }
       }
     } else {
       result.skipped.push({ key, reason: reasons[key] ?? 'Not used by ide-workspaces.' });

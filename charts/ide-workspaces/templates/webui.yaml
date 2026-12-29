@@ -160,6 +160,7 @@ spec:
             {{- if $imageCA.name }}
             - --image-ca-file=/etc/ide-workspaces/image-ca/{{ $imageCA.key }}
             {{- end }}
+            - {{ printf "--open-vsx-url=%s" .Values.imageManagement.openVSXURL | quote }}
             {{- with .Values.webui.extraOrigins }}
             - --extra-origins={{ join "," . }}
             {{- end }}

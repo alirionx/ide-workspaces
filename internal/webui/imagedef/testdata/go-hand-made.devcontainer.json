@@ -15,8 +15,14 @@
     },
     "vscode": {
       "extensions": [
-        "golang.go"
-      ]
+        "golang.go@0.50.0",
+        "redhat.vscode-yaml"
+      ],
+      "settings": {
+        "go.lintTool": "golangci-lint",
+        "editor.tabSize": 2
+      },
+      "hand-made": true
     }
   },
   "containerEnv": {

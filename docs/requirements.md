@@ -854,7 +854,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Image definition**
 
-- **FP16-F-01** MUST store extensions and settings in the standard keys `customizations.vscode.extensions` and `customizations.vscode.settings` of `images/<name>/devcontainer.json`; other keys of `customizations.vscode` are kept. An extension is `<publisher>.<name>` or `<publisher>.<name>@<version>`, at most 50 per image, none twice (upper and lower case are the same); settings are one JSON object of at most 64 KiB.
+- **FP16-F-01** MUST store extensions and settings in the standard keys `customizations.vscode.extensions` and `customizations.vscode.settings` of `images/<name>/devcontainer.json`; other keys of `customizations.vscode` are kept. An extension is `<publisher>.<name>` or `<publisher>.<name>@<version>`, at most 50 per image, none twice (upper and lower case are the same); settings are one JSON object of at most 32 KiB.
 - **FP16-F-02** MUST offer both in the image dialog: a list of extensions with add and remove, and a JSON field for the settings, each with help text and its default (none). The help text says that extensions come from Open VSX, that settings are defaults which the user's own settings override, that application-wide settings such as proxy, telemetry and Workspace Trust have no effect, and that settings must not hold secrets, as they go into Git and the image.
 - **FP16-F-03** MUST take both over when importing a `devcontainer.json` (extends FP12-F-09). Extensions that Open VSX does not have stay in the list, marked, so the user can replace or remove them; entries that exclude an extension (`-<publisher>.<name>`) and other customizations are listed as not imported.
 

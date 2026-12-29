@@ -1,6 +1,6 @@
 # ADR-0023: Editor extensions and settings in images
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-29
 - Pack: FP-16
 - Refines: ADR-0019 (image definition and build workflow), requirements section 5 "Workspace image",

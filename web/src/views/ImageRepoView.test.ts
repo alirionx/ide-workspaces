@@ -69,6 +69,8 @@ const python: Image = {
   features: [{ id: 'ghcr.io/devcontainers/features/python:1', options: { version: '3.13' } }],
   version: '1.0.0',
   description: 'Python',
+  extensions: [],
+  settings: {},
   reference: 'ghcr.io/acme/python',
   path: 'images/python/devcontainer.json',
   sha: 'blob1',
@@ -177,6 +179,8 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
       features: [{ id: 'ghcr.io/devcontainers/features/go:1', options: { version: '1.25' } }],
       version: '1.0.0',
       description: '',
+      extensions: [],
+      settings: {},
     };
     expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')).toEqual([
       { ...request, dryRun: true },
@@ -189,6 +193,82 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
       dryRun: false,
     });
     expect(wrapper.find('[data-testid="image-go"]').exists()).toBe(true);
+  });
+
+  it('imports, checks and saves extensions and settings (FP16-F-02 to FP16-F-04)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const images = 'POST /api/image-repos/devboxes/images';
+    const yaml = { state: 'found', name: 'YAML', publisher: 'Red Hat', verified: true };
+    const { fetch } = mountView({
+      [images]: [
+        201,
+        {
+          ...python,
+          name: 'yaml',
+          uncheckedExtensions: ['some.ext'],
+          bootstrap: [{ path: '.github/workflows/ide-images.yaml', action: 'updated' }],
+        },
+      ],
+      'GET /api/extensions/redhat.vscode-yaml': [200, yaml],
+      'GET /api/extensions/redhat.vscode-yaml?version=2.0.0': [200, { ...yaml, verified: false }],
+      'GET /api/extensions/ms-python.vscode-pylance': [200, { state: 'missing' }],
+      'GET /api/extensions/some.ext': [
+        200,
+        { state: 'unchecked', reason: 'open-vsx.org does not answer' },
+      ],
+    });
+    const type = async (el: HTMLInputElement | HTMLTextAreaElement | null, v: string) => {
+      if (!el) throw new Error('no field');
+      el.value = v;
+      el.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(600);
+      await flushPromises();
+    };
+    const disabled = () => (q('preview-image') as HTMLButtonElement).disabled;
+    await flushPromises();
+    q('new-image')?.click();
+    await flushPromises();
+    q('import-devcontainer')?.click();
+    await nextTick();
+    await type(
+      q('import-text')?.querySelector('textarea') ?? null,
+      `{"name": "yaml", "customizations": {"vscode": {
+        "extensions": ["redhat.vscode-yaml", "ms-python.vscode-pylance", "some.ext", "-a.b"],
+        "settings": {"editor.tabSize": 2}}}}`,
+    );
+    q('run-import')?.click();
+    await vi.advanceTimersByTimeAsync(600);
+    await flushPromises();
+
+    expect(q('import-result')?.textContent).toContain(
+      '0 Feature(s), 3 extension(s), 1 setting(s) and the name',
+    );
+    expect(q('import-skipped')?.textContent).toContain('-a.b');
+    expect(q('extension-0')?.textContent).toContain('YAML by Red Hat');
+    expect(q('extension-1')?.textContent).toContain('Open VSX does not have it');
+    expect(q('extension-2')?.textContent).toContain('open-vsx.org does not answer');
+    expect(disabled()).toBe(true);
+    q('remove-extension-1')?.click();
+    await type(q('extension-0')?.querySelector('input') ?? null, 'redhat.vscode-yaml@2.0.0');
+    expect(q('extension-0')?.textContent).toContain('publisher not verified');
+    expect(disabled()).toBe(false);
+
+    const settings = () => q('field-settings')?.querySelector('textarea') ?? null;
+    expect(settings()?.value).toBe('{\n  "editor.tabSize": 2\n}');
+    await type(settings(), '[1]');
+    expect(disabled()).toBe(true);
+    await type(settings(), '{ "editor.tabSize": 4, /* wide */ }');
+    q('preview-image')?.click();
+    await flushPromises();
+    expect(q('unchecked-extensions')?.textContent).toContain('some.ext');
+    q('commit-image')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')[1]).toMatchObject({
+      extensions: ['redhat.vscode-yaml@2.0.0', 'some.ext'],
+      settings: { 'editor.tabSize': 4 },
+      dryRun: false,
+    });
+    expect(document.body.textContent).toContain('updated first: .github/workflows/ide-images.yaml');
   });
 
   it('imports a devcontainer.json into a new image (FP12-F-09)', async () => {

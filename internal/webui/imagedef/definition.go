@@ -39,6 +39,8 @@ const (
 	RemoteUser = "coder"
 	// customizationsKey holds version and description in the customizations of devcontainer.json.
 	customizationsKey = "ide-workspaces"
+	// vscodeKey holds the extensions and settings, as in any Dev Container (FP16-F-01).
+	vscodeKey = "vscode"
 )
 
 // Limits of an image definition.
@@ -47,7 +49,10 @@ const (
 	MaxDescriptionLength = 500
 	MaxFeatures          = 30
 	MaxOptions           = 30
+	MaxExtensions        = 50
+	MaxSettingsLength    = 32 << 10
 	maxFeatureIDLength   = 256
+	maxExtensionLength   = 256
 	maxOptionLength      = 1000
 )
 
@@ -60,6 +65,9 @@ var (
 	// follow in FP-15.
 	featureRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})?$`)
 	optionRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	// extensionRE is <publisher>.<name>[@<version>], the identifiers VS Code accepts; editor.js
+	// checks the same.
+	extensionRE = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9-]*)(@([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?))?$`)
 )
 
 // Feature is a Dev Container Feature with its options (string or boolean values).
@@ -68,18 +76,32 @@ type Feature struct {
 	Options map[string]any `json:"options"`
 }
 
-// Definition is an image: a base image, Features, version and description. Other keys of a
-// file edited by hand are kept as they are.
+// Definition is an image: a base image, Features, VS Code extensions and settings, version and
+// description. Other keys of a file edited by hand are kept as they are.
 type Definition struct {
 	Name        string    `json:"name"`
 	Image       string    `json:"image"`
 	Features    []Feature `json:"features"`
 	Version     string    `json:"version"`
 	Description string    `json:"description"`
+	// Extensions are <publisher>.<name>[@<version>] from Open VSX (FP16-F-01).
+	Extensions []string `json:"extensions"`
+	// Settings are the editor's default settings, a JSON object or empty.
+	Settings json.RawMessage `json:"settings"`
 
 	extra               map[string]json.RawMessage
 	extraCustomizations map[string]json.RawMessage
 	extraOwn            map[string]json.RawMessage
+	extraVSCode         map[string]json.RawMessage
+}
+
+// ParseExtension splits <publisher>.<name>[@<version>]; the version is empty without one.
+func ParseExtension(s string) (id, version string, err error) {
+	m := extensionRE.FindStringSubmatch(s)
+	if m == nil || len(s) > maxExtensionLength {
+		return "", "", fmt.Errorf("%q is not an extension such as redhat.vscode-yaml or redhat.vscode-yaml@1.15.0", s)
+	}
+	return m[1], m[3], nil
 }
 
 // ValidateName checks an image name: lowercase letters, digits and single separators, at most
@@ -145,6 +167,12 @@ func (d *Definition) parseCustomizations(raw json.RawMessage) error {
 	}
 	d.extraCustomizations = map[string]json.RawMessage{}
 	for k, v := range c {
+		if k == vscodeKey {
+			if err := d.parseVSCode(v); err != nil {
+				return err
+			}
+			continue
+		}
 		if k != customizationsKey {
 			d.extraCustomizations[k] = v
 			continue
@@ -172,9 +200,31 @@ func (d *Definition) parseCustomizations(raw json.RawMessage) error {
 	return nil
 }
 
+func (d *Definition) parseVSCode(raw json.RawMessage) error {
+	var c map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return fmt.Errorf("%s: %w", vscodeKey, err)
+	}
+	d.extraVSCode = map[string]json.RawMessage{}
+	for k, v := range c {
+		switch k {
+		case "extensions":
+			if err := json.Unmarshal(v, &d.Extensions); err != nil {
+				return fmt.Errorf("%s.%s: %w", vscodeKey, k, err)
+			}
+		case "settings":
+			d.Settings = v
+		default:
+			d.extraVSCode[k] = v
+		}
+	}
+	return nil
+}
+
 // WithChanges returns a copy of d with the editable fields of c, keeping the hand-made keys of d.
 func (d Definition) WithChanges(c Definition) Definition {
 	d.Image, d.Features, d.Version, d.Description = c.Image, c.Features, c.Version, c.Description
+	d.Extensions, d.Settings = c.Extensions, c.Settings
 	return d
 }
 
@@ -206,7 +256,50 @@ func (d Definition) Validate() error {
 		}
 		seen[f.ID] = true
 	}
+	errs = append(errs, d.validateExtensions()...)
+	if _, err := d.EditorSettings(); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
+}
+
+func (d Definition) validateExtensions() []error {
+	var errs []error
+	if len(d.Extensions) > MaxExtensions {
+		errs = append(errs, fmt.Errorf("an image has at most %d extensions", MaxExtensions))
+	}
+	seen := map[string]bool{}
+	for _, e := range d.Extensions {
+		id, _, err := ParseExtension(e)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if key := strings.ToLower(id); seen[key] {
+			errs = append(errs, fmt.Errorf("the extension %s is listed twice", id))
+		} else {
+			seen[key] = true
+		}
+	}
+	return errs
+}
+
+// EditorSettings returns the settings, nil without any; they must be one JSON object.
+func (d Definition) EditorSettings() (json.RawMessage, error) {
+	if len(d.Settings) == 0 {
+		return nil, nil
+	}
+	if len(d.Settings) > MaxSettingsLength {
+		return nil, fmt.Errorf("the settings are larger than %d KiB", MaxSettingsLength>>10)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(d.Settings, &m); err != nil {
+		return nil, errors.New(`the settings must be a JSON object, e.g. {"editor.formatOnSave": true}`)
+	}
+	if len(m) == 0 {
+		return nil, nil
+	}
+	return d.Settings, nil
 }
 
 func validateFeature(f Feature) error {
@@ -250,6 +343,21 @@ func (d Definition) Render() ([]byte, error) {
 	own.addRaw(d.extraOwn)
 	custom := orderedObject{}
 	custom.add(customizationsKey, own)
+	settings, err := d.EditorSettings()
+	if err != nil {
+		return nil, err
+	}
+	vscode := orderedObject{}
+	if len(d.Extensions) > 0 {
+		vscode.add("extensions", d.Extensions)
+	}
+	if settings != nil {
+		vscode.add("settings", settings)
+	}
+	vscode.addRaw(d.extraVSCode)
+	if len(vscode.keys) > 0 {
+		custom.add(vscodeKey, vscode)
+	}
 	custom.addRaw(d.extraCustomizations)
 
 	top := orderedObject{}

@@ -44,7 +44,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import (ADR-0020) | done |
 | FP-13 | Private Git repositories: Git credentials per user (ADR-0021) | done |
 | FP-14 | Backups of home volumes to S3 with restic (ADR-0022) | done |
-| FP-16 | Editor extensions and settings in images (ADR-0023) | specified |
+| FP-16 | Editor extensions and settings in images (ADR-0023) | in progress |
 
 Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-15 image components, …) in section 8 of the requirements.
 
@@ -103,6 +103,7 @@ make run-operator         # operator against the current kubeconfig
 make docker-build         # operator and web UI images
 make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA, CoreDNS rewrite
 make kind-deploy          # build images, load them into kind, install the chart
+make test-image-editor    # VS Code extensions and settings in images, in a running code-server (FP-16); with every new code-server version
 make test-e2e             # Playwright main flow against kind (after kind-deploy); own e2e users only
 make dex-up               # Dex with test users at https://app.<base>/dex; switches the web UI to OIDC
 make gitea-up / gitea-down # local Gitea with Actions, runner, repo acme/images and tokens (Secret gitea-test)

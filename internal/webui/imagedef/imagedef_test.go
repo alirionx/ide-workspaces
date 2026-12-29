@@ -18,8 +18,10 @@ package imagedef
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,7 +78,7 @@ func TestParseKeepsHandMadeKeys_FP11_F_04(t *testing.T) {
   "name": "ignored",
   "remoteUser": "root",
   "customizations": {
-    "vscode": {"extensions": ["golang.go"]},
+    "vscode": {"extensions": ["golang.go"], "settings": {"editor.tabSize": 4}, "hand-made": true},
     "ide-workspaces": {"version": "0.3.1", "description": "Go", "owner": "team-a"}
   }
 }`)
@@ -85,10 +87,12 @@ func TestParseKeepsHandMadeKeys_FP11_F_04(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.Name != "go" || d.Image != "old-base:1" || d.Version != "0.3.1" || d.Description != "Go" ||
+		len(d.Extensions) != 1 || d.Extensions[0] != "golang.go" || string(d.Settings) != `{"editor.tabSize": 4}` ||
 		len(d.Features) != 1 || d.Features[0].ID != "ghcr.io/devcontainers/features/go:1" || d.Features[0].Options == nil {
 		t.Fatalf("parsed = %+v", d)
 	}
 	changed := d.WithChanges(Definition{Image: "new-base:2", Version: "0.4.0", Description: "Go 1.27",
+		Extensions: []string{"golang.go@0.50.0", "redhat.vscode-yaml"}, Settings: json.RawMessage(`{"go.lintTool": "golangci-lint", "editor.tabSize": 2}`),
 		Features: []Feature{{ID: "ghcr.io/devcontainers/features/go:1", Options: map[string]any{"version": "1.27"}}}})
 	got, err := changed.Render()
 	if err != nil {
@@ -112,6 +116,8 @@ func TestParseErrors_FP11_F_04(t *testing.T) {
 		`{"features": ["x"]}`,
 		`{"customizations": {"ide-workspaces": {"version": 1}}}`,
 		`{"customizations": []}`,
+		`{"customizations": {"vscode": []}}`,
+		`{"customizations": {"vscode": {"extensions": "golang.go"}}}`,
 	} {
 		if _, err := Parse("x", []byte(in)); err == nil {
 			t.Errorf("Parse(%s) accepted", in)
@@ -153,6 +159,25 @@ func TestValidate_FP11_F_04(t *testing.T) {
 				d.Features = append(d.Features, Feature{ID: "ghcr.io/x/f" + strings.Repeat("a", i+1)})
 			}
 		}), "at most 30"},
+		{"extensions and settings", with(func(d *Definition) {
+			d.Extensions = []string{"redhat.vscode-yaml", "ms-python.python@2026.14.0", "a.b@1.2.3-rc.1"}
+			d.Settings = json.RawMessage(`{"editor.tabSize": 2}`)
+		}), ""},
+		{"empty settings", with(func(d *Definition) { d.Settings = json.RawMessage(`{}`) }), ""},
+		{"extension without publisher", with(func(d *Definition) { d.Extensions = []string{"yaml"} }), "is not an extension"},
+		{"excluded extension", with(func(d *Definition) { d.Extensions = []string{"-redhat.vscode-yaml"} }), "is not an extension"},
+		{"extension option", with(func(d *Definition) { d.Extensions = []string{"a.b --force"} }), "is not an extension"},
+		{"extension version", with(func(d *Definition) { d.Extensions = []string{"a.b@latest"} }), "is not an extension"},
+		{"extension twice", with(func(d *Definition) { d.Extensions = []string{"a.b", "A.B@1.0.0"} }), "extension A.B is listed twice"},
+		{"too many extensions", with(func(d *Definition) {
+			for i := range MaxExtensions + 1 {
+				d.Extensions = append(d.Extensions, "a.b"+strings.Repeat("c", i))
+			}
+		}), "at most 50"},
+		{"settings list", with(func(d *Definition) { d.Settings = json.RawMessage(`[1]`) }), "must be a JSON object"},
+		{"large settings", with(func(d *Definition) {
+			d.Settings = json.RawMessage(`{"a": "` + strings.Repeat("x", MaxSettingsLength) + `"}`)
+		}), "larger than 32 KiB"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -235,5 +260,50 @@ func TestVersionsPinned(t *testing.T) {
 		if want := doc.Images[entry].Version; want != got {
 			t.Errorf("images.%s: versions.yaml %q, code %q", entry, want, got)
 		}
+	}
+}
+
+// TestRenderWithoutEditor checks that a definition without extensions and settings has no key for
+// them (FP16-F-08).
+func TestRenderWithoutEditor_FP16_F_08(t *testing.T) {
+	d := python()
+	d.Extensions, d.Settings = []string{}, json.RawMessage(`{}`)
+	got, err := d.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "vscode") {
+		t.Errorf("rendered = %s", got)
+	}
+}
+
+// TestEditorScript_FP16_F_06 checks that the script the workflow carries accepts and refuses the
+// same definitions as the API; hack/editor-test runs its installation.
+func TestEditorScript_FP16_F_06(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	for _, tt := range []struct{ name, vscode, want string }{
+		{"none", `{}`, "no"},
+		{"empty", `{"extensions": [], "settings": {}}`, "no"},
+		{"extensions", `{"extensions": ["redhat.vscode-yaml", "a.b@1.2.3-rc.1"]}`, "yes"},
+		{"settings", `{"settings": {"editor.tabSize": 2}}`, "yes"},
+		{"option", `{"extensions": ["a.b --force"]}`, "is not an extension"},
+		{"command", `{"extensions": ["$(id).b"]}`, "is not an extension"},
+		{"exclusion", `{"extensions": ["-a.b"]}`, "is not an extension"},
+		{"no list", `{"extensions": "a.b"}`, "is not a list"},
+		{"settings list", `{"settings": [1]}`, "is not an object"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "devcontainer.json")
+			if err := os.WriteFile(file, []byte(`{"customizations": {"vscode": `+tt.vscode+`}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.CommandContext(t.Context(), node, "editor.js", "check", file).CombinedOutput() //nolint:gosec // fixed script
+			if !strings.Contains(string(out), tt.want) || (err == nil) != (tt.want == "yes" || tt.want == "no") {
+				t.Errorf("%v: %s, want %q", err, out, tt.want)
+			}
+		})
 	}
 }

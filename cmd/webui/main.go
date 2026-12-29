@@ -48,6 +48,7 @@ import (
 	"github.com/alirionx/ide-workspaces/internal/webui/api"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
+	"github.com/alirionx/ide-workspaces/internal/webui/openvsx"
 	"github.com/alirionx/ide-workspaces/internal/webui/server"
 	"github.com/alirionx/ide-workspaces/web"
 )
@@ -67,6 +68,7 @@ type options struct {
 	backupCredentialNamespace string
 	imageBase                 string
 	imageCAFile               string
+	openVSXURL                string
 	keysSecret                string
 	admin                     auth.InitialAdmin
 	extraOrigins              string
@@ -119,6 +121,9 @@ func main() {
 	flag.StringVar(&o.imageCAFile, "image-ca-file", "",
 		"PEM file with extra CA certificates for the Git providers and registries of image repositories, "+
 			"e.g. of a self-hosted Gitea (FP11-F-02).")
+	flag.StringVar(&o.openVSXURL, "open-vsx-url", openvsx.DefaultURL,
+		"Registry that the VS Code extensions of images are checked against (FP16-F-05); "+
+			"empty turns the check off.")
 	flag.Parse()
 
 	// Structured JSON logs (NF-21).
@@ -206,13 +211,19 @@ func run(o options, log *slog.Logger) error {
 		return err
 	}
 
-	imageRepos := api.NewImageRepos(store, svc, o.imageBase, log)
+	vsxURL, err := openvsx.ParseURL(o.openVSXURL)
+	if err != nil {
+		return fmt.Errorf("--open-vsx-url: %w", err)
+	}
+	extensions := &openvsx.Client{URL: vsxURL}
+	imageRepos := api.NewImageRepos(store, svc, o.imageBase, log).WithExtensions(extensions)
 	if o.imageCAFile != "" {
 		hc, err := caClient(o.imageCAFile, 20*time.Second)
 		if err != nil {
 			return fmt.Errorf("--image-ca-file: %w", err)
 		}
 		imageRepos.WithHTTPClient(hc)
+		extensions.HTTP = hc
 	}
 
 	appSrv := &http.Server{

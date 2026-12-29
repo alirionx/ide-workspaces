@@ -49,7 +49,8 @@ Couplings to keep:
 - `sigs.k8s.io/gateway-api` in `go.mod` stays on the Gateway API minor of the pinned Envoy Gateway
   (see its `note` in `versions.yaml`); the CRDs in the cluster come from Envoy Gateway, not from us.
 - A new code-server version changes the workspace image: check `--auth none`, `--bind-addr`,
-  `/healthz` and the settings the image seeds (the `note` in `versions.yaml`).
+  `/healthz` and the settings the image seeds (the `note` in `versions.yaml`), and run
+  `make test-image-editor` for the extensions and settings of images (ADR-0023).
 
 ## 3. Change
 

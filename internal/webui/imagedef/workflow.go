@@ -20,6 +20,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"strings"
 	"text/template"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
@@ -46,6 +47,12 @@ var (
 	workflowText string
 	//go:embed README.md.tmpl
 	readmeText string
+	// editorScript and editorDockerfile add extensions and settings to an image (FP16-F-06,
+	// FP16-F-07); the workflow carries both, so they work with every base image.
+	//go:embed editor.js
+	editorScript string
+	//go:embed editor.Dockerfile
+	editorDockerfile string
 
 	workflowTmpl = template.Must(template.New("workflow").Option("missingkey=error").Parse(workflowText))
 	readmeTmpl   = template.Must(template.New("readme").Option("missingkey=error").Parse(readmeText))
@@ -68,6 +75,19 @@ type fileData struct {
 	CheckoutVersion    string
 	SetupNodeVersion   string
 	SetupBuildxVersion string
+	EditorScript       string
+	EditorDockerfile   string
+}
+
+// indent indents the lines of a file for a block of the workflow; the final newline is dropped.
+func indent(text string) string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = strings.Repeat(" ", 10) + l
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (r Repo) data() fileData {
@@ -77,6 +97,7 @@ func (r Repo) data() fileData {
 		WorkflowPath: gitprovider.WorkflowPath(r.Provider),
 		CLIVersion:   CLIVersion, CheckoutVersion: CheckoutVersion,
 		SetupNodeVersion: SetupNodeVersion, SetupBuildxVersion: SetupBuildxVersion,
+		EditorScript: indent(editorScript), EditorDockerfile: indent(editorDockerfile),
 	}
 }
 

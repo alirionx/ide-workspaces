@@ -10,4 +10,18 @@ The workflow `.github/workflows/ide-images.yaml` builds every changed image with
 it to `ghcr.io/alirionx/<name>:<version>` and `:sha-<commit>`. A version is built once: to change an
 image, raise its version. Templates of ide-workspaces pin a built version by its digest.
 
+VS Code extensions and editor settings go under `customizations.vscode`, as in any Dev Container:
+
+```json
+"vscode": {
+  "extensions": ["redhat.vscode-yaml", "golang.go@0.60.0"],
+  "settings": { "editor.formatOnSave": true }
+}
+```
+
+Extensions come from [Open VSX](https://open-vsx.org), in the named version or else the newest
+stable one, and are fixed parts of the image; a missing one fails the build. Extensions that only a
+Feature names are not installed. Settings are defaults that the user's own settings override; they
+must not hold secrets.
+
 Images keep the base image's user `coder` (UID 1000), its entrypoint and code-server.

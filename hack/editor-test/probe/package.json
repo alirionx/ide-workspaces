@@ -1,0 +1,9 @@
+{
+  "name": "probe",
+  "publisher": "ide-test",
+  "version": "1.0.0",
+  "engines": { "vscode": "*" },
+  "main": "./main.js",
+  "activationEvents": ["*"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } }
+}

@@ -277,6 +277,10 @@ imageManagement:
   caSecret:
     name: ""
     key: ca.crt
+  # Extension registry that the web UI checks the VS Code extensions of images against, before an
+  # image is saved (FP16-F-05); default https://open-vsx.org, the registry of code-server. Empty
+  # turns the check off, e.g. in a cluster without internet access.
+  openVSXURL: https://open-vsx.org
 
 # Workspace templates installed with the chart (FP6-F-01), keyed by template name; users pick one
 # when they create a workspace. Helm owns these templates: change them here, not with kubectl, or

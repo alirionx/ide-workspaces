@@ -472,6 +472,10 @@
         "caSecret": {
           "$ref": "#/definitions/secretKeyRef"
         },
+        "openVSXURL": {
+          "type": "string",
+          "pattern": "^(https://[^\\s]+)?$"
+        },
         "pullSecretNamespace": {
           "type": "object",
           "additionalProperties": false,

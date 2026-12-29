@@ -60,11 +60,32 @@ describe('devcontainer.json import (FP12-F-09)', () => {
     expect(skipped.postCreateCommand).toContain('Lifecycle');
   });
 
+  it('takes extensions and settings and lists other customizations (FP16-F-03)', () => {
+    const r = importDevcontainer(`{"customizations": {
+      "vscode": {
+        "extensions": ["redhat.vscode-yaml", "a.b@1.2.3", "redhat.vscode-yaml", "-x.y", 1],
+        "settings": {"editor.tabSize": 2},
+        "mcp": {}
+      },
+      "codespaces": {}
+    }}`);
+    expect(r.extensions).toEqual(['redhat.vscode-yaml', 'a.b@1.2.3']);
+    expect(r.settings).toEqual({ 'editor.tabSize': 2 });
+    expect(r.skipped.map((s) => s.key)).toEqual([
+      'customizations: vscode: extensions: -x.y',
+      'customizations: vscode: extensions: 1',
+      'customizations: vscode: mcp',
+      'customizations: codespaces',
+    ]);
+  });
+
   it('lists unknown keys and works without name and features', () => {
     const r = importDevcontainer('{"hostRequirements": {}, "something": 1}');
     expect(r).toEqual({
       name: '',
       features: [],
+      extensions: [],
+      settings: {},
       image: '',
       skipped: [
         { key: 'hostRequirements', reason: 'Resources come from the workspace template.' },

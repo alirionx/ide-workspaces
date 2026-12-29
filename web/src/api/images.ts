@@ -102,6 +102,9 @@ export interface Image {
   features: Feature[];
   version: string;
   description: string;
+  // VS Code extensions, publisher.name[@version], and default editor settings (FP16-F-01).
+  extensions: string[];
+  settings: Record<string, unknown>;
   reference: string;
   path: string;
   // The blob SHA the next change starts from.
@@ -111,6 +114,19 @@ export interface Image {
   previous?: string;
   commit?: string;
   url?: string;
+  // Extensions that Open VSX could not be asked for.
+  uncheckedExtensions?: string[];
+  // The platform's files that saving brought up to date first (FP16-F-09).
+  bootstrap?: BootstrapResult[];
+}
+
+// What Open VSX knows about an extension (FP16-F-04).
+export interface ExtensionCheck {
+  state: 'found' | 'missing' | 'unchecked';
+  name?: string;
+  publisher?: string;
+  verified?: boolean;
+  reason?: string;
 }
 
 export interface ImageRequest {
@@ -119,6 +135,8 @@ export interface ImageRequest {
   features: Feature[];
   version: string;
   description: string;
+  extensions: string[];
+  settings: Record<string, unknown>;
   sha?: string;
   dryRun?: boolean;
 }
@@ -158,6 +176,10 @@ export const imagesApi = {
   builds: (repo: string, image: string) => getJSON<Builds>(`${imagePath(repo, image)}/builds`),
   rebuild: (repo: string, image: string) =>
     request<Dispatched>('POST', `${imagePath(repo, image)}/builds`),
+  checkExtension: (id: string, version: string) =>
+    getJSON<ExtensionCheck>(
+      `/api/extensions/${enc(id)}${version ? `?${new URLSearchParams({ version }).toString()}` : ''}`,
+    ),
   digest: (repo: string, image: string, version: string) =>
     getJSON<Digest>(
       `${imagePath(repo, image)}/digest?${new URLSearchParams({ version }).toString()}`,

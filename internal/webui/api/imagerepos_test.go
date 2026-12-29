@@ -54,6 +54,7 @@ type imageEnv struct {
 	*env
 	git *fakeGit
 	reg *fakeRegistry
+	vsx *fakeExtensions
 	api *ImageRepos
 }
 
@@ -82,10 +83,11 @@ func newImageEnv(t *testing.T, provider idev1alpha1.GitProvider) *imageEnv {
 		t.Fatal(err)
 	}
 	e := &imageEnv{env: &env{t: t, store: store, codec: codec, mux: http.NewServeMux(), logs: logs},
-		git: newFakeGit(provider), reg: &fakeRegistry{digests: map[string]string{}}}
+		git: newFakeGit(provider), reg: &fakeRegistry{digests: map[string]string{}}, vsx: &fakeExtensions{}}
 	e.api = NewImageRepos(store, svc, testBaseImage, log)
 	e.api.newProvider = e.git.factory
 	e.api.digests = e.reg
+	e.api.WithExtensions(e.vsx)
 	e.api.Register(e.mux)
 	NewUsers(store, svc, log).Register(e.mux)
 	NewWorkspaces(store, svc, NewHub(), testBase, log).Register(e.mux)
@@ -147,6 +149,7 @@ func TestImageRoutesAccess_FP11_F_01(t *testing.T) {
 		{http.MethodGet, "/api/image-repos/devboxes/images/python/builds"},
 		{http.MethodPost, "/api/image-repos/devboxes/images/python/builds"},
 		{http.MethodGet, "/api/image-repos/devboxes/images/python/digest?version=1.0.0"},
+		{http.MethodGet, "/api/extensions/redhat.vscode-yaml"},
 	}
 	for _, rt := range routes {
 		t.Run("user "+rt.method+" "+rt.path, func(t *testing.T) {

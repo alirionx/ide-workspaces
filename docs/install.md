@@ -571,13 +571,42 @@ builds and pushes them (ADR-0019).
   already in the registry is never built again.
 - **Import:** **New image** → **Import devcontainer.json** takes a project's existing
   `devcontainer.json`, pasted or chosen as a file and read in the browser only (comments and
-  trailing commas are fine). It fills in the name and the Features from an OCI registry and saves
-  nothing by itself. The file's `image` is shown as a hint only, because an image must build on
+  trailing commas are fine). It fills in the name, the Features from an OCI registry and the VS Code
+  extensions and settings, and saves nothing by itself. The file's `image` is shown as a hint only, because an image must build on
   `ide-workspaces-devbox-base`; everything else (`build`, local Features, lifecycle commands, ports,
-  environment, mounts, users, customizations) is listed as not imported, with the reason (FP12-F-09).
+  environment, mounts, users, other customizations) is listed as not imported, with the reason
+  (FP12-F-09).
 - **Use in template:** for a built version, the page resolves the digest and sets the template's
   image to `<registry>/<name>:<version>@sha256:…`. Workspaces of the template then show **Update
   available**.
+
+### VS Code extensions and settings
+
+An image can carry VS Code extensions and editor settings, so its workspaces have them at the first
+start without a download (FP-16, ADR-0023).
+
+- **Adding extensions:** in the image dialog, by their ID, e.g. `redhat.vscode-yaml`, or with a
+  version, `redhat.vscode-yaml@2.0.0`. Without one the build takes the newest stable version.
+- **Open VSX:** extensions come from [open-vsx.org](https://open-vsx.org), not from Microsoft's
+  marketplace. Some are missing there, e.g. Pylance (`ms-python.vscode-pylance`). The dialog marks
+  them, and an image with a missing extension cannot be saved. Extensions that only a Feature names
+  are not installed: add them to the list.
+- **Updating extensions:** save the image with a higher version. The build then takes the newest
+  versions of all extensions without a fixed one; workspaces get them with **Update available**.
+- **For users:** the extensions are listed as built-in (search for `@builtin`). Users can disable
+  them, but not update or remove them. Extensions they installed themselves stay in their home; if
+  the image has the same one, the newer version is used. Some extensions, e.g. Python, start only
+  once the user trusts the folder.
+- **Settings:** a JSON object as in VS Code's `settings.json`. They are defaults: the user's own
+  settings win, including the few that every new home starts with (Workspace Trust, telemetry,
+  update mode, start page, terminal profile). Application-wide settings, such as the proxy, have no
+  effect. Settings go into Git and the image, so they must not hold secrets.
+- **Existing repositories:** a repository linked with an older release gets the new build workflow
+  with the next image that is saved, as a commit of its own.
+
+For the check the web UI needs outbound HTTPS to `open-vsx.org` and sends only the ID and the
+version. `imageManagement.openVSXURL` names another registry, and an empty value turns the check
+off; without an answer, images can still be saved. The CI runner needs Open VSX in any case.
 
 ### Linking a repository
 

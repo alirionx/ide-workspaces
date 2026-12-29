@@ -128,6 +128,8 @@ workspace:
       GET /healthz answers 200 with status and lastHeartbeat (also used by FP-7 idle shutdown).
       v4.149.0 taken one day after its release, against the three-day rule, because it fixes a
       CRITICAL finding in its bundled cross-spawn (decision of 2026-12-08, release 0.1.0).
+      Images rely on how it treats built-in extensions and their configurationDefaults, which is not
+      documented (ADR-0023): run make test-image-editor with every new version (last: 2026-12-29).
   sysbox:
     version: v0.7.2
     source:

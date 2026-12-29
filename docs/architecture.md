@@ -218,7 +218,8 @@ sequenceDiagram
     UI->>Git: link: check access, commit workflow and README
     UI->>Git: save image: commit images/NAME/devcontainer.json
     Git->>CI: push runs the workflow
-    CI->>Reg: build with the devcontainer CLI, push NAME:VERSION
+    CI->>CI: build with the devcontainer CLI, add VS Code extensions and settings
+    CI->>Reg: push NAME:VERSION
     UI->>Git: poll runs (status, link), dispatch a rebuild
     UI->>Reg: resolve the digest of a version
     UI->>UI: admin: template image = NAME:VERSION@sha256:…, imageRepository
@@ -228,6 +229,11 @@ sequenceDiagram
   token) behind one interface: read and commit files with their blob SHA, list runs, dispatch the
   workflow, set Gitea's Actions secrets. Provider errors become messages that name, for example,
   the missing permission. There are no webhooks: the page polls while a build runs.
+- **Extensions and settings (FP-16, ADR-0023):** the workflow carries `editor.js`, which installs
+  the extensions as built-in ones of code-server and writes the settings as the defaults of a small
+  generated extension. `internal/webui/openvsx` tells the dialog whether Open VSX has an extension.
+  Saving an image first brings an outdated workflow up to date. `make test-image-editor` checks the
+  result in a running code-server.
 - **Private registries:** when a template's repository has pull credentials, the workspace
   reconciler copies `imagerepo-<name>-pull` from the pull-secret namespace into the user
   namespace as `ws-pull-<name>` and sets `imagePullSecrets` on the Deployment. The user reconciler

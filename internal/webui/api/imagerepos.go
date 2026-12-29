@@ -39,6 +39,7 @@ import (
 	"github.com/alirionx/ide-workspaces/internal/webui/httpx"
 	"github.com/alirionx/ide-workspaces/internal/webui/imagedef"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
+	"github.com/alirionx/ide-workspaces/internal/webui/openvsx"
 	"github.com/alirionx/ide-workspaces/internal/webui/registry"
 )
 
@@ -77,6 +78,7 @@ type ImageRepos struct {
 	log         *slog.Logger
 	newProvider ProviderFactory
 	digests     DigestResolver
+	extensions  ExtensionChecker
 	// baseImage is the default base image of new images: the devbox base of the release.
 	baseImage string
 	// http is the client for providers and registries; nil uses their defaults.
@@ -89,7 +91,7 @@ type ImageRepos struct {
 func NewImageRepos(store *k8s.Store, authn *auth.Service, baseImage string, log *slog.Logger) *ImageRepos {
 	return &ImageRepos{
 		store: store, auth: authn, log: log, baseImage: baseImage,
-		newProvider: gitprovider.New, digests: &registry.Client{},
+		newProvider: gitprovider.New, digests: &registry.Client{}, extensions: &openvsx.Client{},
 		runs: runsCache{entries: map[string]runsEntry{}},
 	}
 }
@@ -123,6 +125,7 @@ func (a *ImageRepos) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/image-repos/{repo}/images/{image}/builds", m(a.builds))
 	mux.Handle("POST /api/image-repos/{repo}/images/{image}/builds", m(a.rebuild))
 	mux.Handle("GET /api/image-repos/{repo}/images/{image}/digest", m(a.digest))
+	mux.Handle("GET /api/extensions/{id}", m(a.extension))
 }
 
 // RepoRequest is the body of POST and PATCH /api/image-repos. Tokens are write-only: no response

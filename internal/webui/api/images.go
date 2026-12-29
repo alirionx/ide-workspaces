@@ -17,6 +17,7 @@ limitations under the License.
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -43,8 +44,11 @@ type ImageRequest struct {
 	Features    []imagedef.Feature `json:"features"`
 	Version     string             `json:"version"`
 	Description string             `json:"description"`
-	SHA         string             `json:"sha"`
-	DryRun      bool               `json:"dryRun"`
+	// Extensions and Settings are VS Code's (FP16-F-01); leaving them out removes them.
+	Extensions []string        `json:"extensions"`
+	Settings   json.RawMessage `json:"settings"`
+	SHA        string          `json:"sha"`
+	DryRun     bool            `json:"dryRun"`
 }
 
 // ImageSummary is an image in the list.
@@ -75,6 +79,8 @@ type ImageResponse struct {
 	Features    []imagedef.Feature `json:"features"`
 	Version     string             `json:"version"`
 	Description string             `json:"description"`
+	Extensions  []string           `json:"extensions"`
+	Settings    json.RawMessage    `json:"settings"`
 	Reference   string             `json:"reference"`
 	Path        string             `json:"path"`
 	SHA         string             `json:"sha,omitempty"`
@@ -84,6 +90,10 @@ type ImageResponse struct {
 	Previous string `json:"previous,omitempty"`
 	Commit   string `json:"commit,omitempty"`
 	URL      string `json:"url,omitempty"`
+	// UncheckedExtensions could not be checked, because Open VSX did not answer (FP16-F-04).
+	UncheckedExtensions []string `json:"uncheckedExtensions,omitempty"`
+	// Bootstrap lists the platform's files that saving brought up to date first (FP16-F-09).
+	Bootstrap []BootstrapResult `json:"bootstrap,omitempty"`
 }
 
 // BuildResponse is a workflow run that built an image (FP11-F-05).
@@ -240,6 +250,10 @@ func (a *ImageRepos) definition(name string, req *ImageRequest) (imagedef.Defini
 	d := imagedef.Definition{
 		Name: name, Image: strings.TrimSpace(req.Image), Features: req.Features,
 		Version: strings.TrimSpace(req.Version), Description: strings.TrimSpace(req.Description),
+		Extensions: make([]string, 0, len(req.Extensions)), Settings: req.Settings,
+	}
+	for _, e := range req.Extensions {
+		d.Extensions = append(d.Extensions, strings.TrimSpace(e))
 	}
 	if d.Image == "" {
 		d.Image = a.baseImage
@@ -261,10 +275,34 @@ func (a *ImageRepos) imageResponse(t imageTarget, d imagedef.Definition, content
 	if features == nil {
 		features = []imagedef.Feature{}
 	}
+	extensions := d.Extensions
+	if extensions == nil {
+		extensions = []string{}
+	}
+	settings, err := d.EditorSettings()
+	if err != nil {
+		settings = d.Settings // edited by hand; saving it again names the error
+	}
+	if settings == nil {
+		settings = json.RawMessage("{}")
+	}
 	return ImageResponse{
 		Name: d.Name, Image: d.Image, Features: features, Version: d.Version, Description: d.Description,
+		Extensions: extensions, Settings: settings,
 		Reference: t.registry + "/" + d.Name, Path: imagedef.Path(d.Name), SHA: sha, Content: string(content),
 	}
+}
+
+// refreshWorkflow brings the build workflow and the README up to date before an image is saved, so
+// that no old workflow builds it, e.g. without its extensions (FP16-F-09). It returns the files it
+// changed; their commits start no build, as the workflow runs on changed images only.
+func (a *ImageRepos) refreshWorkflow(r *http.Request, t imageTarget) ([]BootstrapResult, error) {
+	results, err := a.bootstrap(r, t.provider, t.repo)
+	changed := slices.DeleteFunc(results, func(b BootstrapResult) bool { return b.Action == actionUnchanged })
+	if len(changed) > 0 {
+		a.audit(r, "Image build workflow updated", t.repo.Name, "bootstrap", bootstrapSummary(changed))
+	}
+	return changed, err
 }
 
 // createImage commits a new image (FP11-F-04); a dry run returns the file without committing.
@@ -300,8 +338,16 @@ func (a *ImageRepos) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := a.imageResponse(t, d, content, "")
+	if resp.UncheckedExtensions, err = a.checkExtensions(r.Context(), d.Extensions); err != nil {
+		a.writeError(w, what, err)
+		return
+	}
 	if req.DryRun {
 		httpx.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+	if resp.Bootstrap, err = a.refreshWorkflow(r, t); err != nil {
+		a.writeError(w, what, err)
 		return
 	}
 	c, err := t.provider.PutFile(r.Context(), imagedef.Path(name), content, "",
@@ -312,7 +358,7 @@ func (a *ImageRepos) createImage(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.SHA, resp.Commit, resp.URL = c.FileSHA, c.SHA, c.URL
 	a.runs.forget(t.repo.Name)
-	a.audit(r, "Image created", t.repo.Name, "image", name, "version", d.Version, "commit", c.SHA)
+	a.audit(r, "Image created", t.repo.Name, "image", name, "version", d.Version, "extensions", d.Extensions, "commit", c.SHA)
 	httpx.WriteJSON(w, http.StatusCreated, resp)
 }
 
@@ -388,9 +434,17 @@ func (a *ImageRepos) saveImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := a.imageResponse(t, d, content, f.SHA)
+	if resp.UncheckedExtensions, err = a.checkExtensions(r.Context(), d.Extensions); err != nil {
+		a.writeError(w, what, err)
+		return
+	}
 	if req.DryRun {
 		resp.Previous = string(f.Content)
 		httpx.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+	if resp.Bootstrap, err = a.refreshWorkflow(r, t); err != nil {
+		a.writeError(w, what, err)
 		return
 	}
 	c, err := t.provider.PutFile(r.Context(), imagedef.Path(t.name), content, f.SHA,
@@ -401,7 +455,8 @@ func (a *ImageRepos) saveImage(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.SHA, resp.Commit, resp.URL = c.FileSHA, c.SHA, c.URL
 	a.runs.forget(t.repo.Name)
-	a.audit(r, "Image saved", t.repo.Name, "image", t.name, "version", d.Version, "previousVersion", current.Version, "commit", c.SHA)
+	a.audit(r, "Image saved", t.repo.Name, "image", t.name, "version", d.Version, "previousVersion", current.Version,
+		"extensions", d.Extensions, "commit", c.SHA)
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 

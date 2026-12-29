@@ -3,7 +3,9 @@ import { mdiDelete, mdiFileImport, mdiPlus } from '@mdi/js';
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { imagesApi, type Image, type ImageRequest } from '../../api/images';
 import ErrorAlert from '../ErrorAlert.vue';
+import ExtensionList from './ExtensionList.vue';
 import { importDevcontainer, type ImportResult } from './devcontainer';
+import { parseSettings, settingsError, settingsText } from './extensions';
 import {
   compareVersions,
   fromRows,
@@ -30,6 +32,9 @@ const description = ref('');
 const version = ref('');
 const baseImage = ref('');
 const rows = ref<FeatureRow[]>([]);
+const extensions = ref<string[]>([]);
+const extensionsValid = ref(true);
+const settings = ref('');
 const current = ref<Image | null>(null);
 const preview = ref<Image | null>(null);
 const loading = ref(false);
@@ -41,6 +46,17 @@ const importText = ref('');
 const importError = ref('');
 const imported = ref<ImportResult | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
+
+const importSummary = computed(() => {
+  const r = imported.value;
+  if (!r) return '';
+  const parts = [`${r.features.length} Feature(s)`];
+  if (r.extensions.length) parts.push(`${r.extensions.length} extension(s)`);
+  const settingsCount = Object.keys(r.settings).length;
+  if (settingsCount) parts.push(`${settingsCount} setting(s)`);
+  if (r.name) parts.push('the name');
+  return parts.join(', ').replace(/, ([^,]*)$/, ' and $1');
+});
 
 const editing = computed(() => props.image !== null);
 const versionHint = computed(() =>
@@ -59,7 +75,9 @@ const valid = computed(
   () =>
     (editing.value || imageNameRule(name.value) === true) &&
     versionRules.every((r) => r(version.value) === true) &&
-    rows.value.every((r) => optionsError(r.options) === ''),
+    rows.value.every((r) => optionsError(r.options) === '') &&
+    extensionsValid.value &&
+    settingsError(settings.value) === '',
 );
 
 watch(open, async (value) => {
@@ -72,6 +90,8 @@ watch(open, async (value) => {
   version.value = '1.0.0';
   baseImage.value = props.defaultBaseImage;
   rows.value = [];
+  extensions.value = [];
+  settings.value = '';
   importing.value = false;
   importText.value = '';
   importError.value = '';
@@ -85,6 +105,8 @@ watch(open, async (value) => {
     version.value = nextVersion(img.version);
     baseImage.value = img.image;
     rows.value = toRows(img.features);
+    extensions.value = [...img.extensions];
+    settings.value = settingsText(img.settings);
   } catch (e) {
     error.value = e;
   } finally {
@@ -98,6 +120,8 @@ function runImport(): void {
     const result = importDevcontainer(importText.value);
     if (result.name) name.value = result.name;
     rows.value = result.features;
+    extensions.value = [...result.extensions];
+    settings.value = settingsText(result.settings);
     imported.value = result;
     importing.value = false;
     importError.value = '';
@@ -123,6 +147,8 @@ function request(dryRun: boolean): ImageRequest {
     features: fromRows(rows.value),
     version: version.value.trim(),
     description: description.value.trim(),
+    extensions: extensions.value.map((e) => e.trim()).filter((e) => e !== ''),
+    settings: parseSettings(settings.value),
     sha: current.value?.sha,
     dryRun,
   };
@@ -189,7 +215,7 @@ async function commit(): Promise<void> {
                 rows="6"
                 class="mono"
                 :error-messages="importError"
-                hint="Paste the file or choose it; it is read in your browser only. Comments and trailing commas are fine. The import takes the name and the Features and saves nothing. Default: empty."
+                hint="Paste the file or choose it; it is read in your browser only. Comments and trailing commas are fine. The import takes the name, the Features and the VS Code extensions and settings, and saves nothing. Default: empty."
                 persistent-hint
                 data-testid="import-text"
               />
@@ -223,9 +249,7 @@ async function commit(): Promise<void> {
                 class="mb-2"
                 data-testid="import-result"
               >
-                Imported {{ imported.features.length }} Feature(s){{
-                  imported.name ? ' and the name' : ''
-                }}. Check the form; nothing is saved before the commit.
+                Imported {{ importSummary }}. Check the form; nothing is saved before the commit.
               </v-alert>
               <v-alert
                 v-if="imported.image"
@@ -342,6 +366,24 @@ async function commit(): Promise<void> {
               @click="rows.splice(i, 1)"
             />
           </div>
+
+          <ExtensionList
+            v-model="extensions"
+            class="mt-4"
+            @valid="(v: boolean) => (extensionsValid = v)"
+          />
+          <v-textarea
+            v-model="settings"
+            label="Editor settings (JSON)"
+            rows="4"
+            auto-grow
+            max-rows="14"
+            class="mono mt-4"
+            :error-messages="settingsError(settings)"
+            hint='Defaults for the editor, e.g. {"editor.formatOnSave": true}; the user&#39;s own settings win. Application-wide settings such as proxy, telemetry and Workspace Trust have no effect. They go into Git and the image, so never enter secrets. Default: none.'
+            persistent-hint
+            data-testid="field-settings"
+          />
         </template>
 
         <template v-else>
@@ -350,6 +392,17 @@ async function commit(): Promise<void> {
             <code>{{ preview.reference }}:{{ preview.version }}</code
             >.
           </p>
+          <v-alert
+            v-if="preview.uncheckedExtensions?.length"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-2"
+            data-testid="unchecked-extensions"
+          >
+            Open VSX could not be asked for {{ preview.uncheckedExtensions.join(', ') }}. If it does
+            not have an extension, the build fails.
+          </v-alert>
           <CodeView
             :value="preview.content"
             :original="preview.previous"
