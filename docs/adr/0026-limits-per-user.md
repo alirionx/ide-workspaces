@@ -70,4 +70,4 @@ is part of the acceptance on RKE2.
 - A pod that is replaced while its user is above a limit, e.g. after a node failed or an upgrade of
   the operator changed the pods, does not start again. The card names the reason.
 - The operator gets the right to manage ResourceQuotas. Web UI and operator get the same default from
-  the chart.
+  the chart, and admins can override it in the UI (ADR-0027).

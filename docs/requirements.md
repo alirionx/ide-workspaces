@@ -91,6 +91,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-17** As a developer, I want to open the dev server I run in my workspace at its own address, so apps work there as they do on my own machine.
 - **US-18** As a user or admin, I want workspaces nobody uses to stop on their own, so they do not occupy CPU and memory, and to start them again with one click.
 - **US-19** As an admin, I want to limit how many workspaces a user has and how much CPU, memory and storage they use in total, so nobody occupies the cluster alone; as a user, I want to see what I still have left.
+- **US-20** As an admin, I want to see the settings of the platform in the browser, and change the default limits and the networks workspaces must not reach, without a Helm upgrade.
 
 ## 4. Architecture and tech stack
 
@@ -172,6 +173,7 @@ The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplat
 | Pull credentials | Secret `imagerepo-<name>-pull` in the pull-secret namespace `<release>-pull-secrets`, copied as `ws-pull-<name>` into user namespaces by the operator (ADR-0019) |
 | Git credentials | Secret `user-<username>-git` in the Git credential namespace `<release>-git-credentials`, copied as `ws-git-credentials` into the user namespace by the operator (FP-13, ADR-0021) |
 | Backup targets | Secret `user-<username>-backup` in the backup credential namespace `<release>-backup-credentials`, copied as `ws-backup-credentials` into the user namespace by the operator (FP-14, ADR-0022) |
+| Settings changed in the UI | `PlatformSettings` `default` (cluster-scoped, FP-9, ADR-0027) |
 | Workspaces | `Workspace` in the user namespace |
 | Backups | `WorkspaceBackup` in the user namespace; the data as restic snapshots in the user's S3 bucket (FP-14, ADR-0022) |
 | Home directories | PVC `ws-<name>-home` in the user namespace |
@@ -221,7 +223,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 
 | ServiceAccount | Permissions |
 | --- | --- |
-| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); from FP-9 `platformsettings`: get, list, watch, create, update, patch; and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
 | Operator | Namespaces, NetworkPolicies, LimitRanges and, from FP-9, ResourceQuotas: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only, and from FP-7 `spec.running: false` of idle workspaces, ADR-0025), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
@@ -366,6 +368,25 @@ status:
   conditions: []               # TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady
 ```
 
+### PlatformSettings (cluster-scoped, FP-9)
+
+Settings that admins change in the UI (ADR-0027). There is at most one, named `default`; without it, or without a block, the Helm values apply.
+
+```yaml
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: PlatformSettings
+metadata:
+  name: default
+spec:
+  userLimits:                  # optional: replaces the Helm value userLimits as a whole
+    workspaces: 5
+    cpu: "8"
+    memory: 16Gi
+    storage: 100Gi
+  egress:                      # optional: replaces the Helm value operator.egressBlockedCIDRs as a whole
+    blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 169.254.0.0/16]
+```
+
 ### WorkspaceBackup (namespaced, FP-14)
 
 ```yaml
@@ -455,7 +476,7 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-16 | Editor extensions and settings in images | FP-11, FP-12 |
 | FP-10 | Port forwarding for dev servers | FP-4, FP-5 |
 | FP-7 | Idle shutdown | FP-3, FP-5, FP-8 |
-| FP-9 | Limits per user | FP-5, FP-8, FP-12, FP-14 |
+| FP-9 | Limits per user and platform settings | FP-5, FP-8, FP-12, FP-14 |
 
 After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
 
@@ -1023,9 +1044,9 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] The card names the time and the reason after an idle stop.
 - [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
-### FP-9: Limits per user
+### FP-9: Limits per user and platform settings
 
-**Goal:** an admin limits how many workspaces a user has and how much CPU, memory and storage they use in total (US-19, ADR-0026). Users see what they have left, and get a clear message instead of a workspace that does not start. Without a setting nothing changes.
+**Goal:** an admin limits how many workspaces a user has and how much CPU, memory and storage they use in total (US-19, ADR-0026). Users see what they have left, and get a clear message instead of a workspace that does not start. Admins manage the default limits and the blocked networks on a new **Settings** page (US-20, ADR-0027). Without a setting nothing changes.
 
 **What counts**
 
@@ -1038,7 +1059,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 **Settings**
 
 - **FP9-F-01** MUST add `spec.limits` to `WorkspaceUser` with the optional fields `workspaces` (0 to 1000; 0 allows none), `cpu`, `memory` and `storage` (greater than 0, CEL).
-- **FP9-F-02** MUST offer the default for all users as the chart value `userLimits` with the same fields, all empty by default, validated by the chart's schema and passed to operator and web UI. `spec.limits`, if present, replaces the default as a whole: a missing field is then unlimited, and an empty block lifts all limits.
+- **FP9-F-02** MUST offer the default for all users as the chart value `userLimits` with the same fields, all empty by default, validated by the chart's schema and passed to operator and web UI; admins may override it on the **Settings** page (FP9-F-18). `spec.limits`, if present, replaces the default as a whole: a missing field is then unlimited, and an empty block lifts all limits.
 - **FP9-F-03** MUST apply the same rules to every role. Only admins change limits, also their own; users see theirs, but cannot change them. Changes are logged like other user changes.
 
 **Operator**
@@ -1062,12 +1083,22 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - **FP9-F-14** MUST show the message of a refused start on the card and on the start page of FP-7.
 - **FP9-F-15** MUST let admins see use and limits per user on the **Users** page, and choose between **Default of the installation** and **Own limits**, with fields prefilled from the default. Limits below the current use are allowed, with a warning that running workspaces keep running but may not start again.
 
+**Platform settings**
+
+- **FP9-F-18** MUST add the cluster-scoped `PlatformSettings` as in section 5, with exactly one allowed name, `default` (CEL). Each block replaces its Helm value as a whole, and a missing block means the Helm value. The chart does not create the resource, so a Helm upgrade never overwrites it.
+- **FP9-F-19** MUST apply a changed setting in the operator and in all replicas of the web UI without a restart: the operator reconciles the ResourceQuotas and NetworkPolicies of all users. No workspace restarts.
+- **FP9-F-20** MUST validate `egress.blockedCIDRs`: IPv4 and IPv6 ranges in canonical form, no duplicates, at most 100. All entries, also those from Helm, can be changed and removed (the user's choice). The addresses of the API server stay blocked in any case (FP3-F-06); the page says so and does not offer them.
+- **FP9-F-21** MUST warn before a range is removed or the list is emptied: the dialog names the ranges that become reachable for all workspaces, points out cloud metadata (`169.254.0.0/16`) and private ranges, and asks for a confirmation of its own.
+- **FP9-F-22** MUST offer the page **Settings** to admins only, with the default limits and the blocked networks to change. For each it shows whether the value comes from Helm or was changed here, and what the Helm value is, with **Reset to the Helm value**.
+- **FP9-F-23** MUST show on that page read-only, with the Helm value to change them: the defaults of containers without resources (`operator.limitRange`), and OIDC with issuer, client ID, display name and the allowed domains and groups. The client secret is never sent, only whether OIDC is on.
+- **FP9-F-24** MUST log every change of the settings with the admin, the old and the new value, and refuse with `409` a change based on an outdated version, so two admins do not overwrite each other.
+
 **Tests and documentation**
 
-- **FP9-F-16** MUST cover the quotas with golden files; the operator with envtests (no limit, default, own limits, changed and removed limits, a refused pod); the API with table-driven tests for every check, including admins acting for others; the UI with Vitest; and create, refusal, stop and start with the end-to-end test against real quotas.
-- **FP9-F-17** MUST document for users what counts and how to free something; for admins the chart values, the exceptions, what lowering a limit does, and that limits reserve nothing: their sum may exceed the cluster.
+- **FP9-F-16** MUST cover the quotas with golden files; the operator with envtests (no limit, default, own limits, changed and removed limits, a refused pod, settings that are created, changed, reset and deleted); the API with table-driven tests for every check, including admins acting for others and the settings for non-admins; the UI with Vitest; and create, refusal, stop and start with the end-to-end test against real quotas.
+- **FP9-F-17** MUST document for users what counts and how to free something; for admins the chart values, the exceptions, what lowering a limit does, and that limits reserve nothing: their sum may exceed the cluster. For the settings: that the UI wins over Helm until it is reset, how to see this with `kubectl`, and what removing a blocked network means.
 
-**Not in this pack:** limits per role or group, limits for GPUs or network traffic, the storage of backups (it is the user's own bucket), queues for waiting workspaces, requests for more by users, and billing.
+**Not in this pack:** limits per role or group, changing OIDC (FP-17) and other Helm values in the UI, limits for GPUs or network traffic, the storage of backups (it is the user's own bucket), queues for waiting workspaces, requests for more by users, and billing.
 
 **REST API**
 
@@ -1077,6 +1108,8 @@ The Git repository is the source of truth: every save is a commit to the linked 
 | GET | `/api/admin/users/{owner}/limits` | Admin: the same for a user, for dialogs that act for the owner |
 | GET | `/api/users`, `/api/users/{username}` | Additionally `limits` (own ones or null), `effectiveLimits` and `used` |
 | PATCH | `/api/users/{username}` | Additionally `limits`; `null` returns to the default |
+| GET | `/api/admin/settings` | Admin: `userLimits` and `egressBlockedCIDRs`, each with the value that applies, the Helm value and whether it was changed; read-only `limitRange` and `oidc`; `version` |
+| PATCH | `/api/admin/settings` | Admin: change `userLimits` or `egressBlockedCIDRs` with the `version` read; `null` resets to the Helm value |
 
 **Acceptance criteria**
 
@@ -1088,6 +1121,9 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [ ] Lowering a limit below the use stops nothing. A restart is refused beforehand with the reason, so the workspace keeps running.
 - [ ] An admin who creates or starts a workspace for a user is held to that user's limits.
 - [ ] A pod that a quota refuses shows the reason on the card.
+- [ ] A default limit changed on the **Settings** page applies to all users without own limits, without a restart and also after a Helm upgrade; the reset brings the Helm value back.
+- [ ] A network added on the **Settings** page is no longer reachable from a running workspace, and one removed there, also from Helm's list, is reachable after the confirmation. The API server stays blocked.
+- [ ] The page shows OIDC and the container defaults without the client secret; users who are not admins get `403`.
 - [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
@@ -1140,7 +1176,7 @@ These requirements apply to all feature packs and are checked in every pack.
 
 - **FP-7: Idle shutdown.** Specified in section 6 (ADR-0025).
 - **FP-8: Administration in the UI.** Specified in section 6.
-- **FP-9: Limits per user.** Specified in section 6 (ADR-0026).
+- **FP-9: Limits per user and platform settings.** Specified in section 6 (ADR-0026, ADR-0027).
 - **FP-10: Port forwarding.** Specified in section 6 (a host per port, ADR-0024). Sharing ports with other users or publicly stays in the outlook; before that, a separate registrable domain has to be looked at again.
 - **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
@@ -1148,6 +1184,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-14: Backups.** Specified in section 6 (restic to an S3 target per user, ADR-0022).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
+- **FP-17: OIDC in the UI.** Set up the OIDC provider on the **Settings** page of FP-9: the client secret in a Secret, a connection test before saving, a change without a restart, protection against locking everyone out, and a warning about existing accounts when the issuer changes (ADR-0027).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -1224,7 +1261,9 @@ These requirements apply to all feature packs and are checked in every pack.
 | Opening a stopped workspace | A page with a start button, no automatic start (FP-7, ADR-0025, the user's choice 2026-12-29) |
 | Order after FP-7 | FP-9 limits per user next. The user's choice (2026-12-29) |
 | Limits: CPU and memory | Only running workspaces count; stopped ones do not (FP-9, ADR-0026, the user's choice 2026-12-29) |
-| Limits: where they are set | A default for everyone in the Helm values, exceptions per user by admins on the **Users** page; without a setting nothing is limited (FP-9, ADR-0026, the user's choice 2026-12-29) |
+| Limits: where they are set | A default for everyone in the Helm values or on the **Settings** page, exceptions per user by admins on the **Users** page; without a setting nothing is limited (FP-9, ADR-0026, the user's choice 2026-12-29) |
+| Settings page | Part of FP-9: default limits and blocked networks can be changed, container defaults and OIDC are shown; changing OIDC follows as FP-17 (ADR-0027, the user's choice 2026-12-29) |
+| Blocked networks | Admins manage the whole list in the UI, also the entries from Helm; only the API server stays blocked in any case (FP-9, ADR-0027, the user's choice 2026-12-29) |
 | Limits: admins | The same rules as for everyone; an admin can change the own limits (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Limits: retained volumes | Count towards the storage, and the UI names their share (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
