@@ -828,6 +828,9 @@ What an upgrade does:
 - Running workspaces keep running. Only a new default template image shows **Update available** on
   their cards. Exception: the upgrade to a version with [ports](#ports) (FP-10) restarts running
   workspaces once, as the command line of code-server changes. Announce it to your users.
+- Running workspaces with [Docker](#docker-in-workspaces) restart once with **every** upgrade, because
+  the sidecar image has the version of the chart (`operator.dockerImage.tag` pins it). Their
+  containers stop; images, volumes and the home stay.
 - Images built on the previous base image keep working. Rebuild them when convenient, so servers that
   listen on `localhost` are reached at their [port's address](#ports).
 - [Idle timeouts](#stopping-unused-workspaces) (FP-7) stop nothing until a template or a user sets
