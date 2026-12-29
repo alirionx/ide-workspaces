@@ -90,7 +90,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       marketplace, so some are missing. Users can disable them, but not update or remove them.
       Default: none. Empty rows are dropped.
     </p>
-    <div v-for="(_, i) in rows" :key="i" class="d-flex ga-2 align-start mb-2">
+    <div v-for="(_, i) in rows" :key="i" class="d-flex ga-2 align-start mb-3">
       <v-text-field
         v-model="rows[i]"
         label="Extension ID"

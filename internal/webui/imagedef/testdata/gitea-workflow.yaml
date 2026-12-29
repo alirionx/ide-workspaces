@@ -218,10 +218,11 @@ jobs:
             fi
             devcontainer_build --image-name "ide-build/$name:$version" || return 1
             cp "$file" "$editor/devcontainer.json"
-            docker build --no-cache --build-arg "IMAGE=ide-build/$name:$version" \
-              --tag "$image:$version" --tag "$image:sha-$SHA" "$editor" || return 1
-            # The version last: it marks the image as built.
-            docker push "$image:sha-$SHA" && docker push "$image:$version"
+            # The base image names its own source repository; GHCR would link the image to that one
+            # and refuse the push, as this workflow has no rights there.
+            docker buildx build --no-cache --build-arg "IMAGE=ide-build/$name:$version" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --tag "$image:$version" --tag "$image:sha-$SHA" --push "$editor"
           }
           if [ "$EVENT" = workflow_dispatch ]; then
             images="$INPUT_IMAGE"

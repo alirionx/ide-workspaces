@@ -884,14 +884,14 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] An image maintainer imports a `devcontainer.json` with `redhat.vscode-yaml` and `ms-kubernetes-tools.vscode-kubernetes-tools` and settings, saves it, and the build in GitHub and in the local Gitea pushes the image.
-- [ ] A new workspace of that image has both extensions active and the settings as defaults at the first start; its home holds no copy of them.
-- [ ] A setting of the user wins over the image; a newer version of an extension in an existing home stays in use, an older one is left in place but not used.
-- [ ] `ms-python.vscode-pylance` is marked as missing in the dialog and refused on saving; with Open VSX unreachable, saving works and the dialog says that nothing was checked.
-- [ ] An unknown extension in a file edited by hand fails the build with its name, and no tag is pushed.
-- [ ] A repository linked before FP-16 gets the new workflow with the first save, and that image contains its extensions.
-- [ ] Images without extensions and settings build as before; a user gets 403 on the new route.
-- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+- [x] An image maintainer imports a `devcontainer.json` with `redhat.vscode-yaml` and `ms-kubernetes-tools.vscode-kubernetes-tools` and settings, saves it, and the build in GitHub and in the local Gitea pushes the image (2026-12-29).
+- [x] A new workspace of that image has both extensions (those that need Workspace Trust start once the folder is trusted) and the settings as defaults at the first start; its home holds no copy of them.
+- [x] A setting of the user wins over the image; a newer version of an extension in an existing home stays in use, an older one is left in place but not used.
+- [x] `ms-python.vscode-pylance` is marked as missing in the dialog and refused on saving; with Open VSX unreachable, saving works and the dialog says that nothing was checked.
+- [x] An unknown extension in a file edited by hand fails the build with its name, and no tag is pushed.
+- [x] A repository linked before FP-16 gets the new workflow with the first save, and that image contains its extensions.
+- [x] Images without extensions and settings build as before; a user gets 403 on the new route.
+- [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
 

@@ -50,6 +50,9 @@ Tried on 2026-12-29 with code-server 4.149.0 in the base image, in a browser:
   image, the workflow adds one more layer and only then pushes. This works with every base image
   that has code-server, also older ones. Images without extensions and settings are built as
   before.
+- **Source label.** The added layer sets `org.opencontainers.image.source` to the image's own
+  repository. The base image names `ide-workspaces` there, and GHCR refused the first push of such an
+  image ("denied"), as the workflow has no rights in that repository.
 - **Only what the file lists.** Extensions that Features name in their own metadata are not
   installed: nobody chose them, and one missing in Open VSX would break the build.
 - **Check against Open VSX.** The web UI asks Open VSX whether an extension exists. Only the ID

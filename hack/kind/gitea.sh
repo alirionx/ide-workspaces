@@ -144,6 +144,7 @@ k -n "${NS}" create secret generic gitea-test --from-literal=admin-password="${p
   --from-literal=pull-token="${tokens[pull-token]}" --dry-run=client -o yaml | k apply -f - >/dev/null
 
 log "Runner ${RUNNER_VERSION}"
+runner_config="$(cat "${STATE}/runner/config.yaml" 2>/dev/null || true)"
 cat >"${STATE}/runner/config.yaml" <<YAML
 log:
   level: info
@@ -172,6 +173,9 @@ if [[ -z "$(docker ps -q -f "name=^${RUNNER_CONTAINER}$")" ]]; then
     -e GITEA_RUNNER_NAME=ide-kind -e GITEA_RUNNER_LABELS="ubuntu-latest:docker://${JOB_IMAGE}" \
     -e GITEA_RUNNER_REGISTRATION_TOKEN_FILE=/runner/token \
     "gitea/runner:${RUNNER_VERSION}-dind" >/dev/null
+elif [[ "${runner_config}" != "$(cat "${STATE}/runner/config.yaml")" ]]; then
+  # Gitea has another address after a restart of the containers; the runner reads it at its start.
+  docker restart "${RUNNER_CONTAINER}" >/dev/null
 fi
 for _ in $(seq 60); do
   docker logs "${RUNNER_CONTAINER}" 2>&1 | grep -qiE "declare successfully|runner: ide-kind" && break
