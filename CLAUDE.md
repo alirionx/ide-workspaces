@@ -44,8 +44,9 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import (ADR-0020) | done |
 | FP-13 | Private Git repositories: Git credentials per user (ADR-0021) | done |
 | FP-14 | Backups of home volumes to S3 with restic (ADR-0022) | done |
+| FP-16 | Editor extensions and settings in images (ADR-0023) | specified |
 
-Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-15 image components, FP-16 editor extensions in images (next after FP-14), …) in section 8 of the requirements.
+Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-10 port forwarding, FP-15 image components, …) in section 8 of the requirements.
 
 ## Architecture in short
 

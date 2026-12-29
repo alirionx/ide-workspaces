@@ -87,6 +87,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-13** As an admin or image maintainer, I want to import an existing `devcontainer.json` into a workspace image, so I need not re-enter its features.
 - **US-14** As a developer, I want to store my Git tokens once, so my workspaces clone private repositories and dotfiles and I can push without entering a token.
 - **US-15** As a developer, I want to back up my workspaces to my own S3 bucket and restore them, so I do not lose work with a volume or a cluster.
+- **US-16** As an admin or image maintainer, I want to put VS Code extensions and editor settings into a workspace image, so developers start with a ready editor.
 
 ## 4. Architecture and tech stack
 
@@ -409,6 +410,7 @@ status:
 - VS Code Workspace Trust stays on: a cloned repository opens in Restricted Mode until the user trusts it, so its tasks and workspace settings do not run code unasked (FP6-F-05, 2026-12-08).
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
 - From FP-11, further images are composed in a linked Git repository from this base image and Dev Container Features, and built by that repository's CI; they keep the base image's user, entrypoint and code-server.
+- From FP-16, such an image may carry VS Code extensions, as built-in extensions of code-server, and default editor settings. Both stay outside the home volume (ADR-0023).
 
 ## 6. Feature packs
 
@@ -428,8 +430,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-12 | Developer extras: Docker inside workspaces, dotfiles, devcontainer.json import | FP-11 |
 | FP-13 | Private Git repositories | FP-12 |
 | FP-14 | Backups of home volumes to S3 | FP-13 |
+| FP-16 | Editor extensions and settings in images | FP-11, FP-12 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8 and FP-11 to FP-14 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -845,6 +848,51 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] The Jobs meet Pod Security `restricted`, and private addresses are reachable only by them and only when configured.
 - [x] The acceptance on RKE2 against a bucket at Infomaniak passes (2026-12-29); `make lint test` and the end-to-end test on kind pass; the install guide is complete.
 
+### FP-16: Editor extensions and settings in images
+
+**Goal:** admins and image maintainers put VS Code extensions and editor settings into an image, by hand or by importing a `devcontainer.json`; workspaces of that image have them at the first start, without a download and without touching what users installed or set themselves (US-16, ADR-0023). Operator, custom resources and running workspaces do not change.
+
+**Image definition**
+
+- **FP16-F-01** MUST store extensions and settings in the standard keys `customizations.vscode.extensions` and `customizations.vscode.settings` of `images/<name>/devcontainer.json`; other keys of `customizations.vscode` are kept. An extension is `<publisher>.<name>` or `<publisher>.<name>@<version>`, at most 50 per image, none twice (upper and lower case are the same); settings are one JSON object of at most 64 KiB.
+- **FP16-F-02** MUST offer both in the image dialog: a list of extensions with add and remove, and a JSON field for the settings, each with help text and its default (none). The help text says that extensions come from Open VSX, that settings are defaults which the user's own settings override, that application-wide settings such as proxy, telemetry and Workspace Trust have no effect, and that settings must not hold secrets, as they go into Git and the image.
+- **FP16-F-03** MUST take both over when importing a `devcontainer.json` (extends FP12-F-09). Extensions that Open VSX does not have stay in the list, marked, so the user can replace or remove them; entries that exclude an extension (`-<publisher>.<name>`) and other customizations are listed as not imported.
+
+**Check against Open VSX**
+
+- **FP16-F-04** MUST check each extension, and its version if one is given, against Open VSX when it is entered, imported or saved, and show its display name and publisher. A missing extension is marked, and saving it is refused with `422` naming it. If Open VSX does not answer, the dialog says that the check was not possible, and saving stays possible.
+- **FP16-F-05** MUST send Open VSX only the ID and the version, through the web UI's backend, with a short time limit and a short in-memory cache. The chart value `imageManagement.openVSXURL` (default `https://open-vsx.org`) sets the address; empty switches the check off.
+
+**Build**
+
+- **FP16-F-06** MUST install the extensions in the repository's build workflow after the Dev Containers CLI has built the image and before anything is pushed: the named version, otherwise the newest stable one, as built-in extensions of code-server, readable by UID 1000 and without leaving files in the home skeleton. A missing extension fails the build with a message naming it, and no tag is pushed. IDs and settings from the file are validated and never interpolated into a script.
+- **FP16-F-07** MUST add the settings as defaults through a generated built-in extension that is loaded last. The user's own settings win.
+- **FP16-F-08** MUST build images without extensions and settings as before, and MUST NOT install extensions that only the metadata of a Feature names.
+- **FP16-F-09** MUST bring an outdated build workflow and README in the repository up to date before saving an image (extends FP11-F-03), as commits of their own that build nothing, and show this in the save result. If the update fails, the image is not saved.
+
+**Tests and documentation**
+
+- **FP16-F-10** MUST cover the definition, the workflow and the README with golden files, the API with table-driven tests against a fake Open VSX, and the import with Vitest; and provide a script that runs the workflow's install step against the local base image and checks extensions, defaults and ownership in a running code-server.
+- **FP16-F-11** MUST document for image maintainers how to add extensions, how to update them (a new image version) and what is missing in Open VSX; for users that they can disable but not update or remove them; and for admins the outbound connection to Open VSX. The entry of code-server in `versions.yaml` says to run the script of FP16-F-10 with every new version.
+
+**REST API (admins and image maintainers)**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/extensions/{id}?version=` | Whether Open VSX has the extension: found, missing or not checked, with display name and publisher |
+| POST, PUT | `/api/image-repos/{repo}/images`, `/api/image-repos/{repo}/images/{image}` | Additionally accept `extensions` and `settings`; the response names an updated workflow |
+
+**Acceptance criteria**
+
+- [ ] An image maintainer imports a `devcontainer.json` with `redhat.vscode-yaml` and `ms-kubernetes-tools.vscode-kubernetes-tools` and settings, saves it, and the build in GitHub and in the local Gitea pushes the image.
+- [ ] A new workspace of that image has both extensions active and the settings as defaults at the first start; its home holds no copy of them.
+- [ ] A setting of the user wins over the image; a newer version of an extension in an existing home stays in use, an older one is left in place but not used.
+- [ ] `ms-python.vscode-pylance` is marked as missing in the dialog and refused on saving; with Open VSX unreachable, saving works and the dialog says that nothing was checked.
+- [ ] An unknown extension in a file edited by hand fails the build with its name, and no tag is pushed.
+- [ ] A repository linked before FP-16 gets the new workflow with the first save, and that image contains its extensions.
+- [ ] Images without extensions and settings build as before; a user gets 403 on the new route.
+- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -902,7 +950,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-13: Private Git repositories.** Specified in section 6 (Git credentials per user, ADR-0021).
 - **FP-14: Backups.** Specified in section 6 (restic to an S3 target per user, ADR-0022).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
-- **FP-16: Editor extensions in images.** Next after FP-14; to be specified first. `customizations.vscode.extensions` of an image's `devcontainer.json`: a field in the image dialog, filled by the import (FP12-F-09 lists it as not imported today); the repository's CI installs the extensions into the image, so workspaces need no download at the start; the workspace takes them over without touching extensions the user installed. code-server gets extensions from Open VSX, not from Microsoft's marketplace. To decide: pinned versions, updates in existing homes, and whether editor settings (`customizations.vscode.settings`) follow.
+- **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -964,6 +1012,10 @@ These requirements apply to all feature packs and are checked in every pack.
 | Git credentials: kind | HTTPS tokens per host, several per user; no SSH keys (FP-13, ADR-0021, the user's choice 2026-12-23) |
 | Backup tool | restic in Jobs of the operator (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Order after FP-14 | FP-16 editor extensions in images is specified next, once backup and recovery are completely done, including the acceptance on RKE2. The user's choice (2026-12-28) |
+| Editor extensions: place | Fixed parts of the image as built-in extensions of code-server; users can disable but not update or remove them; the home is not touched (FP-16, ADR-0023, the user's choice 2026-12-29) |
+| Editor extensions: versions | The newest stable version at build time unless the definition names one (FP-16, ADR-0023, the user's choice 2026-12-29) |
+| Editor extensions: check | The web UI checks them against Open VSX; if it does not answer, saving stays possible (FP-16, ADR-0023, the user's choice 2026-12-29) |
+| Editor settings in images | Included in FP-16, as defaults that the user's own settings override (FP-16, ADR-0023, the user's choice 2026-12-29) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |
