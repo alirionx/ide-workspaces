@@ -9,6 +9,7 @@ import { FakeStream, mockRoutes, workspace } from '../../test/fakes';
 import WorkspacesView from '../../views/WorkspacesView.vue';
 import ChangeWorkspaceDialog from '../workspaces/ChangeWorkspaceDialog.vue';
 import CreateWorkspaceDialog from '../workspaces/CreateWorkspaceDialog.vue';
+import LimitFields from './LimitFields.vue';
 import {
   belowUse,
   formatBytes,
@@ -125,6 +126,13 @@ describe('limits in the views', () => {
       global: { plugins: [pinia, createVuetify()] },
     });
   }
+
+  it('explains a stored value without a unit before anything is typed', async () => {
+    const wrapper = open(LimitFields, { modelValue: toForm({ cpu: '4', storage: '24' }) });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="limit-storage"]').text()).toContain('Add a unit, e.g. 24Gi');
+    expect(wrapper.get('[data-testid="limit-memory"]').text()).toContain('Default: unlimited');
+  });
 
   it('shows the use, reads it again after a change and a refused start on the card', async () => {
     const fetch = mockRoutes({

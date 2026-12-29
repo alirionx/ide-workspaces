@@ -42,6 +42,13 @@ test('a user works within the limits an admin sets', async ({ browser, baseURL }
     await adminPage.locator('.v-overlay--active .v-list-item', { hasText: 'Edit' }).click();
     await adminPage.getByTestId('limits-own').locator('input').check();
     await adminPage.getByTestId('limit-workspaces').locator('input').fill('2');
+    // The dialog starts with the default of the cluster, whatever it is; "4" alone has no unit.
+    const memory = adminPage.getByTestId('limit-memory');
+    await memory.locator('input').fill('4');
+    await expect(memory).toContainText('Add a unit, e.g. 4Gi');
+    await expect(adminPage.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await memory.locator('input').fill('');
+    await adminPage.getByTestId('limit-storage').locator('input').fill('');
     await adminPage.getByTestId('limit-cpu').locator('input').fill('700m');
     await adminPage.getByRole('button', { name: 'Save' }).click();
     await expect(adminPage.getByTestId(`use-${user.username}`)).toContainText('Workspaces 0 of 2');
