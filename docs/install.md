@@ -713,6 +713,7 @@ imageManagement:
   baseImage:                          # default base image of new images
     repository: ghcr.io/alirionx/ide-workspaces-devbox-base
     tag: ""                           # the chart's appVersion
+                                      # (not installing a release? take the tag of your images)
   pullSecretNamespace:
     name: ""                          # default <release>-pull-secrets
     create: true
@@ -822,6 +823,7 @@ Then:
 | A workspace stops by itself | Its idle timeout: the card shows the time and the stop, see [Stopping unused workspaces](#stopping-unused-workspaces) |
 | A card says that it is unknown when the workspace was last used | The operator cannot ask code-server. *Did not answer*: the NetworkPolicy `workspace-isolation` lacks the rule for the operator (flags `--operator-namespace` and `--operator-pod-labels`), or another policy blocks port 8080. *Does not contain its last use*: the image runs another version of code-server; build it on the current base image |
 | A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: the **CA certificate** of the target, or `backups.caSecret` for all users |
+| `docker: command not found` in a workspace with Docker | Its image builds on a base image older than the Docker support, such as `0.1.0`. Edit the image on the **Images** page: a newer **Base image** and a new version. After the build use it in the template, then **Update from the template** on the workspace |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
 | A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |
 | A workspace can reach internal services | The CNI does not enforce NetworkPolicies, or the address range is missing from `operator.egressBlockedCIDRs` (public node addresses are not blocked by default) |

@@ -11,3 +11,9 @@ tls:
 # Docker in workspaces gets /dev/net/tun from the chart's device plugin (ADR-0020).
 tunDevicePlugin:
   enabled: true
+# New images build on the base image of the main branch, which is as new as this code. The chart's
+# default is the last release, which lacks what came after it, such as the Docker CLI (FP-12). A
+# locally built base image would not do: the workflows of Git repositories cannot pull it.
+imageManagement:
+  baseImage:
+    tag: main
