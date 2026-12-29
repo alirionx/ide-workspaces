@@ -42,4 +42,5 @@ tossing against the app). And since workspace hosts and the app belong to the sa
   validity through `sessionsValidAfter` on "sign out everywhere", or expire after 12 hours.
 - Token replay within 60 seconds is possible only for the same host and the same user; acceptable
   without a shared store.
-- A separate registrable domain for forwarded dev servers stays an option for FP-10.
+- A separate registrable domain for forwarded dev servers stayed an option for FP-10; ADR-0024 decided
+  against it.

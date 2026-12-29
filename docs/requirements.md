@@ -88,6 +88,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-14** As a developer, I want to store my Git tokens once, so my workspaces clone private repositories and dotfiles and I can push without entering a token.
 - **US-15** As a developer, I want to back up my workspaces to my own S3 bucket and restore them, so I do not lose work with a volume or a cluster.
 - **US-16** As an admin or image maintainer, I want to put VS Code extensions and editor settings into a workspace image, so developers start with a ready editor.
+- **US-17** As a developer, I want to open the dev server I run in my workspace at its own address, so apps work there as they do on my own machine.
 
 ## 4. Architecture and tech stack
 
@@ -179,10 +180,10 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 
 - **Username:** `^[a-z][a-z0-9]{1,19}$`, 2–20 characters, **no dashes**, so the first dash of a host ID always separates username and workspace name (ADR-0003). Reserved: `app`, `auth`, `api`, `system`, `www`; `admin` is kept for the initial admin and refused at sign-up and in the user administration (ADR-0012).
 - **Workspace name:** `^[a-z]([a-z0-9-]{0,34}[a-z0-9])?$`, at most 36 characters, unique per user.
-- **Host ID:** `<username>-<workspace name>`, at most 57 characters, so a later port prefix (`<port>-`, up to 6 characters, FP-10) still fits into the 63-character DNS label.
+- **Host ID:** `<username>-<workspace name>`, at most 57 characters, so the port prefix (`<port>-`, up to 6 characters, FP-10) still fits into the 63-character DNS label.
 - **Hosts:** `app.<base domain>` for the web UI, `<host ID>.<base domain>` for workspaces, `<port>-<host ID>.<base domain>` for port forwards (FP-10). One DNS level only, because a wildcard certificate covers one level.
 - **Namespace:** `ws-<username>`.
-- **Child resources of a workspace:** `ws-<name>` (Deployment, Service, HTTPRoute), `ws-<name>-home` (PVC).
+- **Child resources of a workspace:** `ws-<name>` (Deployment, Service, HTTPRoute), `ws-<name>-home` (PVC), and from FP-10 `ports-<name>` (HTTPRoute of the port hosts).
 - **Backups (FP-14):** `WorkspaceBackup` `<workspace>-<12 characters>` (time in UTC, or start of an imported snapshot's ID); Jobs `ws-backup-<backup>`, `ws-forget-<backup>`, `ws-restore-<workspace>`, `ws-backup-check` and `ws-backup-prune`. Their pods carry `ide.appscape.xyz/backup-job`, never the workspace label.
 - **Labels:** `app.kubernetes.io/managed-by: ide-operator`, `ide.appscape.xyz/user: <username>`, `ide.appscape.xyz/workspace: <name>`.
 - All names are computed in `internal/naming` only.
@@ -191,6 +192,7 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 
 - **Gateway:** one `Gateway` in the system namespace (GatewayClass configurable) with an HTTPS listener `app` for `app.<base domain>` and an HTTPS listener `workspaces` for `*.<base domain>`, both with the wildcard certificate; HTTP redirects to HTTPS (ADR-0001).
 - **Routes:** one `HTTPRoute` per workspace in the user namespace, attached to the `workspaces` listener; the listener accepts routes only from namespaces labelled as user namespaces.
+- **Port hosts (FP-10):** a second `HTTPRoute` per workspace sends `<port>-<host ID>.<base domain>` for every port to code-server, which forwards to the port inside the pod (ADR-0024).
 - **extAuth:** one Envoy Gateway `SecurityPolicy` on the `workspaces` listener sends every workspace request to `/authz` first, so a workspace route is never reachable without the check (fail closed).
 - **WebSockets and timeouts:** on the `workspaces` listener, no request timeout (Envoy's default of 15 seconds would cut long downloads) and a stream and connection idle timeout of one hour (Envoy's default of 5 minutes would drop a quiet terminal), set through Envoy Gateway policies on the Gateway. A maximum stream duration (default 12 hours, configurable) ends every request and WebSocket, so it passes `/authz` again after reconnecting (ADR-0007); a maximum connection duration would not end an HTTP/1.1 WebSocket (ADR-0009).
 - **HTTP/1.1:** both HTTPS listeners share the wildcard certificate; Envoy Gateway then restricts ALPN to HTTP/1.1, which prevents HTTP/2 connection coalescing across hosts. HTTP/2 stays off on them (ADR-0009).
@@ -209,7 +211,7 @@ The web UI backend is the only OIDC client and also the extAuth endpoint for all
 4. The callback request also passes `/authz`, which verifies the token, sets a host-only `__Host-` cookie for this workspace host and redirects to the original path.
 5. With a valid workspace cookie, `/authz` returns `200` only if the user is the workspace's owner or an admin, the user is not disabled, and the cookie was issued after the user's `status.sessionsValidAfter`; otherwise `403`.
 
-Redirect targets are validated: `/auth/workspace` accepts `rd` only as an `https` URL of an existing workspace host under the base domain, the callback only an absolute path. extAuth checks a WebSocket only at the upgrade, so revocation also has to reach open connections: while the owner is disabled, the operator scales the owner's workspaces to 0 (open connections end at once); for everything else the maximum connection duration forces a new check. When `/authz` issues a workspace cookie to a non-owner (an admin), it logs an audit event (ADR-0007).
+Redirect targets are validated: `/auth/workspace` accepts `rd` only as an `https` URL of an existing workspace host under the base domain, the callback only an absolute path. extAuth checks a WebSocket only at the upgrade, so revocation also has to reach open connections: while the owner is disabled, the operator scales the owner's workspaces to 0 (open connections end at once); for everything else the maximum connection duration forces a new check. When `/authz` issues a workspace cookie to a non-owner (an admin), it logs an audit event (ADR-0007). From FP-10, port hosts pass the same steps with a cookie of their own per host (ADR-0024).
 
 A cookie that leaks from a workspace pod (the user controls everything on port 8080) is valid only for that one workspace host. Workspace hosts and the app share one site (`appscape.xyz`), so `SameSite` does not protect the API: every write needs a CSRF token and a matching `Origin` (NF-03).
 
@@ -385,6 +387,7 @@ status:
 | Deployment | `ws-<name>` | `replicas: running and owner not disabled ? 1 : 0` (ADR-0007), strategy `Recreate`; ownerReference to the Workspace |
 | Service | `ws-<name>` | ClusterIP, port 8080; ownerReference |
 | HTTPRoute | `ws-<name>` | host `<username>-<name>.<base domain>`, attached to the `workspaces` listener; ownerReference |
+| HTTPRoute | `ports-<name>` | From FP-10: `*.<base domain>` with a match on the `Host` header for `<port>-<host ID>.<base domain>`, attached to the `workspaces` listener, to the same Service; ownerReference (ADR-0024) |
 | Secret | `ws-pull-<image repository>` | From FP-11, only while a workspace of the namespace uses a template with that image repository and pull credentials: a copy of its pull Secret, referenced in `imagePullSecrets` (ADR-0019) |
 | Secret | `ws-git-credentials` | From FP-13, per user namespace while the user has Git credentials: their copy in Git's credential-store format, mounted read-only into the workspace pods (ADR-0021) |
 | Secret | `ws-backup-credentials` | From FP-14, per user namespace while the user has a backup target: the environment of the backup Jobs; no workspace pod uses it (ADR-0022) |
@@ -401,6 +404,7 @@ status:
 - Environment from the template's `env`, plus `IDE_WORKSPACE=<workspace name>`; while the template is missing, the operator keeps the environment of the running pod, so deleting a template restarts nothing.
 - From FP-12, an init container `dotfiles` applies `spec.dotfilesRepo` once (FP12-F-07), and workspaces with `spec.docker` get `hostUsers: false` and the native sidecar `docker` with rootless `dockerd` (FP12-F-03, ADR-0020). The container `ide` keeps the security context above in both cases.
 - From FP-13, the containers `ide`, `git-clone` and `dotfiles` mount the optional Secret `ws-git-credentials` read-only at `/var/run/ide-workspaces/git` and get a read-only Git credential helper through `GIT_CONFIG_*` (FP13-F-06, ADR-0021).
+- From FP-10, the args contain `--proxy-domain {{port}}-<host ID>.<base domain>`, and the environment the variable that lets Vite accept hosts of the base domain (FP10-F-03, ADR-0024).
 
 ### Workspace image
 
@@ -411,6 +415,7 @@ status:
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
 - From FP-11, further images are composed in a linked Git repository from this base image and Dev Container Features, and built by that repository's CI; they keep the base image's user, entrypoint and code-server.
 - From FP-16, such an image may carry VS Code extensions, as built-in extensions of code-server, and default editor settings. Both stay outside the home volume (ADR-0023).
+- From FP-10, `localhost` prefers IPv4 in the base image, so code-server reaches dev servers that listen on `localhost` only (ADR-0024).
 
 ## 6. Feature packs
 
@@ -431,8 +436,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-13 | Private Git repositories | FP-12 |
 | FP-14 | Backups of home volumes to S3 | FP-13 |
 | FP-16 | Editor extensions and settings in images | FP-11, FP-12 |
+| FP-10 | Port forwarding for dev servers | FP-4, FP-5 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-11 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-10 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -893,6 +899,52 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] Images without extensions and settings build as before; a user gets 403 on the new route.
 - [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
+### FP-10: Port forwarding
+
+**Goal:** a developer opens a dev server running in the workspace at `https://<port>-<host ID>.<base domain>`, where the app is served at `/` and works without a root path; only the owner and admins get in (US-17, ADR-0024). Nothing has to be declared, and `/proxy/<port>/` keeps working.
+
+**Routing and forwarding**
+
+- **FP10-F-01** MUST compute and parse port hosts in `internal/naming` only: `<port>-<host ID>.<base domain>` with a port from 1 to 65535 without leading zeros. Port 8080 (code-server itself) is not a port host.
+- **FP10-F-02** MUST create the HTTPRoute `ports-<name>` per workspace next to `ws-<name>`: `*.<base domain>` on the `workspaces` listener, matching the header `Host` against the port hosts of exactly this workspace, to the workspace's Service. It is removed with the workspace, and `RouteReady` covers both routes.
+- **FP10-F-03** MUST start code-server with `--proxy-domain` for the workspace's port hosts and set `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to `.<base domain>` in the container `ide`, unless the template sets the variable itself.
+- **FP10-F-04** MUST make `localhost` prefer IPv4 in the base image, so servers that listen on `localhost` only are reached.
+- **FP10-F-05** MUST NOT change the NetworkPolicy, the Service or the security context of the pod.
+
+**Access**
+
+- **FP10-F-06** MUST check port hosts in `/authz` like the workspace host: owner or admin, enabled, valid session, existing workspace; with the same redirect through the app, a host-only cookie per port host and the audit event for non-owners. A cookie of the workspace host or of another port is not valid there.
+- **FP10-F-07** MUST accept port hosts as redirect target of `/auth/workspace` under the same rules as workspace hosts (ADR-0007), and refuse invalid ports and port 8080 with `403`.
+
+**User interface**
+
+- **FP10-F-08** MUST let the PORTS view of VS Code open the port host.
+- **FP10-F-09** MUST offer **Open port** in the menu of a running workspace, for users and in "All workspaces" for admins: a dialog with the port (no default; 1 to 65535, not 8080), a preview of the address and a button that opens it in a new tab. The address comes from a template in the API's workspace response.
+
+**Tests and documentation**
+
+- **FP10-F-10** MUST cover the route and the pod with golden files, the reconciler with an envtest, `/authz` and the redirect targets with table-driven tests (other user, disabled owner, cookie of another host, ports 0, 08000, 8080 and 65536), the dialog with Vitest, and the way through the Gateway with the end-to-end test.
+- **FP10-F-11** MUST document for users how to open a port, what to do if nothing answers (the server is not running, an older image, a framework's own host check), and that pages calling an API on another port need the dev server's proxy; for admins that running workspaces restart once at the upgrade. The entry of code-server in `versions.yaml` says to try the forwarding again with every new version.
+
+**Not in this pack:** sharing ports with other users or publicly, a separate domain, a list of the ports in use in the web UI, protocols other than HTTP and WebSocket.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/workspaces`, `/api/workspaces/{name}` and the admin routes | Additionally return `portUrlTemplate`, e.g. `https://{port}-alice-backend.<base domain>` |
+
+**Acceptance criteria**
+
+- [ ] A FastAPI app started with `uvicorn main:app` (port 8000, without `--root-path`) shows `/docs` at its port host.
+- [ ] A Vite dev server started with its defaults opens at its port host, and a changed file appears through hot reload, without a change to the project.
+- [ ] The PORTS view of VS Code and **Open port** in the web UI open the port host.
+- [ ] Without a session the browser goes through the sign-in and ends on the requested path of the port host; another user gets `403`, an admin gets in and an audit event is written.
+- [ ] A port host whose workspace does not exist, port 8080 and ports above 65535 are refused; one workspace's port host never reaches another workspace.
+- [ ] A published port of a container started with Docker inside the workspace opens at its port host.
+- [ ] `/proxy/<port>/` works as before; the user namespace's NetworkPolicy and the Service are unchanged.
+- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -944,7 +996,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-7: Idle shutdown.** The setting `idleTimeoutMinutes` (template maximum, per-workspace value in the settings), a heartbeat from code-server's activity file, `status.lastActivity`, and the operator stopping idle workspaces; requeue of running workspaces every five minutes. The idle setting appears in the UI only with this pack.
 - **FP-8: Administration in the UI.** Specified in section 6.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
-- **FP-10: Port forwarding** for dev servers at `<port>-<host ID>.<base domain>`. Motivation found in use (2026-12-20): code-server's built-in `/proxy/<port>/` strips the prefix, so apps that build absolute URLs break, e.g. FastAPI's `/docs` loads `/openapi.json` from the root and gets 404; until FP-10, such apps need their root path set (`uvicorn … --root-path /proxy/<port>`). A host per port serves apps at `/` and needs no such setting. Before starting: decide whether forwarded dev servers need a separate registrable domain against cookie tossing (ADR-0002 already keeps session cookies host-only).
+- **FP-10: Port forwarding.** Specified in section 6 (a host per port, ADR-0024). Sharing ports with other users or publicly stays in the outlook; before that, a separate registrable domain has to be looked at again.
 - **FP-11: Image management.** Specified in section 6 (stage 1).
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
 - **FP-13: Private Git repositories.** Specified in section 6 (Git credentials per user, ADR-0021).
@@ -1016,6 +1068,10 @@ These requirements apply to all feature packs and are checked in every pack.
 | Editor extensions: versions | The newest stable version at build time unless the definition names one (FP-16, ADR-0023, the user's choice 2026-12-29) |
 | Editor extensions: check | The web UI checks them against Open VSX; if it does not answer, saving stays possible (FP-16, ADR-0023, the user's choice 2026-12-29) |
 | Editor settings in images | Included in FP-16, as defaults that the user's own settings override (FP-16, ADR-0023, the user's choice 2026-12-29) |
+| Order after FP-16 | FP-10 port forwarding next. The user's choice (2026-12-29) |
+| Port forwarding: access | Only the owner and admins, as for the workspace itself; no sharing (FP-10, ADR-0024, the user's choice 2026-12-29) |
+| Port forwarding: domain | Under the base domain, no separate domain (FP-10, ADR-0024, the user's choice 2026-12-29) |
+| Port forwarding: where | The PORTS view of VS Code and **Open port** in the web UI (FP-10, ADR-0024, the user's choice 2026-12-29) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |

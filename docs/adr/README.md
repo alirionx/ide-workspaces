@@ -26,3 +26,5 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0020](0020-docker-in-workspaces-with-a-rootless-sidecar.md) | Docker inside workspaces with a rootless sidecar | accepted |
 | [0021](0021-git-credentials-per-user.md) | Git credentials per user | accepted |
 | [0022](0022-backups-with-restic.md) | Backups of home volumes with restic | accepted |
+| [0023](0023-editor-extensions-and-settings-in-images.md) | Editor extensions and settings in images | accepted |
+| [0024](0024-port-forwarding-by-host.md) | Port forwarding by host | accepted |
