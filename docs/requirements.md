@@ -89,6 +89,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-15** As a developer, I want to back up my workspaces to my own S3 bucket and restore them, so I do not lose work with a volume or a cluster.
 - **US-16** As an admin or image maintainer, I want to put VS Code extensions and editor settings into a workspace image, so developers start with a ready editor.
 - **US-17** As a developer, I want to open the dev server I run in my workspace at its own address, so apps work there as they do on my own machine.
+- **US-18** As a user or admin, I want workspaces nobody uses to stop on their own, so they do not occupy CPU and memory, and to start them again with one click.
 
 ## 4. Architecture and tech stack
 
@@ -199,7 +200,7 @@ The backend keeps no state of its own and runs with at least two replicas (NF-25
 - **Access logs:** a Gateway-level `EnvoyProxy` writes a JSON access log with the path without the query string (`%PATH(NQ)%`) for both listeners, so callback tokens and OIDC codes never reach a log (ADR-0007, ADR-0009).
 - **DNS (Cloudflare):** one wildcard record `*.<base domain>` pointing to the gateway's load balancer, DNS only (grey cloud): Cloudflare's free Universal SSL does not cover second-level wildcards when proxied.
 - **TLS:** a cert-manager issuer for Let's Encrypt with the Cloudflare DNS-01 solver (an existing `ClusterIssuer`, or a namespaced `Issuer` created by the chart, ADR-0009) (API token scoped to the zone with *Zone:DNS:Edit* and *Zone:Zone:Read*), and one `Certificate` for `*.<base domain>` in the system namespace, used by the Gateway. No certificate copies into user namespaces.
-- **NetworkPolicy per user namespace** (`workspace-isolation`): ingress only from the Envoy proxy pods of the Gateway to port 8080; egress to CoreDNS on port 53 and to the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges. The operator blocks the API server's addresses from the EndpointSlices of `default/kubernetes` as well, also public ones (ADR-0009). From FP-14, a second policy `backup-jobs` opens configured private ranges with S3 servers for the backup Jobs only (ADR-0022).
+- **NetworkPolicy per user namespace** (`workspace-isolation`): ingress only from the Envoy proxy pods of the Gateway to port 8080; egress to CoreDNS on port 53 and to the internet, denied to other user namespaces, the cluster API, pod and service CIDRs, link-local metadata addresses and configurable private ranges. The operator blocks the API server's addresses from the EndpointSlices of `default/kubernetes` as well, also public ones (ADR-0009). From FP-14, a second policy `backup-jobs` opens configured private ranges with S3 servers for the backup Jobs only (ADR-0022). From FP-7, the operator's pods may reach port 8080 as well, to read when a workspace was last used (ADR-0025).
 
 ### Authentication and authorization
 
@@ -211,7 +212,7 @@ The web UI backend is the only OIDC client and also the extAuth endpoint for all
 4. The callback request also passes `/authz`, which verifies the token, sets a host-only `__Host-` cookie for this workspace host and redirects to the original path.
 5. With a valid workspace cookie, `/authz` returns `200` only if the user is the workspace's owner or an admin, the user is not disabled, and the cookie was issued after the user's `status.sessionsValidAfter`; otherwise `403`.
 
-Redirect targets are validated: `/auth/workspace` accepts `rd` only as an `https` URL of an existing workspace host under the base domain, the callback only an absolute path. extAuth checks a WebSocket only at the upgrade, so revocation also has to reach open connections: while the owner is disabled, the operator scales the owner's workspaces to 0 (open connections end at once); for everything else the maximum connection duration forces a new check. When `/authz` issues a workspace cookie to a non-owner (an admin), it logs an audit event (ADR-0007). From FP-10, port hosts pass the same steps with a cookie of their own per host (ADR-0024).
+Redirect targets are validated: `/auth/workspace` accepts `rd` only as an `https` URL of an existing workspace host under the base domain, the callback only an absolute path. extAuth checks a WebSocket only at the upgrade, so revocation also has to reach open connections: while the owner is disabled, the operator scales the owner's workspaces to 0 (open connections end at once); for everything else the maximum connection duration forces a new check. When `/authz` issues a workspace cookie to a non-owner (an admin), it logs an audit event (ADR-0007). From FP-10, port hosts pass the same steps with a cookie of their own per host (ADR-0024). From FP-7, a browser tab that opens a workspace which is not running is sent to a start page of the app, after the same check (ADR-0025).
 
 A cookie that leaks from a workspace pod (the user controls everything on port 8080) is valid only for that one workspace host. Workspace hosts and the app share one site (`appscape.xyz`), so `SameSite` does not protect the API: every write needs a CSRF token and a matching `Origin` (NF-03).
 
@@ -220,7 +221,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 | ServiceAccount | Permissions |
 | --- | --- |
 | Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
-| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
+| Operator | Namespaces, NetworkPolicies, LimitRanges: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only, and from FP-7 `spec.running: false` of idle workspaces, ADR-0025), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
 Users never get cluster credentials.
@@ -285,6 +286,9 @@ spec:
   docker:                      # FP-12, optional: Docker inside workspaces (ADR-0020)
     cpu: "2"                   # the Docker sidecar's CPU and memory, fixed by the template
     memory: 4Gi
+  idleTimeout:                 # FP-7, optional: stop unused workspaces (ADR-0025)
+    defaultMinutes: 60         # copied into new workspaces
+    maxMinutes: 480            # optional upper bound; users cannot exceed it or switch it off
   env:
     - name: TZ
       value: Europe/Berlin
@@ -337,6 +341,7 @@ spec:
   docker: { cpu: "2", memory: 4Gi }                       # FP-12, copied from the template
   backupSchedule: { frequency: weekly, hour: 3, weekday: 0 }   # FP-14, optional, UTC; daily | weekly
   restoreFrom: { backup: old-261227030000 }               # FP-14, optional, only at creation
+  idleTimeoutMinutes: 60       # FP-7, optional, from the template's default; unset: never stops
 status:
   phase: Running               # Pending | Restoring (FP-14) | Starting | Running | Stopping | Stopped | Failed
   observedGeneration: 3
@@ -347,6 +352,11 @@ status:
     nextTime: "2026-12-27T03:17:00Z"
     lastSuccessTime: "2026-12-20T03:17:00Z"
   restore: { phase: Completed }                           # FP-14, only with restoreFrom
+  idle:                        # FP-7, only while a timeout applies or after an idle stop
+    timeoutMinutes: 60         # the timeout that applies: the workspace's, at most the template's
+    lastActivity: "2026-12-29T09:12:00Z"
+    # stoppedAt: "2026-12-29T10:13:00Z"         # the operator stopped it; cleared by the next start
+    # message: "…"             # why the use is unknown; the workspace keeps running
   conditions: []               # TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady
 ```
 
@@ -437,8 +447,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-14 | Backups of home volumes to S3 | FP-13 |
 | FP-16 | Editor extensions and settings in images | FP-11, FP-12 |
 | FP-10 | Port forwarding for dev servers | FP-4, FP-5 |
+| FP-7 | Idle shutdown | FP-3, FP-5, FP-8 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-8, FP-10 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7, FP-8, FP-10 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -945,6 +956,65 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] `/proxy/<port>/` works as before; the user namespace's NetworkPolicy and the Service are unchanged.
 - [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
+### FP-7: Idle shutdown
+
+**Goal:** a workspace nobody uses stops after a time the template and its user set, keeps its home, and is back with one click on its own address (US-18, ADR-0025). Without a setting nothing changes: existing templates and workspaces never stop on their own.
+
+**What counts as use:** an open browser tab with the workspace, also without input, and every request to the workspace or one of its port hosts. Programs, builds and containers that run without an open tab do not count.
+
+**Settings**
+
+- **FP7-F-01** MUST add `spec.idleTimeout` to `WorkspaceTemplate` with `defaultMinutes` (required within the block) and `maxMinutes` (optional), and `spec.idleTimeoutMinutes` to `Workspace`: 5 to 10080 minutes (7 days), the default not above the maximum (CEL).
+- **FP7-F-02** MUST copy the template's default into new workspaces unless the user chooses a value. Users may change the timeout at any time, without a restart, and switch it off unless the template has a maximum; the API refuses values above it. A template switch keeps the workspace's value.
+- **FP7-F-03** MUST apply the template's maximum in the operator as well: the timeout that applies is the smaller of the workspace's value and the maximum, and the maximum where the workspace has none. A changed maximum applies at once to all workspaces of the template; while the template is missing, only the workspace's value applies.
+
+**Operator**
+
+- **FP7-F-04** MUST read the last use of every running workspace with a timeout once a minute from code-server's `/healthz` at the pod's address, as ADR-0025 describes: a new connection each time that is closed again, no redirects and no proxy, a timeout of 3 seconds, at most 4 KiB read, times in the future treated as now. Slow or silent workspaces MUST NOT delay the reconciliation of others.
+- **FP7-F-05** MUST count from the latest of: the last use, the start of the container `ide`, and the first check since a timeout applies. So nobody loses a workspace right after a start or after setting a timeout.
+- **FP7-F-06** MUST set `spec.running` to `false` once the timeout has passed, at most two minutes late, based on the resource version it read, so a start or a change made meanwhile wins. It sets `status.idle.stoppedAt`, writes an event and a log entry with user, workspace, timeout and last use.
+- **FP7-F-07** MUST NOT stop a workspace whose last use cannot be read; after five failed checks in a row, `status.idle.message` explains it.
+- **FP7-F-08** MUST keep `status.idle` as in section 5 and write a moved `lastActivity` at most every five minutes, so open tabs cause few writes and events.
+- **FP7-F-09** MUST admit the operator's pods to port 8080 in the NetworkPolicy `workspace-isolation`, selected by namespace and labels from the chart, and nobody else. The pod of a workspace does not change, so the upgrade restarts nothing.
+
+**Start page**
+
+- **FP7-F-10** MUST redirect the navigation of a browser tab (`Sec-Fetch-Dest: document`, `GET`) to a workspace or port host whose workspace is not running to the page `/start/<owner>/<workspace>` of the app: in `/authz` with a valid workspace cookie, in `/auth/workspace` without one, both only after the access check. Every other request is answered as before, and the `SecurityPolicy` passes the header to `/authz`.
+- **FP7-F-11** MUST show on that page the workspace, its state and, after an idle stop, when and why it was stopped, with a **Start** button. After the click the page follows the start live and opens the requested address in the same tab as soon as the workspace runs. A failed start shows its reason and the way to the workspace list. Opening the page never starts anything.
+- **FP7-F-12** MUST open the editor instead of the port host after a start through a port host, and say that the dev server has to be started again.
+
+**User interface**
+
+- **FP7-F-13** MUST offer **Stop when unused** in the create wizard and in the workspace's settings: Never, 30 minutes, 1, 2, 4, 8 and 24 hours and the current value, limited to the template's maximum, with a help text that names the template's default and says that work without an open tab is ended too. The template dialog gets the default and the maximum, and says that the maximum applies at once.
+- **FP7-F-14** MUST show the timeout that applies on the card and in "All workspaces", and for a workspace the operator stopped, when that was and after which time, instead of a plain "Stopped". An unknown last use is shown as a hint. Cards, tables and the workspace response leave out the time of the last use, so nobody's working hours are on display; only the YAML view shows it, as part of the status.
+
+**Tests and documentation**
+
+- **FP7-F-15** MUST cover the NetworkPolicy with golden files; the operator with envtests against a fake `/healthz` and a fake clock (use, no use, tab closed, start without a visit, maximum below the workspace's value, changed maximum, no answer, redirect, oversized and invalid answers, a start at the same moment); `/authz` and the API with table-driven tests; the start page and the fields with Vitest; and the start page through the Gateway with the end-to-end test.
+- **FP7-F-16** MUST document for users what counts as use, how to change the time and what happens to running work; for admins the template settings, the new ingress rule and what to check when the last use is unknown. The entry of code-server in `versions.yaml` says to try `lastHeartbeat` again with every new version.
+
+**Not in this pack:** CPU usage or real input as a sign of use, a warning before the stop, schedules such as "stop at 8 p.m.", starting a workspace automatically, deleting workspaces that stay unused.
+
+**REST API**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| POST, PATCH | `/api/workspaces`, `/api/workspaces/{name}` and the admin routes | Additionally accept `idleTimeoutMinutes`; `0` switches it off, left out at creation takes the template's default |
+| GET | `/api/workspaces`, `/api/workspaces/{name}` and the admin routes | Additionally return `idleTimeoutMinutes` and `idle` with the timeout that applies, `stoppedAt` and `message` |
+| GET, POST, PATCH | `/api/templates` (read), `/api/admin/templates`, `/api/admin/templates/{name}` | Additionally `idleTimeout` with `defaultMinutes` and `maxMinutes` |
+
+**Acceptance criteria**
+
+- [ ] A workspace with a timeout of 5 minutes and an open tab without input keeps running for longer than that; after the tab is closed it stops within the timeout plus two minutes, also with a process running in it.
+- [ ] An open page of a dev server at its port host that keeps a WebSocket open, such as Vite's hot reload, keeps the workspace running.
+- [ ] A template without the setting and existing workspaces behave as before; the upgrade restarts no workspace.
+- [ ] A user can neither exceed nor switch off the template's maximum; lowering the maximum reaches a running workspace without a restart.
+- [ ] Opening the address of a stopped workspace, with and without a session, shows the start page; one click starts it and opens it in the same tab, and the files in the home are there. Another user gets `403`.
+- [ ] While the operator cannot reach the workspace, nothing is stopped and the hint appears; a pod of another namespace still cannot reach port 8080.
+- [ ] A start by the user at the moment of the idle stop is not lost (envtest).
+- [ ] The card names the time and the reason after an idle stop.
+- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -957,7 +1027,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **NF-04** MUST grant every component only the RBAC permissions listed in section 4.
 - **NF-05** MUST enforce authorization in the backend; hiding controls in the frontend is only cosmetic.
 - **NF-06** MUST keep dependencies current with the local scripts of `docs/maintenance.md` (Renovate as a local, read-only lookup, govulncheck, `pnpm audit`, Trivy) before every release, and scan the repository for secrets with gitleaks (ADR-0016).
-- **NF-07** MUST NOT expose code-server (`--auth none`) other than through the Gateway with extAuth; the NetworkPolicy admits only the Envoy proxies.
+- **NF-07** MUST NOT expose code-server (`--auth none`) other than through the Gateway with extAuth; the NetworkPolicy admits only the Envoy proxies and, from FP-7, the operator, which reads `/healthz` (ADR-0025).
 
 ### Usability
 
@@ -993,7 +1063,7 @@ These requirements apply to all feature packs and are checked in every pack.
 
 ### Outlook after release 0.1.0
 
-- **FP-7: Idle shutdown.** The setting `idleTimeoutMinutes` (template maximum, per-workspace value in the settings), a heartbeat from code-server's activity file, `status.lastActivity`, and the operator stopping idle workspaces; requeue of running workspaces every five minutes. The idle setting appears in the UI only with this pack.
+- **FP-7: Idle shutdown.** Specified in section 6 (ADR-0025).
 - **FP-8: Administration in the UI.** Specified in section 6.
 - **FP-9: Quotas.** Per-user limits on the number of workspaces and total CPU, memory and storage (ResourceQuota reconciled by the operator, ADR-0004).
 - **FP-10: Port forwarding.** Specified in section 6 (a host per port, ADR-0024). Sharing ports with other users or publicly stays in the outlook; before that, a separate registrable domain has to be looked at again.
@@ -1072,6 +1142,11 @@ These requirements apply to all feature packs and are checked in every pack.
 | Port forwarding: access | Only the owner and admins, as for the workspace itself; no sharing (FP-10, ADR-0024, the user's choice 2026-12-29) |
 | Port forwarding: domain | Under the base domain, no separate domain (FP-10, ADR-0024, the user's choice 2026-12-29) |
 | Port forwarding: where | The PORTS view of VS Code and **Open port** in the web UI (FP-10, ADR-0024, the user's choice 2026-12-29) |
+| Order after FP-10 | FP-7 idle shutdown next. The user's choice (2026-12-29) |
+| Idle shutdown: open tab | An open browser tab counts as use, also without input (FP-7, ADR-0025, the user's choice 2026-12-29) |
+| Idle shutdown: work without a browser | Does not count; users raise the timeout or switch it off where the template allows it (FP-7, ADR-0025, the user's choice 2026-12-29) |
+| Idle shutdown: who sets it | The template gives a default and an optional maximum, users choose within them; without a setting nothing stops (FP-7, ADR-0025, the user's choice 2026-12-29) |
+| Opening a stopped workspace | A page with a start button, no automatic start (FP-7, ADR-0025, the user's choice 2026-12-29) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |

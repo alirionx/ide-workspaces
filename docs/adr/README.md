@@ -28,3 +28,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0022](0022-backups-with-restic.md) | Backups of home volumes with restic | accepted |
 | [0023](0023-editor-extensions-and-settings-in-images.md) | Editor extensions and settings in images | accepted |
 | [0024](0024-port-forwarding-by-host.md) | Port forwarding by host | accepted |
+| [0025](0025-idle-shutdown.md) | Idle shutdown | accepted |

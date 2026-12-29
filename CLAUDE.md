@@ -46,8 +46,9 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-14 | Backups of home volumes to S3 with restic (ADR-0022) | done |
 | FP-16 | Editor extensions and settings in images (ADR-0023) | done |
 | FP-10 | Port forwarding for dev servers (ADR-0024) | done |
+| FP-7 | Idle shutdown (ADR-0025) | specified |
 
-Release 0.1.0 = FP-0 to FP-6. Outlook (FP-7 idle shutdown, FP-9 quotas, FP-15 image components, …) in section 8 of the requirements.
+Release 0.1.0 = FP-0 to FP-6. Outlook (FP-9 quotas, FP-15 image components, …) in section 8 of the requirements.
 
 ## Architecture in short
 
@@ -76,7 +77,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 ## Hard rules
 
 1. **No database.** All state lives in custom resources (`ide.appscape.xyz/v1alpha1`) and Secrets. The web UI is stateless and runs with several replicas.
-2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace`, `WorkspaceTemplate` (from FP-8, not those of the chart, ADR-0017), `ImageRepository` (from FP-11), password Secrets, the token and pull Secrets of image repositories (ADR-0019) the users' Git credential Secrets (from FP-13, ADR-0021), `WorkspaceBackup` and the users' backup target Secrets (from FP-14, ADR-0022); the operator creates and changes all child resources. The single exception is deleting retained volumes (ADR-0005).
+2. **Clear ownership.** The backend writes only `WorkspaceUser`, `Workspace`, `WorkspaceTemplate` (from FP-8, not those of the chart, ADR-0017), `ImageRepository` (from FP-11), password Secrets, the token and pull Secrets of image repositories (ADR-0019) the users' Git credential Secrets (from FP-13, ADR-0021), `WorkspaceBackup` and the users' backup target Secrets (from FP-14, ADR-0022); the operator creates and changes all child resources. The exceptions are the web UI deleting retained volumes (ADR-0005) and, from FP-7, the operator setting `spec.running: false` on idle workspaces (ADR-0025).
 3. **Pure builders.** Child resources are built by pure functions in `internal/builder` (CR in, objects out), covered by golden-file tests. Reconcilers apply them with server-side apply (field manager `ide-operator`).
 4. **Names come from `internal/naming` only.** Never format a namespace, host or resource name anywhere else.
 5. **Authorization in the backend.** The user and the namespace always come from the session, never from the client. The single exception are the admin routes under `/api/admin/users/{owner}`, where the owner comes from the path only after the admin check (ADR-0017). Frontend hiding is only cosmetic.
