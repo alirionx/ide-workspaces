@@ -34,7 +34,8 @@ Checked on 2026-12-29 with code-server 4.149.0, in its source and on kind throug
 - **The operator asks code-server.** Once a minute it reads `/healthz` of every running workspace
   that has an idle timeout, at the pod's address. The answer comes from a pod the user controls: no
   redirects, no proxy, a short timeout, a small size limit, and times in the future count as now.
-  Every request uses a connection of its own, which it closes.
+  Every request uses a connection of its own, which it closes. As the heartbeat is renewed only
+  every 60 seconds, the operator adds that minute to the timeout, so nothing stops too early.
 - **One more ingress rule.** `workspace-isolation` admits the operator's pods to port 8080, next to
   the Envoy proxies. A NetworkPolicy cannot limit this to one path. The operator could enter
   code-server that way, but it already creates the pods in these namespaces.

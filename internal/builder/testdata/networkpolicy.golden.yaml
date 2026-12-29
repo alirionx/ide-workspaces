@@ -42,6 +42,13 @@ spec:
         matchLabels:
           gateway.envoyproxy.io/owning-gateway-name: ide-workspaces
           gateway.envoyproxy.io/owning-gateway-namespace: ide-workspaces-system
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ide-workspaces-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: operator
+          app.kubernetes.io/name: ide-workspaces
     ports:
     - port: 8080
       protocol: TCP

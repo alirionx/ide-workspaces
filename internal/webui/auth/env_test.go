@@ -125,8 +125,19 @@ func passwordSecret(username string) *corev1.Secret {
 	}
 }
 
-func workspace(owner, name string) *idev1alpha1.Workspace {
-	return &idev1alpha1.Workspace{Name: name, Namespace: naming.Namespace(owner)}
+// workspace returns a running workspace of alice.
+func workspace(name string) *idev1alpha1.Workspace {
+	return &idev1alpha1.Workspace{
+		Name: name, Namespace: naming.Namespace("alice"),
+		Spec:   idev1alpha1.WorkspaceSpec{Owner: "alice", Running: true},
+		Status: idev1alpha1.WorkspaceStatus{Phase: idev1alpha1.PhaseRunning},
+	}
+}
+
+// notRunning returns a workspace in another state.
+func notRunning(ws *idev1alpha1.Workspace, running bool, phase idev1alpha1.WorkspacePhase) *idev1alpha1.Workspace {
+	ws.Spec.Running, ws.Status.Phase = running, phase
+	return ws
 }
 
 // standardObjects: alice and bob (users), root (admin), carol (disabled), all with testPassword;
@@ -137,7 +148,7 @@ func standardObjects() []client.Object {
 	objs = append(objs,
 		localUser("alice", idev1alpha1.RoleUser), localUser("bob", idev1alpha1.RoleUser),
 		localUser("root", idev1alpha1.RoleAdmin), disabled(localUser("carol", idev1alpha1.RoleUser)),
-		workspace("alice", "backend"), workspace("alice", "frontend"),
+		workspace("backend"), workspace("frontend"),
 	)
 	for _, u := range users {
 		objs = append(objs, passwordSecret(u))

@@ -114,6 +114,9 @@ type NetworkPolicyInput struct {
 	// ProxyNamespace is the namespace the Envoy proxies run in: Envoy Gateway's own namespace by
 	// default, the Gateway's namespace in Envoy Gateway's "GatewayNamespace" deployment mode.
 	ProxyNamespace string
+	// Operator selects the operator's pods, which read when a workspace was last used
+	// (FP7-F-09, ADR-0025); without labels they are not admitted.
+	Operator PodSelection
 	// BlockedCIDRs are the IPv4 and IPv6 ranges workspaces must not reach, such as private
 	// ranges, pod and service networks and link-local metadata addresses.
 	BlockedCIDRs []netip.Prefix
@@ -122,9 +125,15 @@ type NetworkPolicyInput struct {
 	APIServerAddrs []netip.Addr
 }
 
+// PodSelection selects pods by their labels in one namespace.
+type PodSelection struct {
+	Namespace string
+	Labels    map[string]string
+}
+
 // NetworkPolicy builds the policy that isolates a user namespace (FP3-F-06, NF-07): ingress only
-// from the Envoy proxies of the Gateway to code-server's port; egress only to the cluster DNS and
-// to addresses outside the blocked ranges and the API server.
+// from the Envoy proxies of the Gateway and from the operator to code-server's port; egress only to
+// the cluster DNS and to addresses outside the blocked ranges and the API server.
 func NetworkPolicy(user *idev1alpha1.WorkspaceUser, in NetworkPolicyInput) *networkingv1ac.NetworkPolicyApplyConfiguration {
 	v4, v6 := blockedRanges(in.BlockedCIDRs, in.APIServerAddrs)
 
@@ -140,13 +149,22 @@ func NetworkPolicy(user *idev1alpha1.WorkspaceUser, in NetworkPolicyInput) *netw
 		WithNamespaceSelector(metav1ac.LabelSelector().WithMatchLabels(map[string]string{namespaceNameLabel: dnsNamespace})).
 		WithPodSelector(metav1ac.LabelSelector().WithMatchLabels(map[string]string{dnsLabel: dnsLabelVal}))
 
+	from := []*networkingv1ac.NetworkPolicyPeerApplyConfiguration{proxies}
+	if in.Operator.Namespace != "" && len(in.Operator.Labels) > 0 {
+		from = append(from, networkingv1ac.NetworkPolicyPeer().
+			WithNamespaceSelector(metav1ac.LabelSelector().WithMatchLabels(map[string]string{
+				namespaceNameLabel: in.Operator.Namespace,
+			})).
+			WithPodSelector(metav1ac.LabelSelector().WithMatchLabels(in.Operator.Labels)))
+	}
+
 	return networkingv1ac.NetworkPolicy(naming.NetworkPolicyName, naming.Namespace(user.Name)).
 		WithLabels(naming.UserLabels(user.Name)).
 		WithSpec(networkingv1ac.NetworkPolicySpec().
 			WithPodSelector(metav1ac.LabelSelector()).
 			WithPolicyTypes(networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress).
 			WithIngress(networkingv1ac.NetworkPolicyIngressRule().
-				WithFrom(proxies).
+				WithFrom(from...).
 				WithPorts(policyPort(corev1.ProtocolTCP, port))).
 			WithEgress(
 				networkingv1ac.NetworkPolicyEgressRule().

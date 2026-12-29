@@ -71,6 +71,28 @@ type WorkspaceTemplateSpec struct {
 	// these fixed resources (FP12-F-01, ADR-0020). New workspaces and template switches copy it.
 	// +optional
 	Docker *DockerSpec `json:"docker,omitempty"`
+
+	// idleTimeout stops the template's workspaces while nobody uses them (FP7-F-01, ADR-0025).
+	// Unset: they stop only if their users choose a timeout.
+	// +optional
+	IdleTimeout *IdleTimeoutSpec `json:"idleTimeout,omitempty"`
+}
+
+// IdleTimeoutSpec is the idle timeout of a template's workspaces, in minutes.
+// +kubebuilder:validation:XValidation:rule="!has(self.maxMinutes) || self.defaultMinutes <= self.maxMinutes",message="idleTimeout.defaultMinutes must not exceed idleTimeout.maxMinutes"
+type IdleTimeoutSpec struct {
+	// defaultMinutes is copied into new workspaces.
+	// +required
+	// +kubebuilder:validation:Minimum=5
+	// +kubebuilder:validation:Maximum=10080
+	DefaultMinutes int32 `json:"defaultMinutes"`
+
+	// maxMinutes is the longest timeout users may choose; with it they cannot switch the idle
+	// shutdown off. It applies at once to all workspaces of the template (FP7-F-03).
+	// +optional
+	// +kubebuilder:validation:Minimum=5
+	// +kubebuilder:validation:Maximum=10080
+	MaxMinutes *int32 `json:"maxMinutes,omitempty"`
 }
 
 // DockerSpec are the fixed CPU and memory of the Docker sidecar; requests equal limits, and all

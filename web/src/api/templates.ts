@@ -1,6 +1,6 @@
 // Template administration for admins (FP8-F-07 to FP8-F-09).
 import { getJSON, request } from './client';
-import type { DockerResources, Resources, Template } from './workspaces';
+import type { DockerResources, IdleTimeout, Resources, Template } from './workspaces';
 
 export interface EnvVar {
   name: string;
@@ -32,6 +32,8 @@ export interface TemplateRequest {
   imageRepository?: string;
   // Enables Docker with the sidecar's resources; null removes it (FP12-F-01).
   docker?: DockerResources | null;
+  // Stops unused workspaces; null removes it (FP7-F-01).
+  idleTimeout?: IdleTimeout | null;
 }
 
 const path = (name: string) => `/api/admin/templates/${encodeURIComponent(name)}`;

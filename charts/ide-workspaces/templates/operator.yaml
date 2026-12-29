@@ -136,6 +136,8 @@ spec:
             - --gateway-name={{ .Release.Name }}
             - --gateway-namespace={{ .Release.Namespace }}
             - --envoy-namespace={{ .Values.gateway.envoyNamespace }}
+            - --operator-namespace={{ .Release.Namespace }}
+            - --operator-pod-labels={{ include "ide-workspaces.selectorLabels" $ctx | replace ": " "=" | replace "\n" "," }}
             - --egress-blocked-cidrs={{ join "," .Values.operator.egressBlockedCIDRs }}
             - --pull-secret-namespace={{ include "ide-workspaces.pullSecretNamespace" . }}
             - --git-credential-namespace={{ include "ide-workspaces.gitCredentialNamespace" . }}

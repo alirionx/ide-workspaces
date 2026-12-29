@@ -13,6 +13,14 @@ export interface DockerResources {
   memory: string;
 }
 
+// When the workspaces of a template stop without use, in minutes (FP7-F-01).
+export interface IdleTimeout {
+  // Copied into new workspaces.
+  defaultMinutes: number;
+  // The longest time users may choose; with it they cannot switch it off.
+  maxMinutes?: number;
+}
+
 export interface Template {
   name: string;
   displayName: string;
@@ -22,6 +30,8 @@ export interface Template {
   limits: Resources;
   // Set when the template's workspaces run Docker (FP12-F-01).
   docker?: DockerResources;
+  // Set when the template stops unused workspaces (FP7-F-01).
+  idleTimeout?: IdleTimeout;
   // Refused for new workspaces and template switches (FP8-F-09).
   deprecated: boolean;
 }
@@ -51,6 +61,17 @@ export interface Condition {
   type: string;
   status: 'True' | 'False' | 'Unknown';
   reason?: string;
+  message?: string;
+}
+
+// The idle shutdown of a workspace (FP7-F-14).
+export interface Idle {
+  // The time that applies, at most the template's maximum; 0 for none.
+  timeoutMinutes: number;
+  // Set while the workspace is stopped because nobody used it.
+  stoppedAt?: string;
+  stoppedAfterMinutes?: number;
+  // Why the last use is unknown; the workspace keeps running meanwhile.
   message?: string;
 }
 
@@ -84,6 +105,9 @@ export interface Workspace {
   // The backup the workspace was created from, and the progress (FP14-F-10).
   restoreFrom?: string;
   restore?: { phase: 'Running' | 'Completed' | 'Failed'; message?: string };
+  // The workspace's own time without use, 0 for never (FP7-F-02).
+  idleTimeoutMinutes: number;
+  idle?: Idle;
 }
 
 export interface Volume {
@@ -112,6 +136,8 @@ export interface CreateWorkspaceRequest {
   adoptVolume?: boolean;
   // The name of a completed backup (FP14-F-10).
   restoreFrom?: string;
+  // Left out: the template's default; 0: never (FP7-F-02).
+  idleTimeoutMinutes?: number;
 }
 
 export interface UpdateWorkspaceRequest {
@@ -123,6 +149,8 @@ export interface UpdateWorkspaceRequest {
   image?: string;
   gitRepo?: string;
   backupSchedule?: BackupSchedule;
+  // 0: never (FP7-F-02).
+  idleTimeoutMinutes?: number;
 }
 
 export interface WorkspaceEvent {

@@ -141,3 +141,26 @@ func TestBackupFlags_FP14_F_13(t *testing.T) {
 		}
 	}
 }
+
+func TestParseOperatorPods_FP7_F_09(t *testing.T) {
+	tests := []struct {
+		name, namespace, labels string
+		want                    int
+		wantErr                 bool
+	}{
+		{name: "none"},
+		{name: "both", namespace: "ide-system",
+			labels: "app.kubernetes.io/name=ide-workspaces,app.kubernetes.io/component=operator", want: 2},
+		{name: "no labels", namespace: "ide-system", wantErr: true},
+		{name: "no namespace", labels: "a=b", wantErr: true},
+		{name: "invalid labels", namespace: "ide-system", labels: "a in (b)", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseOperatorPods(tt.namespace, tt.labels)
+			if (err != nil) != tt.wantErr || len(got.Labels) != tt.want {
+				t.Errorf("parseOperatorPods = %+v, %v", got, err)
+			}
+		})
+	}
+}

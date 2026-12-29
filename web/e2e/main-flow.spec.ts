@@ -99,6 +99,26 @@ test('a user manages a workspace; another user cannot enter it', async ({ browse
     await expect(phase).toHaveText('Running', { timeout: startTimeout });
   });
 
+  // FP-7: the address of a stopped workspace leads to a page that starts it on a click and opens
+  // the requested address in the same tab, with a workspace cookie and without one.
+  await test.step('start from the address of the stopped workspace', async () => {
+    await card.getByTestId('stop').click();
+    await page.getByTestId('confirm').click();
+    await expect(phase).toHaveText('Stopped', { timeout: startTimeout });
+    const tab = await page.context().newPage();
+    await page.context().clearCookies({ domain: new URL(portURL).host });
+    await tab.goto(portURL);
+    await expect(tab.getByTestId('start-port')).toContainText('port 8000');
+    await tab.goto(`${url}/?folder=/home/coder`);
+    await expect(tab.getByTestId('start-page')).toContainText(workspace);
+    expect(new URL(tab.url()).pathname).toBe(`/start/${owner.username}/${workspace}`);
+    await expect(phase).toHaveText('Stopped');
+    await tab.getByTestId('start').click();
+    await expect(tab.locator('.monaco-workbench')).toBeVisible({ timeout: startTimeout });
+    expect(tab.url()).toContain(`${new URL(url).host}/?folder=/home/coder`);
+    await tab.close();
+  });
+
   await test.step('delete with data', async () => {
     await card.getByTestId('more').click();
     await page.locator('.v-overlay--active .v-list-item', { hasText: 'Delete' }).click();

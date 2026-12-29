@@ -570,6 +570,35 @@
               "deprecated": {
                 "type": "boolean"
               },
+              "idleTimeout": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "defaultMinutes"
+                    ],
+                    "properties": {
+                      "defaultMinutes": {
+                        "type": "integer",
+                        "minimum": 5,
+                        "maximum": 10080
+                      },
+                      "maxMinutes": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 5,
+                        "maximum": 10080
+                      }
+                    }
+                  }
+                ]
+              },
               "docker": {
                 "oneOf": [
                   {

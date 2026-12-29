@@ -62,6 +62,7 @@ export function workspace(name: string, over: Partial<Workspace> = {}): Workspac
     deleting: false,
     conditions: [],
     createdAt: '2026-12-07T09:00:00Z',
+    idleTimeoutMinutes: 0,
     ...over,
   };
 }

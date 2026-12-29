@@ -315,6 +315,7 @@ workspaceTemplates:
     defaults: { cpu: "1", memory: 2Gi, storage: 10Gi }
     limits: { cpu: "4", memory: 8Gi, storage: 50Gi }
     docker: { cpu: "2", memory: 4Gi } # optional, Docker in the workspaces (see below)
+    idleTimeout: { defaultMinutes: 60, maxMinutes: 480 }   # optional, stop unused workspaces (see below)
 ```
 
 - Helm owns these templates, so change them in the values, not with `kubectl`, or the next upgrade
@@ -332,6 +333,43 @@ workspaceTemplates:
 - `deprecated: true`, or **Deprecate** on the **Templates** page, retires a template: it is no
   longer offered for new workspaces or template switches, while workspaces that use it keep running
   unchanged and show a hint.
+
+## Stopping unused workspaces
+
+A workspace reserves its CPU and memory as long as it runs. With an idle timeout it stops on its own
+once nobody has used it for that time. The home volume is kept, and one click starts it again.
+Without a setting nothing stops by itself.
+
+**What counts as use:** an open browser tab with the workspace, also without typing, and every request
+to the workspace or to one of its [ports](#ports). What runs without an open tab does not count:
+**programs, builds, trainings and containers end when the workspace stops.**
+
+For users:
+
+- **Stop when unused** in the create wizard and under **Settings** of a workspace sets the time, or
+  **Never**. A change needs no restart. For a long run without an open tab, choose a longer time or
+  **Never** first.
+- If the template has a maximum, longer times and **Never** are not offered.
+- The card shows the time that applies, and after a stop when and why the workspace was stopped.
+- Opening the address of a stopped workspace, e.g. from a bookmark, shows a page with a **Start**
+  button. The workspace then opens in the same tab. After a start through the address of a port the
+  editor opens, because the server has to be started again.
+- A tab left open keeps the workspace running, and a computer that goes to sleep may do so for a
+  while.
+
+For admins, per template (`workspaceTemplates.<name>.idleTimeout`, or the **Templates** page), in
+minutes from 5 to 10080 (7 days):
+
+- `defaultMinutes` is copied into new workspaces. Existing ones keep their setting.
+- `maxMinutes` is optional: the longest time users may choose. It applies **at once to all workspaces of
+  the template**, also to running ones, and users cannot switch the shutdown off. The time counts
+  from the moment a workspace gets its first timeout, so none stops right away.
+- A workspace stops at most two minutes after its time has passed. The operator logs every stop
+  ("Stopped an idle workspace") and writes the event `IdleStopped`.
+
+The operator asks code-server in every workspace with a timeout once a minute. For that, the
+NetworkPolicy of the user namespaces admits the operator's pods to port 8080 (ADR-0025). If a
+workspace does not answer, it is **not** stopped, and its card says that its last use is unknown.
 
 ## Docker in workspaces
 
@@ -575,7 +613,7 @@ If the page does not open:
 | `connect ECONNREFUSED 0.0.0.0:<port>` | Nothing listens on the port over IPv4. Start the server, or let it listen on `127.0.0.1`, e.g. `vite --host 127.0.0.1`. Images built on a base image older than FP-10 need this for servers that listen on `localhost` |
 | `Blocked request`, `Invalid Host header` or similar | The framework checks the host. Vite works as it is; for others, allow `.<base domain>` in their settings, e.g. `ALLOWED_HOSTS` in Django |
 | `404` | The host is misspelled, or the workspace does not exist |
-| `503` | The workspace is stopped |
+| `503` | The workspace is not running. A browser tab gets the page with the **Start** button instead |
 
 A frontend on one port cannot simply call an API on another: they are different origins
 for the browser, and the access check refuses requests without a cookie of that host. Use the proxy of the
@@ -714,6 +752,8 @@ What an upgrade does:
   workspaces once, as the command line of code-server changes. Announce it to your users.
 - Images built on the previous base image keep working. Rebuild them when convenient, so servers that
   listen on `localhost` are reached at their [port's address](#ports).
+- [Idle timeouts](#stopping-unused-workspaces) (FP-7) stop nothing until a template or a user sets
+  one. The NetworkPolicy of every user namespace gets a rule for the operator; no workspace restarts.
 - Home volumes are never deleted or shrunk by an upgrade.
 
 ## Uninstalling
@@ -779,6 +819,8 @@ Then:
 | Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
 | A port of a workspace does not open | The table in [Ports](#ports) |
+| A workspace stops by itself | Its idle timeout: the card shows the time and the stop, see [Stopping unused workspaces](#stopping-unused-workspaces) |
+| A card says that it is unknown when the workspace was last used | The operator cannot ask code-server. *Did not answer*: the NetworkPolicy `workspace-isolation` lacks the rule for the operator (flags `--operator-namespace` and `--operator-pod-labels`), or another policy blocks port 8080. *Does not contain its last use*: the image runs another version of code-server; build it on the current base image |
 | A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: the **CA certificate** of the target, or `backups.caSecret` for all users |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
 | A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |

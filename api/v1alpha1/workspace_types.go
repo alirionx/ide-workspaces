@@ -85,6 +85,14 @@ type WorkspaceSpec struct {
 	// (FP14-F-10); it can only be set at creation.
 	// +optional
 	RestoreFrom *RestoreSource `json:"restoreFrom,omitempty"`
+
+	// idleTimeoutMinutes stops the workspace after this time without use; copied from the
+	// template's default at creation (FP7-F-02, ADR-0025). Unset: it stops only after the
+	// template's maximum, if there is one.
+	// +optional
+	// +kubebuilder:validation:Minimum=5
+	// +kubebuilder:validation:Maximum=10080
+	IdleTimeoutMinutes *int32 `json:"idleTimeoutMinutes,omitempty"`
 }
 
 // BackupFrequency is how often a schedule runs.
@@ -188,6 +196,11 @@ type WorkspaceStatus struct {
 	// +optional
 	Restore *RestoreStatus `json:"restore,omitempty"`
 
+	// idle is the state of the idle shutdown, while a timeout applies or after an idle stop
+	// (FP7-F-08).
+	// +optional
+	Idle *IdleStatus `json:"idle,omitempty"`
+
 	// conditions: TemplateFound, OwnerActive, VolumeReady, PodReady, RouteReady.
 	// +optional
 	// +listType=map
@@ -236,6 +249,27 @@ type RestoreStatus struct {
 	Phase RestorePhase `json:"phase"`
 
 	// message explains a failure.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// IdleStatus is what the operator knows about the use of a workspace (ADR-0025).
+type IdleStatus struct {
+	// timeoutMinutes is the timeout that applies: the workspace's, at most the template's maximum.
+	// After an idle stop it is the one that led to it.
+	// +required
+	TimeoutMinutes int32 `json:"timeoutMinutes"`
+
+	// lastActivity is when the workspace was last used, started, or first checked, whichever is
+	// latest; while it is in use it is written at most every five minutes.
+	// +optional
+	LastActivity *metav1.Time `json:"lastActivity,omitempty"`
+
+	// stoppedAt is when the operator stopped the workspace; the next start removes it.
+	// +optional
+	StoppedAt *metav1.Time `json:"stoppedAt,omitempty"`
+
+	// message explains why the last use is unknown; the workspace keeps running meanwhile.
 	// +optional
 	Message string `json:"message,omitempty"`
 }

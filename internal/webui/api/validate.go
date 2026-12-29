@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/idle"
 )
 
 // maxGitRepoLength matches the CRD's limit of spec.gitRepo and spec.dotfilesRepo.
@@ -84,6 +85,34 @@ func checkLimits(t *idev1alpha1.WorkspaceTemplate, res idev1alpha1.WorkspaceReso
 		}
 	}
 	return nil
+}
+
+// checkIdleMinutes checks a time without use against the bounds of the CRDs (FP7-F-01).
+func checkIdleMinutes(what string, minutes int32) error {
+	if minutes < idle.MinMinutes || minutes > idle.MaxMinutes {
+		return invalidf("%s must be %d to %d minutes", what, idle.MinMinutes, idle.MaxMinutes)
+	}
+	return nil
+}
+
+// workspaceIdleTimeout checks the timeout a user chose for a workspace, 0 for none, against its
+// template (FP7-F-02); t is nil while the template is missing.
+func workspaceIdleTimeout(minutes int32, t *idev1alpha1.WorkspaceTemplate) (*int32, error) {
+	limit := idle.Maximum(t)
+	if minutes == 0 {
+		if limit > 0 {
+			return nil, invalidf("the template %s stops every unused workspace after at most %d minutes; "+
+				"this cannot be switched off", t.Name, limit)
+		}
+		return nil, nil
+	}
+	if err := checkIdleMinutes("the time without use", minutes); err != nil {
+		return nil, err
+	}
+	if limit > 0 && minutes > limit {
+		return nil, invalidf("%d minutes without use exceed the maximum %d of the template %s", minutes, limit, t.Name)
+	}
+	return &minutes, nil
 }
 
 // checkGitRepo checks the repository of the first clone: an HTTPS URL without credentials; private

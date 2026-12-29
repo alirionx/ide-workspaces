@@ -32,6 +32,13 @@ spec:
   {{- if $t.deprecated }}
   deprecated: true
   {{- end }}
+  {{- with $t.idleTimeout }}
+  idleTimeout:
+    defaultMinutes: {{ required (printf "workspaceTemplates.%s.idleTimeout.defaultMinutes is required" $name) .defaultMinutes }}
+    {{- with .maxMinutes }}
+    maxMinutes: {{ . }}
+    {{- end }}
+  {{- end }}
   {{- with $t.docker }}
   docker:
     cpu: {{ required (printf "workspaceTemplates.%s.docker.cpu is required" $name) .cpu | toString | quote }}

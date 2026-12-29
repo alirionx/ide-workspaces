@@ -310,8 +310,9 @@ spec:
   extAuth:
     failOpen: false
     # Cookie carries the workspace cookie; Upgrade lets /authz answer WebSockets without a cookie
-    # with 401 instead of a redirect.
-    headersToExtAuth: ["cookie", "upgrade"]
+    # with 401 instead of a redirect; Sec-Fetch-Dest tells it a browser tab, which it sends to the
+    # start page of a workspace that is not running (FP7-F-10).
+    headersToExtAuth: ["cookie", "upgrade", "sec-fetch-dest"]
     http:
       path: /authz
       backendRefs:

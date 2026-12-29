@@ -207,6 +207,8 @@ func TestNetworkPolicy_FP3_F_06(t *testing.T) {
 	in := NetworkPolicyInput{
 		Gateway:        gatewayOptions(),
 		ProxyNamespace: "envoy-gateway-system",
+		Operator: PodSelection{Namespace: "ide-workspaces-system", // FP7-F-09
+			Labels: map[string]string{"app.kubernetes.io/name": "ide-workspaces", "app.kubernetes.io/component": "operator"}},
 		BlockedCIDRs: []netip.Prefix{
 			netip.MustParsePrefix("10.0.0.0/8"),
 			netip.MustParsePrefix("169.254.0.0/16"),

@@ -3,6 +3,7 @@ import { mdiArrowUpBoldCircleOutline, mdiOpenInNew, mdiPlay, mdiStop } from '@md
 import { computed } from 'vue';
 import type { Workspace } from '../../api/workspaces';
 import { backupInfo } from '../backups/backups';
+import { idleInfo } from './idle';
 import { dockerLabel, phaseInfo, problem, shortImage } from './phase';
 import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
 import WorkspaceMenu from './WorkspaceMenu.vue';
@@ -78,6 +79,7 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
         <div v-if="backupInfo(workspace)" data-testid="backup-info">
           {{ backupInfo(workspace) }}
         </div>
+        <div v-if="idleInfo(workspace)" data-testid="idle-info">{{ idleInfo(workspace) }}</div>
       </div>
       <v-alert
         v-if="hint"
@@ -88,6 +90,16 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
         data-testid="problem"
       >
         {{ hint }}
+      </v-alert>
+      <v-alert
+        v-if="workspace.idle?.message"
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mt-3"
+        data-testid="idle-unknown"
+      >
+        {{ workspace.idle.message }}
       </v-alert>
       <v-alert
         v-if="workspace.backup?.lastFailureAt"

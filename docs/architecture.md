@@ -104,7 +104,8 @@ flowchart TD
 ```
 
 - The **NetworkPolicy** `workspace-isolation`:
-  - lets in only the Envoy proxy pods, on port 8080;
+  - lets in only the Envoy proxy pods and the operator, on port 8080. The operator reads when a
+    workspace was last used (FP-7, ADR-0025);
   - lets out DNS to CoreDNS and traffic to the internet;
   - blocks the configured private ranges and the API server's addresses. The operator reads those
     from the EndpointSlices of `default/kubernetes` and updates every policy when they change.
@@ -158,6 +159,32 @@ flowchart TD
   `<port>-<user>-<name>.<base domain>` to the same Service. code-server, started with
   `--proxy-domain`, forwards the request to that port inside the pod, so NetworkPolicy and Service
   know only port 8080.
+
+### Stopping idle workspaces
+
+A controller of its own (`internal/controller/idle.go`, FP-7, ADR-0025) looks once a minute at every
+running workspace that has a timeout: the smaller of `spec.idleTimeoutMinutes` and the template's
+`idleTimeout.maxMinutes`.
+
+```mermaid
+flowchart TD
+    A[Every minute, or the workspace<br/>or its template changed] --> R{Running and<br/>a timeout applies?}
+    R -- no --> N[Clear status.idle,<br/>unless it tells of an idle stop]
+    R -- yes --> H[GET /healthz of code-server<br/>at the pod's address]
+    H -- no answer --> K[Keep running; after five failures<br/>status.idle.message]
+    H -- lastHeartbeat --> L[Last use = latest of heartbeat,<br/>container start, first check]
+    L --> T{Timeout passed?}
+    T -- no --> W[Write lastActivity,<br/>at most every five minutes]
+    T -- yes --> S["spec.running: false, based on the version read;<br/>status.idle.stoppedAt, event IdleStopped"]
+```
+
+- code-server renews `lastHeartbeat` every minute while it has an open connection. The operator
+  closes the connection of every check, so it does not count as use itself.
+- The real last use can be up to a minute later than the heartbeat, so the operator adds that minute
+  and never stops a workspace too early.
+- `spec.running: false` is the operator's only change to a spec. If the workspace changed since it was
+  read, the write is refused and the workspace is looked at again.
+- The timeout is shared code (`internal/idle`), so the web UI shows what the operator applies.
 
 ## Creating a workspace from the UI
 
@@ -274,6 +301,10 @@ A workspace host never sees the app session. Envoy asks `/authz` before every re
   web UI is down, workspaces are unreachable.
 
 The hosts of a workspace's ports (FP-10) go the same way, each with a cookie of its own.
+
+If the workspace is not running, a browser tab is sent to the app's page `/start/<owner>/<workspace>`
+after the same check (FP-7, ADR-0025). The page starts the workspace on a click, follows the start
+through the event stream and opens the requested address.
 
 Details, with the sequence diagram: [auth.md – Entering a workspace](auth.md#entering-a-workspace).
 

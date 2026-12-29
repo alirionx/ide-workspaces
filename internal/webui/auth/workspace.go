@@ -75,13 +75,19 @@ func (s *Service) handleWorkspaceAuth(w http.ResponseWriter, r *http.Request) {
 		s.page(w, http.StatusForbidden, "No access", "You may not open the workspace "+target.Host+".")
 		return
 	}
-	if _, err := s.store.GetWorkspace(r.Context(), target.Username, target.Workspace); err != nil {
+	ws, err := s.store.GetWorkspace(r.Context(), target.Username, target.Workspace)
+	if err != nil {
 		if errors.Is(err, k8s.ErrNotFound) {
 			s.page(w, http.StatusNotFound, "Workspace not found", "The workspace "+target.Host+" does not exist.")
 			return
 		}
 		s.log.Error("Reading a workspace", "host", target.Host, "error", err)
 		s.page(w, http.StatusInternalServerError, "Error", "The workspace could not be checked; try again.")
+		return
+	}
+	if opensPage(r) && !canEnter(ws) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, startPage(target.Username, target.Workspace, r.URL.Query().Get("rd")), http.StatusFound)
 		return
 	}
 	token, err := s.codec.Seal(PurposeCallback,
@@ -143,11 +149,39 @@ func (s *Service) handleAuthz(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no access to this workspace", http.StatusForbidden)
 		return
 	}
-	if _, err := s.store.GetWorkspace(r.Context(), owner, wsName); err != nil {
+	ws, err := s.store.GetWorkspace(r.Context(), owner, wsName)
+	if err != nil {
 		http.Error(w, "no such workspace", http.StatusNotFound)
 		return
 	}
+	if opensPage(r) && !canEnter(ws) {
+		target := url.URL{Scheme: schemeHTTPS, Host: host, Path: path, RawQuery: r.URL.RawQuery}
+		app := url.URL{Scheme: schemeHTTPS, Host: naming.AppHost(s.cfg.BaseDomain)}
+		//nolint:gosec // G710: always the app's own host; rd is an escaped parameter for this workspace's host
+		http.Redirect(w, r, app.String()+startPage(owner, wsName, target.String()), http.StatusFound)
+		return
+	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// opensPage reports whether a browser tab navigates to an address, as opposed to a page that loads
+// scripts, frames or data, and to other clients (FP7-F-10).
+func opensPage(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Dest") == "document" &&
+		!strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
+// canEnter reports whether a workspace can be entered now; the Gateway has no one to forward to
+// otherwise.
+func canEnter(ws *idev1alpha1.Workspace) bool {
+	return ws.Spec.Running && ws.Status.Phase == idev1alpha1.PhaseRunning
+}
+
+// startPage is the path of the app's page that starts a workspace and then opens rd (FP7-F-11).
+// The page starts nothing by itself, and it accepts rd only for the workspace's own hosts.
+func startPage(owner, workspace, rd string) string {
+	u := url.URL{Path: "/start/" + owner + "/" + workspace, RawQuery: url.Values{"rd": {rd}}.Encode()}
+	return u.String()
 }
 
 // handleCallback exchanges a callback token for the workspace cookie and redirects to rd.

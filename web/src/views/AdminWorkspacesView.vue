@@ -21,6 +21,7 @@ import DiagnosticsDialog from '../components/workspaces/DiagnosticsDialog.vue';
 import WorkspaceMenu from '../components/workspaces/WorkspaceMenu.vue';
 import OpenPortDialog from '../components/workspaces/OpenPortDialog.vue';
 import YamlDialog from '../components/workspaces/YamlDialog.vue';
+import { idleInfo } from '../components/workspaces/idle';
 import { phaseInfo, shortImage } from '../components/workspaces/phase';
 import { useAdminWorkspacesStore, useWorkspacesStore } from '../stores/workspaces';
 
@@ -279,6 +280,14 @@ function formatDate(value?: string): string {
         >
           Update available
         </v-chip>
+      </div>
+      <div
+        v-if="idleInfo(item)"
+        class="text-body-small text-medium-emphasis"
+        :title="item.idle?.message"
+        data-testid="idle-info"
+      >
+        {{ idleInfo(item) }}{{ item.idle?.message ? ' (last use unknown)' : '' }}
       </div>
     </template>
     <template #[`item.template`]="{ item }">

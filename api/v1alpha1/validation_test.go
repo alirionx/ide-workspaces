@@ -373,6 +373,54 @@ func TestTemplateDeprecated_FP8_F_09(t *testing.T) {
 	})
 }
 
+// TestIdleTimeouts_FP7_F_01 checks the bounds of the timeouts in templates and workspaces.
+func TestIdleTimeouts_FP7_F_01(t *testing.T) {
+	requireEnvtest(t)
+	ctx := context.Background()
+	ensureNamespace(t, "ws-idle")
+	res := map[string]any{"cpu": "1", "memory": "1Gi", "storage": "1Gi"}
+	template := func(name string, idle map[string]any) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": idev1alpha1.GroupVersion.String(), "kind": "WorkspaceTemplate",
+			"metadata": map[string]any{"name": name},
+			"spec":     map[string]any{"displayName": name, "image": "img", "defaults": res, "limits": res, "idleTimeout": idle},
+		}}
+	}
+	workspace := func(name string, minutes int64) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": idev1alpha1.GroupVersion.String(), "kind": "Workspace",
+			"metadata": map[string]any{"name": name, "namespace": "ws-idle"},
+			"spec": map[string]any{"owner": "idle", "template": "t", "image": "img", "storage": "1Gi",
+				"resources": map[string]any{"cpu": "1", "memory": "1Gi"}, "idleTimeoutMinutes": minutes},
+		}}
+	}
+	for _, tt := range []struct {
+		obj     *unstructured.Unstructured
+		wantErr string
+	}{
+		{obj: template("idle-default", map[string]any{"defaultMinutes": int64(60)})},
+		{obj: template("idle-max", map[string]any{"defaultMinutes": int64(60), "maxMinutes": int64(60)})},
+		{obj: template("idle-above", map[string]any{"defaultMinutes": int64(61), "maxMinutes": int64(60)}), wantErr: "must not exceed"},
+		{obj: template("idle-only-max", map[string]any{"maxMinutes": int64(60)}), wantErr: "defaultMinutes"},
+		{obj: template("idle-short", map[string]any{"defaultMinutes": int64(4)}), wantErr: "defaultMinutes"},
+		{obj: template("idle-long", map[string]any{"defaultMinutes": int64(60), "maxMinutes": int64(10081)}), wantErr: "maxMinutes"},
+		{obj: workspace("shortest", 5)},
+		{obj: workspace("longest", 10080)},
+		{obj: workspace("zero", 0), wantErr: "idleTimeoutMinutes"},
+		{obj: workspace("too-long", 10081), wantErr: "idleTimeoutMinutes"},
+	} {
+		t.Run(tt.obj.GetName(), func(t *testing.T) {
+			err := k8s.Create(ctx, tt.obj)
+			if err == nil {
+				t.Cleanup(func() { _ = k8s.Delete(ctx, tt.obj) })
+			}
+			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("create = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 // TestImageRepositoryUpdates_FP11_F_01 defaults the branch, keeps provider and URL immutable, and
 // lets the branch and the secret references change.
 func TestImageRepositoryUpdates_FP11_F_01(t *testing.T) {

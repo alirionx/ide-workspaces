@@ -46,6 +46,12 @@ export const router = createRouter({
       component: () => import('../views/ChangePasswordView.vue'),
     },
     {
+      path: '/start/:owner/:name',
+      name: 'start',
+      component: () => import('../views/StartView.vue'),
+      props: true,
+    },
+    {
       path: '/admin/workspaces',
       name: 'all-workspaces',
       component: () => import('../views/AdminWorkspacesView.vue'),

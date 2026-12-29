@@ -5,13 +5,15 @@ import { imagesApi, type ImageRepo } from '../../api/images';
 import { templatesApi, type AdminTemplate, type EnvVar } from '../../api/templates';
 import type { Resources } from '../../api/workspaces';
 import ErrorAlert from '../ErrorAlert.vue';
+import { idleMinutesRule } from '../workspaces/idle';
 import { linkWarning, suggestRepo } from './imagerepo';
 
 // Creates a template, or edits one created in the UI (FP8-F-07). The server validates every field
 // and answers with a readable message (422); templates of the chart never reach this dialog
 // (FP8-F-08). Docker is enabled per template with the sidecar's fixed resources (FP12-F-01). The
 // link to an image repository gives workspaces its pull credentials; it is prefilled when the image
-// is in the registry of exactly one linked repository (FP11-F-07).
+// is in the registry of exactly one linked repository (FP11-F-07). The idle timeout stops unused
+// workspaces (FP7-F-13).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ template: AdminTemplate | null }>();
 const emit = defineEmits<{ saved: [t: AdminTemplate] }>();
@@ -30,6 +32,8 @@ const deprecated = ref(false);
 const docker = ref(false);
 const dockerCPU = ref('');
 const dockerMemory = ref('');
+const idleDefault = ref('');
+const idleMax = ref('');
 const imageRepository = ref<string | null>('');
 const repos = ref<ImageRepo[]>([]);
 const busy = ref(false);
@@ -44,8 +48,17 @@ const valid = computed(
     (editing.value || nameRule(name.value) === true) &&
     displayName.value.trim() !== '' &&
     image.value.trim() !== '' &&
-    (!docker.value || (dockerCPU.value.trim() !== '' && dockerMemory.value.trim() !== '')),
+    (!docker.value || (dockerCPU.value.trim() !== '' && dockerMemory.value.trim() !== '')) &&
+    idleMinutesRule(idleDefault.value) === true &&
+    idleMinutesRule(idleMax.value) === true &&
+    idleMaxRule(idleMax.value) === true,
 );
+// The server checks the same: a maximum needs a default, which must not exceed it (FP7-F-01).
+function idleMaxRule(max: string): true | string {
+  if (max.trim() === '') return true;
+  if (idleDefault.value.trim() === '') return 'Enter the default as well.';
+  return Number(max) >= Number(idleDefault.value) || 'It must not be below the default.';
+}
 const repoWarning = computed(() =>
   linkWarning(image.value, imageRepository.value ?? '', repos.value),
 );
@@ -72,6 +85,8 @@ watch(open, (value) => {
   docker.value = !!t?.docker;
   dockerCPU.value = t?.docker?.cpu ?? '2';
   dockerMemory.value = t?.docker?.memory ?? '4Gi';
+  idleDefault.value = String(t?.idleTimeout?.defaultMinutes ?? '');
+  idleMax.value = String(t?.idleTimeout?.maxMinutes ?? '');
   imageRepository.value = t?.imageRepository ?? '';
   error.value = null;
   void loadRepos();
@@ -106,6 +121,12 @@ async function save(): Promise<void> {
     deprecated: deprecated.value,
     docker: docker.value ? { cpu: dockerCPU.value, memory: dockerMemory.value } : null,
     imageRepository: imageRepository.value ?? '',
+    idleTimeout: idleDefault.value.trim()
+      ? {
+          defaultMinutes: Number(idleDefault.value),
+          ...(idleMax.value.trim() ? { maxMinutes: Number(idleMax.value) } : {}),
+        }
+      : null,
   };
   try {
     const saved = props.template
@@ -204,6 +225,28 @@ async function save(): Promise<void> {
             persistent-hint
             class="resource-field"
             :data-testid="`field-limit-${f.key}`"
+          />
+        </div>
+
+        <div class="text-title-small mt-4 mb-2">Stop when unused</div>
+        <div class="d-flex flex-wrap ga-3 mb-2">
+          <v-text-field
+            v-model="idleDefault"
+            label="Default in minutes"
+            :rules="[idleMinutesRule]"
+            hint="New workspaces stop after this time without an open browser tab, e.g. 60; users may change it. Existing workspaces keep their setting. Default: empty, workspaces stop only if their users choose a time."
+            persistent-hint
+            class="resource-field"
+            data-testid="field-idle-default"
+          />
+          <v-text-field
+            v-model="idleMax"
+            label="Maximum in minutes"
+            :rules="[idleMinutesRule, idleMaxRule]"
+            hint="The longest time a user may choose, e.g. 480; with it users cannot switch it off. It applies at once to all workspaces of this template, also running ones. Default: empty, no maximum."
+            persistent-hint
+            class="resource-field"
+            data-testid="field-idle-max"
           />
         </div>
 

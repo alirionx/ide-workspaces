@@ -164,6 +164,31 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              idleTimeout:
+                description: |-
+                  idleTimeout stops the template's workspaces while nobody uses them (FP7-F-01, ADR-0025).
+                  Unset: they stop only if their users choose a timeout.
+                properties:
+                  defaultMinutes:
+                    description: defaultMinutes is copied into new workspaces.
+                    format: int32
+                    maximum: 10080
+                    minimum: 5
+                    type: integer
+                  maxMinutes:
+                    description: |-
+                      maxMinutes is the longest timeout users may choose; with it they cannot switch the idle
+                      shutdown off. It applies at once to all workspaces of the template (FP7-F-03).
+                    format: int32
+                    maximum: 10080
+                    minimum: 5
+                    type: integer
+                required:
+                - defaultMinutes
+                type: object
+                x-kubernetes-validations:
+                - message: idleTimeout.defaultMinutes must not exceed idleTimeout.maxMinutes
+                  rule: '!has(self.maxMinutes) || self.defaultMinutes <= self.maxMinutes'
               image:
                 description: image is the workspace image; it SHOULD carry a digest.
                   New workspaces copy it.

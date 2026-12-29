@@ -18,6 +18,7 @@ package auth
 
 import (
 	"bytes"
+	"cmp"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -28,6 +29,8 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 )
 
 const (
@@ -430,5 +433,87 @@ func TestAuditOncePerCookie_FP4_F_18(t *testing.T) {
 	// FP4-F-19: neither tokens nor cookies reach the log.
 	if strings.Contains(logs.String(), token) || strings.Contains(logs.String(), cookie.Value) {
 		t.Error("the log contains a token or cookie")
+	}
+}
+
+// TestStartPage_FP7_F_10: a browser tab that opens a workspace which is not running goes to the
+// start page, after the access check; every other request is answered as before.
+func TestStartPage_FP7_F_10(t *testing.T) {
+	const (
+		stopped     = "alice-stopped." + testBase
+		starting    = "alice-starting." + testBase
+		stoppedPort = "5173-alice-stopped." + testBase
+	)
+	document := http.Header{"Sec-Fetch-Dest": {"document"}}
+	start := func(name, rd string) string {
+		return "https://app." + testBase + "/start/alice/" + name + "?" + url.Values{"rd": {rd}}.Encode()
+	}
+	tests := []struct {
+		name, method, user, host, path string
+		header                         http.Header
+		wantStatus                     int
+		wantStart                      string
+	}{
+		{name: "owner", user: "alice", host: stopped, path: "/?folder=/home/coder", header: document,
+			wantStatus: http.StatusFound, wantStart: start("stopped", "https://"+stopped+"/?folder=/home/coder")},
+		{name: "admin", user: "root", host: stopped, path: "/", header: document,
+			wantStatus: http.StatusFound, wantStart: start("stopped", "https://"+stopped+"/")},
+		{name: "port host", user: "alice", host: stoppedPort, path: "/docs", header: document,
+			wantStatus: http.StatusFound, wantStart: start("stopped", "https://"+stoppedPort+"/docs")},
+		{name: "still starting", user: "alice", host: starting, path: "/", header: document,
+			wantStatus: http.StatusFound, wantStart: start("starting", "https://"+starting+"/")},
+		{name: "running", user: "alice", host: backendHost, path: "/", header: document, wantStatus: http.StatusOK},
+		{name: "other user", user: "bob", host: stopped, path: "/", header: document, wantStatus: http.StatusForbidden},
+		{name: "a script of the page", user: "alice", host: stopped, path: "/x.js",
+			header: http.Header{"Sec-Fetch-Dest": {"script"}}, wantStatus: http.StatusOK},
+		{name: "a frame", user: "alice", host: stopped, path: "/",
+			header: http.Header{"Sec-Fetch-Dest": {"iframe"}}, wantStatus: http.StatusOK},
+		{name: "without the header", user: "alice", host: stopped, path: "/", wantStatus: http.StatusOK},
+		{name: "a form", method: http.MethodPost, user: "alice", host: stopped, path: "/", header: document,
+			wantStatus: http.StatusOK},
+		{name: "a WebSocket", user: "alice", host: stopped, path: "/", wantStatus: http.StatusOK,
+			header: http.Header{"Sec-Fetch-Dest": {"document"}, "Upgrade": {"websocket"}}},
+	}
+	objs := append(standardObjects(),
+		notRunning(workspace("stopped"), false, idev1alpha1.PhaseStopped),
+		notRunning(workspace("starting"), true, idev1alpha1.PhaseStarting))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, nil, objs...)
+			method := cmp.Or(tt.method, http.MethodGet)
+			req := authzRequest(method, tt.host, tt.path, e.workspaceCookie(tt.user, tt.host, testNow))
+			maps.Copy(req.Header, tt.header)
+			rec := httptest.NewRecorder()
+			e.svc.AuthzHandler().ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus || rec.Header().Get("Location") != tt.wantStart {
+				t.Errorf("authz = %d %q, want %d %q", rec.Code, rec.Header().Get("Location"), tt.wantStatus, tt.wantStart)
+			}
+			if method != http.MethodGet {
+				return
+			}
+
+			// Without a workspace cookie the browser comes through the app.
+			target := "https://" + tt.host + tt.path
+			appReq := e.appRequest(http.MethodGet, workspaceAuthURL+"?"+url.Values{"rd": {target}}.Encode(), nil, "",
+				e.sessionCookie(tt.user, testNow))
+			maps.Copy(appReq.Header, tt.header)
+			rec = httptest.NewRecorder()
+			e.mux.ServeHTTP(rec, appReq)
+			loc := rec.Header().Get("Location")
+			switch {
+			case tt.wantStart != "":
+				if "https://app."+testBase+loc != tt.wantStart {
+					t.Errorf("workspace auth = %d %q, want %q", rec.Code, loc, tt.wantStart)
+				}
+			case tt.wantStatus == http.StatusForbidden:
+				if rec.Code != http.StatusForbidden {
+					t.Errorf("workspace auth = %d, want 403", rec.Code)
+				}
+			default:
+				if !strings.HasPrefix(loc, "https://"+tt.host+callbackPath) {
+					t.Errorf("workspace auth = %d %q, want the callback", rec.Code, loc)
+				}
+			}
+		})
 	}
 }

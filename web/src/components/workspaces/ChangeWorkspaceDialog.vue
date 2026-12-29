@@ -12,6 +12,8 @@ import { useWorkspacesStore } from '../../stores/workspaces';
 import BackupContents from '../backups/BackupContents.vue';
 import ScheduleFields from '../backups/ScheduleFields.vue';
 import ErrorAlert from '../ErrorAlert.vue';
+import { idleChoice } from './idle';
+import IdleField from './IdleField.vue';
 import { dockerLabel, sameDocker } from './phase';
 import ResourceFields from './ResourceFields.vue';
 import { gitRepoPlaceholder, gitRepoRule } from './repoUrl';
@@ -22,8 +24,8 @@ export type ChangeMode = 'resources' | 'image' | 'template' | 'settings' | 'back
 
 // Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
 // (NF-09). Resize (FP5-F-06), update from the template and template switch (FP5-F-05, with the
-// template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08),
-// backup schedule (FP14-F-07).
+// template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08, the
+// time without use, FP7-F-13), backup schedule (FP14-F-07).
 const open = defineModel<boolean>({ required: true });
 // owner: change another user's workspace through the admin routes (FP8-F-03).
 const props = defineProps<{ workspace: Workspace | null; mode: ChangeMode; owner?: string }>();
@@ -42,6 +44,7 @@ const titles: Record<ChangeMode, string> = {
 const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
 const templateName = ref('');
 const gitRepo = ref('');
+const idleMinutes = ref(0);
 const schedule = ref<BackupSchedule>({ frequency: 'off', hour: 3, weekday: 0 });
 const storageExpandable = ref(true);
 
@@ -77,10 +80,12 @@ watch(open, async (value) => {
   resources.value = { ...ws.value.resources };
   templateName.value = '';
   gitRepo.value = ws.value.gitRepo ?? '';
+  idleMinutes.value = ws.value.idleTimeoutMinutes;
   schedule.value = { ...(ws.value.backupSchedule ?? { frequency: 'off', hour: 3, weekday: 0 }) };
   storageExpandable.value = true;
   try {
     await store.loadTemplates();
+    idleMinutes.value = idleChoice(ws.value.idleTimeoutMinutes, currentTemplate.value?.idleTimeout);
     if (props.mode === 'resources' || props.mode === 'template') {
       storageExpandable.value = (await api.value.get(ws.value.name)).storageExpandable !== false;
     }
@@ -98,16 +103,18 @@ const body = computed((): UpdateWorkspaceRequest => {
     case 'template':
       return { template: templateName.value, ...resources.value };
     case 'settings':
-      return { gitRepo: gitRepo.value.trim() };
+      return { gitRepo: gitRepo.value.trim(), idleTimeoutMinutes: idleMinutes.value };
     case 'backup':
       return { backupSchedule: schedule.value };
   }
   return {};
 });
 
-// Growing the volume and the backup schedule need no restart; everything else changes the pod.
+// Growing the volume, the backup schedule and the time without use need no restart; everything else
+// changes the pod.
 const restarts = computed(() => {
   if (!ws.value?.running || props.mode === 'backup') return false;
+  if (props.mode === 'settings') return gitRepo.value.trim() !== (ws.value.gitRepo ?? '');
   if (props.mode !== 'resources') return true;
   return (
     resources.value.cpu !== ws.value.resources.cpu ||
@@ -226,6 +233,11 @@ async function apply(): Promise<void> {
           </template>
 
           <template v-if="mode === 'settings'">
+            <IdleField
+              v-model="idleMinutes"
+              :template="currentTemplate?.idleTimeout"
+              class="mb-3"
+            />
             <v-text-field
               v-model="gitRepo"
               label="Git repository"

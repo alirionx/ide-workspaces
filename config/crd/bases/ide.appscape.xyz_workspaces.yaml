@@ -131,6 +131,15 @@ spec:
                 x-kubernetes-validations:
                 - message: gitRepo must be an https URL
                   rule: self.startsWith('https://') && isURL(self)
+              idleTimeoutMinutes:
+                description: |-
+                  idleTimeoutMinutes stops the workspace after this time without use; copied from the
+                  template's default at creation (FP7-F-02, ADR-0025). Unset: it stops only after the
+                  template's maximum, if there is one.
+                format: int32
+                maximum: 10080
+                minimum: 5
+                type: integer
               image:
                 description: image is the workspace image, copied from the template
                   at creation.
@@ -320,6 +329,35 @@ spec:
                 description: host is the workspace's host, <username>-<name>.<base
                   domain>.
                 type: string
+              idle:
+                description: |-
+                  idle is the state of the idle shutdown, while a timeout applies or after an idle stop
+                  (FP7-F-08).
+                properties:
+                  lastActivity:
+                    description: |-
+                      lastActivity is when the workspace was last used, started, or first checked, whichever is
+                      latest; while it is in use it is written at most every five minutes.
+                    format: date-time
+                    type: string
+                  message:
+                    description: message explains why the last use is unknown; the
+                      workspace keeps running meanwhile.
+                    type: string
+                  stoppedAt:
+                    description: stoppedAt is when the operator stopped the workspace;
+                      the next start removes it.
+                    format: date-time
+                    type: string
+                  timeoutMinutes:
+                    description: |-
+                      timeoutMinutes is the timeout that applies: the workspace's, at most the template's maximum.
+                      After an idle stop it is the one that led to it.
+                    format: int32
+                    type: integer
+                required:
+                - timeoutMinutes
+                type: object
               observedGeneration:
                 description: observedGeneration is the generation the status refers
                   to.

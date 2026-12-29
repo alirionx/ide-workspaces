@@ -118,6 +118,12 @@ sequenceDiagram
    time.
 4. The user is enabled and is the owner of the workspace or an admin. Otherwise the answer is `403`.
 
+If the workspace is not running, the navigation of a browser tab (`Sec-Fetch-Dest: document`) is
+redirected to the start page of the app (`/start/<owner>/<workspace>?rd=<address>`, ADR-0025), also by
+`/auth/workspace`. That happens after all checks, and the page starts nothing without a click. It
+opens `rd` only if the address belongs to that workspace. Every other request passes and gets the
+Gateway's `503`.
+
 `/authz` answers from the web UI's informer cache, not from the API server. It never logs tokens
 or cookies.
 
@@ -140,7 +146,7 @@ spec:
       sectionName: workspaces
   extAuth:
     failOpen: false                       # workspaces stay closed while the web UI is down
-    headersToExtAuth: ["cookie", "upgrade"]
+    headersToExtAuth: ["cookie", "upgrade", "sec-fetch-dest"]
     http:
       path: /authz                        # Envoy appends the original path
       backendRefs:

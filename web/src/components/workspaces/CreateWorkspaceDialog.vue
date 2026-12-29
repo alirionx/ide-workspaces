@@ -13,6 +13,7 @@ import {
 import { useWorkspacesStore } from '../../stores/workspaces';
 import { backupTime, formatSize, formatTime, restoreStorage } from '../backups/backups';
 import ErrorAlert from '../ErrorAlert.vue';
+import IdleField from './IdleField.vue';
 import ResourceFields from './ResourceFields.vue';
 import { dotfilesPlaceholder, dotfilesRule, gitRepoPlaceholder, gitRepoRule } from './repoUrl';
 
@@ -22,7 +23,8 @@ const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 // live check through the server's dry run (host preview, retained volume), then the resulting
 // Workspace. Admins may create the workspace for another user (FP8-F-04). The dotfiles repository
 // is prefilled with the owner's setting (FP12-F-08); a template with Docker is pointed out
-// (FP12-F-06). A restore fills the new home volume from a backup (FP14-F-10).
+// (FP12-F-06). A restore fills the new home volume from a backup (FP14-F-10). The time without use
+// starts with the template's default (FP7-F-13).
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{
   // Reuse the retained volume of this name (FP5-F-09).
@@ -52,6 +54,7 @@ const name = ref('');
 const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
 const gitRepo = ref('');
 const dotfilesRepo = ref('');
+const idleMinutes = ref(0);
 const adoptVolume = ref(false);
 
 const preview = ref<Preview | null>(null);
@@ -72,6 +75,7 @@ const request = computed(() => ({
   storage: resources.value.storage,
   gitRepo: gitRepo.value.trim(),
   dotfilesRepo: dotfilesRepo.value.trim(),
+  idleTimeoutMinutes: idleMinutes.value,
   adoptVolume: adoptVolume.value,
   ...(props.restore ? { restoreFrom: props.restore.name } : {}),
 }));
@@ -132,6 +136,7 @@ function suggestedName(b?: Backup): string {
 function choose(t: Template): void {
   template.value = t;
   resources.value = { ...t.defaults };
+  idleMinutes.value = t.idleTimeout?.defaultMinutes ?? 0;
   if (props.restore) {
     resources.value.storage = restoreStorage(props.restore.size, t.defaults.storage);
   }
@@ -312,6 +317,7 @@ function formatDate(value?: string): string {
             :limits="template.limits"
             class="mb-3"
           />
+          <IdleField v-model="idleMinutes" :template="template.idleTimeout" class="mb-3" />
           <v-text-field
             v-model="gitRepo"
             label="Git repository"

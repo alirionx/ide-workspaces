@@ -172,6 +172,14 @@ func run(m *testing.M) int {
 		return 1
 	}
 
+	if err := (&IdleReconciler{
+		Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder("ide-operator"), Activity: idleActivity,
+		Interval: testIdleInterval, Now: idleClock.now,
+	}).SetupWithManager(mgr); err != nil {
+		fmt.Fprintln(os.Stderr, "setting up idle reconciler:", err)
+		return 1
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {

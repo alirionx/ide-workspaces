@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/utils/ptr"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/naming"
@@ -91,6 +92,65 @@ type TemplateRequest struct {
 	// Docker enables Docker in the template's workspaces with the sidecar's resources; null
 	// removes it, and leaving it out keeps it (FP12-F-01).
 	Docker DockerField `json:"docker,omitzero"`
+	// IdleTimeout stops unused workspaces of the template (FP7-F-01); null removes it, and leaving
+	// it out keeps it.
+	IdleTimeout IdleTimeoutField `json:"idleTimeout,omitzero"`
+}
+
+// IdleTimeout is the idle timeout of a template in minutes; MaxMinutes 0 is no maximum.
+type IdleTimeout struct {
+	DefaultMinutes int32 `json:"defaultMinutes"`
+	MaxMinutes     int32 `json:"maxMinutes,omitempty"`
+}
+
+func idleTimeout(t *idev1alpha1.IdleTimeoutSpec) *IdleTimeout {
+	if t == nil {
+		return nil
+	}
+	return &IdleTimeout{DefaultMinutes: t.DefaultMinutes, MaxMinutes: ptr.Deref(t.MaxMinutes, 0)}
+}
+
+// IdleTimeoutField is the optional, nullable idleTimeout of a template request, like DockerField.
+type IdleTimeoutField struct {
+	Set   bool
+	Value *IdleTimeout
+}
+
+// UnmarshalJSON is only called for a field that is present, also for null.
+func (f *IdleTimeoutField) UnmarshalJSON(b []byte) error {
+	f.Set, f.Value = true, nil
+	if string(b) == "null" {
+		return nil
+	}
+	f.Value = &IdleTimeout{}
+	return json.Unmarshal(b, f.Value)
+}
+
+// MarshalJSON writes the value or null; omitzero leaves out a field that is not set.
+func (f IdleTimeoutField) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Value)
+}
+
+// spec validates the timeout of a request as the CRD does (FP7-F-01).
+func (f IdleTimeoutField) spec() (*idev1alpha1.IdleTimeoutSpec, error) {
+	if f.Value == nil {
+		return nil, nil
+	}
+	out := &idev1alpha1.IdleTimeoutSpec{DefaultMinutes: f.Value.DefaultMinutes}
+	if err := checkIdleMinutes("the default time without use", out.DefaultMinutes); err != nil {
+		return nil, err
+	}
+	if limit := f.Value.MaxMinutes; limit != 0 {
+		if err := checkIdleMinutes("the longest time without use", limit); err != nil {
+			return nil, err
+		}
+		if out.DefaultMinutes > limit {
+			return nil, invalidf("the default time without use (%d minutes) exceeds the longest one (%d minutes)",
+				out.DefaultMinutes, limit)
+		}
+		out.MaxMinutes = &limit
+	}
+	return out, nil
 }
 
 // DockerField is the optional, nullable docker of a template request: Set tells a JSON null
@@ -125,7 +185,8 @@ func templateResponse(t *idev1alpha1.WorkspaceTemplate) TemplateResponse {
 	return TemplateResponse{
 		Name: t.Name, DisplayName: t.Spec.DisplayName, Description: t.Spec.Description, Image: t.Spec.Image,
 		Defaults: templateResources(t.Spec.Defaults), Limits: templateResources(t.Spec.Limits),
-		Docker: dockerResources(t.Spec.Docker), Deprecated: t.Spec.Deprecated,
+		Docker: dockerResources(t.Spec.Docker), IdleTimeout: idleTimeout(t.Spec.IdleTimeout),
+		Deprecated: t.Spec.Deprecated,
 	}
 }
 
@@ -351,6 +412,11 @@ func applyTemplateRequest(spec *idev1alpha1.WorkspaceTemplateSpec, req *Template
 	}
 	if req.Docker.Set {
 		if spec.Docker, err = templateDocker(req.Docker.Value); err != nil {
+			return err
+		}
+	}
+	if req.IdleTimeout.Set {
+		if spec.IdleTimeout, err = req.IdleTimeout.spec(); err != nil {
 			return err
 		}
 	}

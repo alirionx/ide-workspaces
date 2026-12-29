@@ -309,3 +309,9 @@ workspaceTemplates:
     # namespaces (install guide); the sidecar image is operator.dockerImage. Default: none (off),
     # e.g. docker: { cpu: "2", memory: 4Gi }.
     docker: null
+    # Stops workspaces nobody uses (FP7-F-01, ADR-0025), in minutes from 5 to 10080: defaultMinutes
+    # is copied into new workspaces; the optional maxMinutes is the longest time users may choose,
+    # applies at once to all workspaces of the template and keeps users from switching it off.
+    # Default: none, workspaces stop only if their users choose a time, e.g.
+    # idleTimeout: { defaultMinutes: 60, maxMinutes: 480 }.
+    idleTimeout: null

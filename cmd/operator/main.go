@@ -54,6 +54,7 @@ import (
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
 	"github.com/alirionx/ide-workspaces/internal/builder"
 	"github.com/alirionx/ide-workspaces/internal/controller"
+	"github.com/alirionx/ide-workspaces/internal/idle"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/version"
 	// +kubebuilder:scaffold:imports
@@ -77,6 +78,7 @@ func main() {
 	var storageClass, defaultCPU, defaultMemory string
 	var gateway builder.GatewayOptions
 	var backups backupFlags
+	var operatorNamespace, operatorPodLabels string
 	var proxyNamespace, blockedCIDRs, pullSecretNamespace, gitCredentialNamespace, dockerImage, tunResource string
 	flag.StringVar(&gateway.BaseDomain, "base-domain", "",
 		"Base domain of the app and workspace hosts, e.g. ide-workspace.example.org (required).")
@@ -84,8 +86,13 @@ func main() {
 	flag.StringVar(&gateway.Namespace, "gateway-namespace", "",
 		"Namespace of the Gateway (required; the chart's system namespace).")
 	flag.StringVar(&proxyNamespace, "envoy-namespace", "envoy-gateway-system",
-		"Namespace of the Gateway's Envoy proxy pods, the only pods that may reach workspaces "+
+		"Namespace of the Gateway's Envoy proxy pods, which may reach workspaces "+
 			"(Envoy Gateway's namespace, or the Gateway's namespace in its GatewayNamespace mode).")
+	flag.StringVar(&operatorNamespace, "operator-namespace", "",
+		"Namespace of the operator's own pods, which read when a workspace was last used (FP7-F-09, ADR-0025); "+
+			"empty keeps them out of the workspaces, and none is stopped for being idle.")
+	flag.StringVar(&operatorPodLabels, "operator-pod-labels", "",
+		"Labels that select the operator's pods in --operator-namespace, e.g. app=operator,tier=system.")
 	flag.StringVar(&blockedCIDRs, "egress-blocked-cidrs", defaultBlockedCIDRs,
 		"Comma-separated IPv4 and IPv6 ranges workspaces must not reach (private ranges, pod and service "+
 			"networks, metadata addresses); the API server's addresses are always blocked.")
@@ -153,6 +160,11 @@ func main() {
 		setupLog.Error(err, "Invalid --egress-blocked-cidrs")
 		os.Exit(1)
 	}
+	operatorPods, err := parseOperatorPods(operatorNamespace, operatorPodLabels)
+	if err != nil {
+		setupLog.Error(err, "Invalid operator pod flags")
+		os.Exit(1)
+	}
 
 	backupOptions, err := backups.options()
 	if err != nil {
@@ -196,6 +208,7 @@ func main() {
 		Network: builder.NetworkPolicyInput{
 			Gateway:        gateway,
 			ProxyNamespace: proxyNamespace,
+			Operator:       operatorPods,
 			BlockedCIDRs:   blocked,
 		},
 		PullSecretNamespace:    pullSecretNamespace,
@@ -214,6 +227,14 @@ func main() {
 		TunResource:         corev1.ResourceName(tunResource),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to set up the Workspace controller")
+		os.Exit(1)
+	}
+	if err := (&controller.IdleReconciler{
+		Client:   mgr.GetClient(),
+		Recorder: mgr.GetEventRecorder("ide-operator"),
+		Activity: idle.NewProber(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to set up the idle controller")
 		os.Exit(1)
 	}
 	if err := (&controller.BackupReconciler{
@@ -294,6 +315,22 @@ func validateGateway(gw builder.GatewayOptions) error {
 		return errors.New("--gateway-name and --gateway-namespace are required")
 	}
 	return nil
+}
+
+// parseOperatorPods returns the selection of the operator's own pods (FP7-F-09). Without labels it
+// would select every pod of the namespace, so both flags are needed or none.
+func parseOperatorPods(namespace, podLabels string) (builder.PodSelection, error) {
+	if (namespace == "") != (podLabels == "") {
+		return builder.PodSelection{}, errors.New("--operator-namespace and --operator-pod-labels belong together")
+	}
+	if namespace == "" {
+		return builder.PodSelection{}, nil
+	}
+	set, err := labels.ConvertSelectorToLabelsMap(podLabels)
+	if err != nil {
+		return builder.PodSelection{}, fmt.Errorf("--operator-pod-labels: %w", err)
+	}
+	return builder.PodSelection{Namespace: namespace, Labels: set}, nil
 }
 
 // parseCIDRs parses a comma-separated list of IPv4 and IPv6 ranges.

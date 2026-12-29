@@ -139,6 +139,7 @@ describe('TemplatesView (FP8-F-07 to FP8-F-09)', () => {
       env: [{ name: 'TZ', value: 'UTC' }],
       deprecated: false,
       docker: null,
+      idleTimeout: null,
       imageRepository: '',
     });
     expect(wrapper.find('[data-testid="template-rust"]').exists()).toBe(true);

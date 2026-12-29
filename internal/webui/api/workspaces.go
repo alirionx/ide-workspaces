@@ -27,8 +27,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/utils/ptr"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
+	"github.com/alirionx/ide-workspaces/internal/idle"
 	"github.com/alirionx/ide-workspaces/internal/naming"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
 	"github.com/alirionx/ide-workspaces/internal/webui/httpx"
@@ -147,6 +149,8 @@ type TemplateResponse struct {
 	// Docker is set when the template runs Docker in its workspaces, with the sidecar's fixed
 	// resources (FP12-F-01, FP12-F-06).
 	Docker *DockerResources `json:"docker,omitempty"`
+	// IdleTimeout is set when the template stops unused workspaces (FP7-F-01).
+	IdleTimeout *IdleTimeout `json:"idleTimeout,omitempty"`
 	// Deprecated templates are refused for new workspaces and switches (FP8-F-09); they stay
 	// listed, as the workspaces using them need their limits.
 	Deprecated bool `json:"deprecated"`
@@ -207,6 +211,37 @@ type WorkspaceResponse struct {
 	// RestoreFrom is the backup the workspace was created from, Restore its progress (FP14-F-10).
 	RestoreFrom string           `json:"restoreFrom,omitempty"`
 	Restore     *RestoreResponse `json:"restore,omitempty"`
+	// IdleTimeoutMinutes is the workspace's own timeout, 0 for none (FP7-F-02).
+	IdleTimeoutMinutes int32 `json:"idleTimeoutMinutes"`
+	// Idle is the idle shutdown as it applies, unset without a timeout and a stop (FP7-F-14).
+	Idle *IdleResponse `json:"idle,omitempty"`
+}
+
+// IdleResponse is the idle shutdown of a workspace (FP7-F-14). The time of the last use is left
+// out on purpose, so nobody's working hours are on display.
+type IdleResponse struct {
+	// TimeoutMinutes is the timeout that applies, at most the template's maximum; 0 for none.
+	TimeoutMinutes int32 `json:"timeoutMinutes"`
+	// StoppedAt and StoppedAfterMinutes are set while the workspace is stopped by the operator.
+	StoppedAt           *time.Time `json:"stoppedAt,omitempty"`
+	StoppedAfterMinutes int32      `json:"stoppedAfterMinutes,omitempty"`
+	// Message explains why the last use is unknown; the workspace keeps running meanwhile.
+	Message string `json:"message,omitempty"`
+}
+
+// idleResponse shows the idle shutdown of a workspace; t is nil while its template is missing.
+func idleResponse(ws *idev1alpha1.Workspace, t *idev1alpha1.WorkspaceTemplate) *IdleResponse {
+	r := IdleResponse{TimeoutMinutes: idle.Timeout(ws, t)}
+	if st := ws.Status.Idle; st != nil && ws.Spec.Running && r.TimeoutMinutes > 0 {
+		r.Message = st.Message
+	} else if st != nil && !ws.Spec.Running && st.StoppedAt != nil {
+		at := st.StoppedAt.UTC()
+		r.StoppedAt, r.StoppedAfterMinutes = &at, st.TimeoutMinutes
+	}
+	if r == (IdleResponse{}) {
+		return nil
+	}
+	return &r
 }
 
 // workspaceResponse shows a workspace; its template is read from the cache.
@@ -223,13 +258,18 @@ func (a *Workspaces) workspaceResponse(ctx context.Context, ws *idev1alpha1.Work
 		PortURLTemplate: naming.PortURLTemplate(ws.Spec.Owner, ws.Name, a.baseDomain),
 		UpdateAvailable: ws.Status.UpdateAvailable, Deleting: ws.DeletionTimestamp != nil,
 		Conditions: make([]ConditionResponse, 0, len(ws.Status.Conditions)), CreatedAt: ws.CreationTimestamp.UTC(),
+		IdleTimeoutMinutes: ptr.Deref(ws.Spec.IdleTimeoutMinutes, 0),
 	}
 	if r.Phase == "" {
 		r.Phase = string(idev1alpha1.PhasePending)
 	}
-	if t, err := a.store.GetTemplate(ctx, ws.Spec.Template); err == nil {
+	t, err := a.store.GetTemplate(ctx, ws.Spec.Template)
+	if err != nil {
+		t = nil
+	} else {
 		r.TemplateDeprecated = t.Spec.Deprecated
 	}
+	r.Idle = idleResponse(ws, t)
 	addBackupInfo(&r, ws)
 	for _, c := range ws.Status.Conditions {
 		r.Conditions = append(r.Conditions, ConditionResponse{
@@ -463,6 +503,9 @@ type CreateWorkspaceRequest struct {
 	// RestoreFrom is the name of a completed backup of the user; the home is restored from it
 	// before the workspace starts (FP14-F-10).
 	RestoreFrom string `json:"restoreFrom"`
+	// IdleTimeoutMinutes left out takes the template's default, 0 switches the idle shutdown off
+	// (FP7-F-02).
+	IdleTimeoutMinutes *int32 `json:"idleTimeoutMinutes"`
 }
 
 func (a *Workspaces) create(w http.ResponseWriter, r *http.Request) {
@@ -578,6 +621,15 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 		return nil, nil, err
 	}
 
+	var idleMinutes *int32
+	if req.IdleTimeoutMinutes != nil {
+		if idleMinutes, err = workspaceIdleTimeout(*req.IdleTimeoutMinutes, t); err != nil {
+			return nil, nil, err
+		}
+	} else if t.Spec.IdleTimeout != nil {
+		idleMinutes = new(t.Spec.IdleTimeout.DefaultMinutes)
+	}
+
 	// The template's image and Docker setting are copied, so the workspace stays self-contained
 	// (FP5-F-12, FP12-F-02).
 	ws := &idev1alpha1.Workspace{
@@ -585,7 +637,7 @@ func (a *Workspaces) newWorkspace(r *http.Request, user string, req *CreateWorks
 		Spec: idev1alpha1.WorkspaceSpec{
 			Owner: user, Template: t.Name, Image: t.Spec.Image, Running: true,
 			Resources: res, Storage: storage, GitRepo: req.GitRepo, DotfilesRepo: req.DotfilesRepo,
-			Docker: t.Spec.Docker.DeepCopy(),
+			Docker: t.Spec.Docker.DeepCopy(), IdleTimeoutMinutes: idleMinutes,
 		},
 	}
 	if req.RestoreFrom != "" {
@@ -642,6 +694,9 @@ type UpdateWorkspaceRequest struct {
 	GitRepo *string `json:"gitRepo"`
 	// BackupSchedule sets the schedule; the frequency "off" removes it (FP14-F-07).
 	BackupSchedule *BackupSchedule `json:"backupSchedule"`
+	// IdleTimeoutMinutes sets the time without use, 0 switches the idle shutdown off where the
+	// template has no maximum (FP7-F-02).
+	IdleTimeoutMinutes *int32 `json:"idleTimeoutMinutes"`
 }
 
 func (a *Workspaces) update(w http.ResponseWriter, r *http.Request) {
@@ -687,6 +742,10 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 		if err := a.setSchedule(r, spec, req.BackupSchedule); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := a.setIdleTimeout(r, spec, req); err != nil {
+		return nil, err
 	}
 
 	resourcesChange := req.CPU != nil || req.Memory != nil || req.Storage != nil
@@ -736,6 +795,26 @@ func (a *Workspaces) applyChanges(r *http.Request, ws *idev1alpha1.Workspace, re
 		}
 	}
 	return d, nil
+}
+
+// setIdleTimeout applies the timeout of a change, checked against the template the workspace will
+// use; a missing template sets no bounds (FP7-F-02).
+func (a *Workspaces) setIdleTimeout(r *http.Request, spec *idev1alpha1.WorkspaceSpec, req *UpdateWorkspaceRequest) error {
+	if req.IdleTimeoutMinutes == nil {
+		return nil
+	}
+	name := spec.Template
+	if req.Template != nil {
+		name = *req.Template
+	}
+	t, err := a.store.GetTemplate(r.Context(), name)
+	if errors.Is(err, k8s.ErrNotFound) {
+		t = nil
+	} else if err != nil {
+		return err
+	}
+	spec.IdleTimeoutMinutes, err = workspaceIdleTimeout(*req.IdleTimeoutMinutes, t)
+	return err
 }
 
 // takeTemplate applies the image rule (FP5-F-12): the current image of the template, or the image
@@ -799,7 +878,8 @@ func (a *Workspaces) apply(w http.ResponseWriter, r *http.Request, ws, d *idev1a
 	if !dryRun {
 		a.audit(r, auditMsg, ws.Name, "running", result.Spec.Running, "template", result.Spec.Template,
 			"image", result.Spec.Image, "docker", result.Spec.Docker != nil, fieldCPU, result.Spec.Resources.CPU.String(),
-			fieldMemory, result.Spec.Resources.Memory.String(), fieldStorage, result.Spec.Storage.String())
+			fieldMemory, result.Spec.Resources.Memory.String(), fieldStorage, result.Spec.Storage.String(),
+			"idleTimeoutMinutes", ptr.Deref(result.Spec.IdleTimeoutMinutes, 0))
 		httpx.WriteJSON(w, http.StatusOK, a.workspaceResponse(r.Context(), result))
 		return
 	}

@@ -1000,20 +1000,20 @@ The Git repository is the source of truth: every save is a commit to the linked 
 | Method | Path | Action |
 | --- | --- | --- |
 | POST, PATCH | `/api/workspaces`, `/api/workspaces/{name}` and the admin routes | Additionally accept `idleTimeoutMinutes`; `0` switches it off, left out at creation takes the template's default |
-| GET | `/api/workspaces`, `/api/workspaces/{name}` and the admin routes | Additionally return `idleTimeoutMinutes` and `idle` with the timeout that applies, `stoppedAt` and `message` |
+| GET | `/api/workspaces`, `/api/workspaces/{name}` and the admin routes | Additionally return `idleTimeoutMinutes` (0: none) and `idle` with `timeoutMinutes` (the timeout that applies), `stoppedAt`, `stoppedAfterMinutes` and `message` |
 | GET, POST, PATCH | `/api/templates` (read), `/api/admin/templates`, `/api/admin/templates/{name}` | Additionally `idleTimeout` with `defaultMinutes` and `maxMinutes` |
 
 **Acceptance criteria**
 
-- [ ] A workspace with a timeout of 5 minutes and an open tab without input keeps running for longer than that; after the tab is closed it stops within the timeout plus two minutes, also with a process running in it.
-- [ ] An open page of a dev server at its port host that keeps a WebSocket open, such as Vite's hot reload, keeps the workspace running.
-- [ ] A template without the setting and existing workspaces behave as before; the upgrade restarts no workspace.
-- [ ] A user can neither exceed nor switch off the template's maximum; lowering the maximum reaches a running workspace without a restart.
-- [ ] Opening the address of a stopped workspace, with and without a session, shows the start page; one click starts it and opens it in the same tab, and the files in the home are there. Another user gets `403`.
-- [ ] While the operator cannot reach the workspace, nothing is stopped and the hint appears; a pod of another namespace still cannot reach port 8080.
-- [ ] A start by the user at the moment of the idle stop is not lost (envtest).
-- [ ] The card names the time and the reason after an idle stop.
-- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+- [x] A workspace with a timeout of 5 minutes and an open tab without input keeps running for longer than that; after the tab is closed it stops within the timeout plus two minutes, also with a process running in it.
+- [x] An open page of a dev server at its port host that keeps a WebSocket open, such as Vite's hot reload, keeps the workspace running.
+- [x] A template without the setting and existing workspaces behave as before; the upgrade restarts no workspace.
+- [x] A user can neither exceed nor switch off the template's maximum; lowering the maximum reaches a running workspace without a restart.
+- [x] Opening the address of a stopped workspace, with and without a session, shows the start page; one click starts it and opens it in the same tab, and the files in the home are there. Another user gets `403`.
+- [x] While the operator cannot reach the workspace, nothing is stopped and the hint appears; a pod of another namespace still cannot reach port 8080.
+- [x] A start by the user at the moment of the idle stop is not lost (envtest).
+- [x] The card names the time and the reason after an idle stop.
+- [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
 
