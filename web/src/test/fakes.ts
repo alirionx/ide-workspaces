@@ -56,6 +56,7 @@ export function workspace(name: string, over: Partial<Workspace> = {}): Workspac
     phase: 'Running',
     host: `alice-${name}.ide.test`,
     url: `https://alice-${name}.ide.test`,
+    portUrlTemplate: `https://{port}-alice-${name}.ide.test`,
     updateAvailable: false,
     templateDeprecated: false,
     deleting: false,

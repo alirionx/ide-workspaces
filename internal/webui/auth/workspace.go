@@ -114,12 +114,12 @@ func (s *Service) handleAuthz(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = "/"
 	}
-	owner, wsName, ok := naming.ParseWorkspaceHost(r.Host, s.cfg.BaseDomain)
+	// The workspace host or one of its port hosts (FP10-F-06): the same check, with a cookie each.
+	owner, wsName, host, ok := naming.ParseAccessHost(r.Host, s.cfg.BaseDomain)
 	if !ok {
 		http.Error(w, "not a workspace host", http.StatusForbidden)
 		return
 	}
-	host := naming.WorkspaceHost(owner, wsName, s.cfg.BaseDomain)
 
 	if path == callbackPath {
 		s.handleCallback(w, r, host, owner, wsName)

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,14 +48,15 @@ const (
 	MinUsernameLength      = 2
 	MaxUsernameLength      = 20
 	MaxWorkspaceNameLength = 36
-	// MaxHostIDLength leaves room for a port prefix of up to 6 characters (FP-10) in a 63-character
-	// DNS label.
+	// MaxHostIDLength leaves room for the prefix of a port host, up to 6 characters (FP10-F-01), in
+	// a 63-character DNS label.
 	MaxHostIDLength = MaxUsernameLength + 1 + MaxWorkspaceNameLength
 
 	namespacePrefix = "ws-"
 	resourcePrefix  = "ws-"
 	homeSuffix      = "-home"
 	pullCopyPrefix  = resourcePrefix + "pull-"
+	portsPrefix     = "ports-"
 	appHostLabel    = "app"
 )
 
@@ -269,13 +271,108 @@ func WorkspaceURL(username, workspace, baseDomain string) string {
 // accepts exactly one DNS level below the base domain, compares case-insensitively and ignores a
 // port; it returns false for the app host and every host that is no valid workspace host.
 func ParseWorkspaceHost(host, baseDomain string) (username, workspace string, ok bool) {
-	host = strings.ToLower(host)
-	host, _, _ = strings.Cut(host, ":")
-	label, found := strings.CutSuffix(host, "."+strings.ToLower(baseDomain))
-	if !found || baseDomain == "" || strings.Contains(label, ".") {
+	label, ok := hostLabel(host, baseDomain)
+	if !ok {
 		return "", "", false
 	}
 	return ParseHostID(label)
+}
+
+// hostLabel returns the lowercased label of a host exactly one DNS level below baseDomain, without
+// a port.
+func hostLabel(host, baseDomain string) (string, bool) {
+	host, _, _ = strings.Cut(strings.ToLower(host), ":")
+	label, found := strings.CutSuffix(host, "."+strings.ToLower(baseDomain))
+	if !found || baseDomain == "" || strings.Contains(label, ".") {
+		return "", false
+	}
+	return label, true
+}
+
+// CodeServerPort is the port code-server listens on in every workspace pod. It has no port host:
+// code-server would forward such a request to itself without end (FP10-F-01, ADR-0024).
+const CodeServerPort = 8080
+
+// portPattern matches the port of a port host: 1 to 5 digits without leading zeros. Values above
+// 65535 are refused by ParsePortHost, so by the access check of every request.
+const portPattern = `[1-9][0-9]{0,4}`
+
+var portRE = regexp.MustCompile(`^` + portPattern + `$`)
+
+// ValidForwardedPort reports whether a port can have a port host (FP10-F-01).
+func ValidForwardedPort(port int) bool {
+	return port >= 1 && port <= 65535 && port != CodeServerPort
+}
+
+// portHost returns the port host of a workspace with the given text in place of the port.
+func portHost(port, username, workspace, baseDomain string) string {
+	return port + "-" + WorkspaceHost(username, workspace, baseDomain)
+}
+
+// PortHost returns the host that serves a port of a workspace: <port>-<host ID>.<base domain>
+// (FP10-F-01).
+func PortHost(port int, username, workspace, baseDomain string) string {
+	return portHost(strconv.Itoa(port), username, workspace, baseDomain)
+}
+
+// PortURLTemplate returns the URL of a workspace's port hosts with "{port}" in place of the port
+// (FP10-F-09).
+func PortURLTemplate(username, workspace, baseDomain string) string {
+	return "https://" + portHost("{port}", username, workspace, baseDomain)
+}
+
+// PortProxyDomain returns the port hosts of a workspace in the notation of code-server's option
+// --proxy-domain (FP10-F-03).
+func PortProxyDomain(username, workspace, baseDomain string) string {
+	return portHost("{{port}}", username, workspace, baseDomain)
+}
+
+// PortHostPattern returns the regular expression for the port hosts of exactly one workspace. The
+// Gateway matches it against the whole Host header (FP10-F-02).
+func PortHostPattern(username, workspace, baseDomain string) string {
+	return portPattern + regexp.QuoteMeta("-"+WorkspaceHost(username, workspace, baseDomain))
+}
+
+// WildcardHost returns the host pattern of everything one level below the base domain:
+// *.<base domain>.
+func WildcardHost(baseDomain string) string {
+	return "*." + baseDomain
+}
+
+// ParsePortHost returns the port, user and workspace of a port host under baseDomain (FP10-F-01).
+// Like ParseWorkspaceHost it compares case-insensitively and ignores a port after a colon.
+// Usernames start with a letter, so no host is both a workspace host and a port host.
+func ParsePortHost(host, baseDomain string) (port int, username, workspace string, ok bool) {
+	label, ok := hostLabel(host, baseDomain)
+	if !ok {
+		return 0, "", "", false
+	}
+	digits, hostID, found := strings.Cut(label, "-")
+	if !found || !portRE.MatchString(digits) {
+		return 0, "", "", false
+	}
+	port, err := strconv.Atoi(digits)
+	if err != nil || !ValidForwardedPort(port) {
+		return 0, "", "", false
+	}
+	username, workspace, ok = ParseHostID(hostID)
+	if !ok {
+		return 0, "", "", false
+	}
+	return port, username, workspace, true
+}
+
+// ParseAccessHost accepts the workspace host and the port hosts of a workspace and returns the
+// workspace and the host in its canonical form (FP10-F-06, FP10-F-07).
+func ParseAccessHost(host, baseDomain string) (username, workspace, canonical string, ok bool) {
+	if username, workspace, ok = ParseWorkspaceHost(host, baseDomain); ok {
+		return username, workspace, WorkspaceHost(username, workspace, baseDomain), true
+	}
+	port, username, workspace, ok := ParsePortHost(host, baseDomain)
+	if !ok {
+		return "", "", "", false
+	}
+	return username, workspace, PortHost(port, username, workspace, baseDomain), true
 }
 
 // DeploymentName returns the name of a workspace's Deployment: ws-<workspace name>.
@@ -291,6 +388,12 @@ func ServiceName(workspace string) string {
 // HTTPRouteName returns the name of a workspace's HTTPRoute: ws-<workspace name>.
 func HTTPRouteName(workspace string) string {
 	return resourcePrefix + workspace
+}
+
+// PortsRouteName returns the name of the HTTPRoute of a workspace's port hosts: ports-<workspace
+// name>. The prefix is not "ws-": ws-<name>-ports could be the route of another workspace (ADR-0024).
+func PortsRouteName(workspace string) string {
+	return portsPrefix + workspace
 }
 
 // HomePVCName returns the name of a workspace's home volume: ws-<workspace name>-home.

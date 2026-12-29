@@ -40,7 +40,7 @@ flowchart LR
 | Component | Does | Does not |
 | --- | --- | --- |
 | **Web UI** | Signs users in (local or OIDC). Serves the SPA and the REST API. Validates every write against templates and naming rules. Streams changes as server-sent events. Answers Envoy's access check `/authz` | Create namespaces, Deployments, Services or routes. Keep any state of its own |
-| **Operator** | Turns each `WorkspaceUser` into a namespace with policies, and each `Workspace` into a home volume, Deployment, Service and HTTPRoute. Reports status | Talk to browsers. Read templates' defaults (the web UI copies them into the workspace) |
+| **Operator** | Turns each `WorkspaceUser` into a namespace with policies, and each `Workspace` into a home volume, Deployment, Service and two HTTPRoutes. Reports status | Talk to browsers. Read templates' defaults (the web UI copies them into the workspace) |
 | **Envoy Gateway** | Terminates TLS for all hosts. Routes the app and every workspace. Asks `/authz` before each workspace request. Carries WebSockets | Know anything about users or cookies |
 | **cert-manager** | Keeps the wildcard certificate `*.<base domain>` valid | |
 | **Workspace pod** | Runs code-server with a terminal as user `coder` (UID 1000), with the home on its PVC | Hold cluster credentials (no ServiceAccount token) |
@@ -126,7 +126,7 @@ flowchart TD
     T --> V{Home volume}
     V -- "retained, not adopted" --> C[VolumeReady=False,<br/>stop here]
     V -- ok --> PV[Apply PVC: grow if the StorageClass<br/>allows it, never shrink]
-    PV --> DS[Apply Deployment, Service, HTTPRoute]
+    PV --> DS[Apply Deployment, Service, HTTPRoutes]
     DS --> S[Phase and PodReady<br/>from the Deployment]
     D -- yes --> DD{delete-data<br/>annotation?}
     DD -- yes --> DEL[Delete PVC]
@@ -154,6 +154,10 @@ flowchart TD
     ServiceAccount token;
   - an init container clones `spec.gitRepo` into `~/project` while that directory is empty;
   - the image's entrypoint seeds the home once (ADR-0008).
+- **Ports** (FP-10, ADR-0024): the HTTPRoute `ports-<name>` takes every host
+  `<port>-<user>-<name>.<base domain>` to the same Service. code-server, started with
+  `--proxy-domain`, forwards the request to that port inside the pod, so NetworkPolicy and Service
+  know only port 8080.
 
 ## Creating a workspace from the UI
 
@@ -268,6 +272,8 @@ A workspace host never sees the app session. Envoy asks `/authz` before every re
   well under 10 ms (NF-14);
 - only the owner and admins get in, and disabled users never do. The check fails closed: while the
   web UI is down, workspaces are unreachable.
+
+The hosts of a workspace's ports (FP-10) go the same way, each with a cookie of its own.
 
 Details, with the sequence diagram: [auth.md – Entering a workspace](auth.md#entering-a-workspace).
 

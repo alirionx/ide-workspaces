@@ -43,7 +43,7 @@ const (
 	homeDir       = "/home/coder"
 	projectDir    = homeDir + "/project"
 	portName      = "http"
-	port          = 8080
+	port          = naming.CodeServerPort
 	uid           = 1000
 	healthPath    = "/healthz"
 
@@ -62,6 +62,9 @@ const (
 
 	// EnvDockerHost points the Docker CLI of the container ide to the sidecar's socket.
 	EnvDockerHost = "DOCKER_HOST"
+	// EnvViteAllowedHosts lets Vite dev servers accept the port hosts, which they refuse otherwise
+	// (FP10-F-03, ADR-0024); a value from the template wins.
+	EnvViteAllowedHosts = "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS"
 	// DockerContainerName is the name of the Docker sidecar.
 	DockerContainerName = "docker"
 )
@@ -81,9 +84,14 @@ const (
 )
 
 // codeServerArgs is the code-server command line; the image's entrypoint runs it (ADR-0008).
-var codeServerArgs = []string{
-	"code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "none",
-	"--disable-telemetry", "--disable-update-check", projectDir,
+// --proxy-domain makes it forward the workspace's port hosts to the port in the pod, and VS Code's
+// PORTS view open them (FP10-F-03, FP10-F-08, ADR-0024).
+func codeServerArgs(ws *idev1alpha1.Workspace, baseDomain string) []string {
+	return []string{
+		"code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "none",
+		"--disable-telemetry", "--disable-update-check",
+		"--proxy-domain", naming.PortProxyDomain(ws.Spec.Owner, ws.Name, baseDomain), projectDir,
+	}
 }
 
 // cloneScript clones $GIT_REPO into the empty project directory. The URL is never part of the
@@ -235,6 +243,8 @@ func HomePVC(ws *idev1alpha1.Workspace, storageClassName string, size resource.Q
 
 // DeploymentInput is everything a workspace's Deployment depends on besides the Workspace.
 type DeploymentInput struct {
+	// BaseDomain of all hosts, for the workspace's port hosts (FP10-F-03).
+	BaseDomain string
 	// OwnerActive is false while the owner is disabled; the workspace is stopped then (ADR-0007).
 	OwnerActive bool
 	// Env is the environment from the template (or, while the template is missing, the one of the
@@ -321,8 +331,8 @@ func podSpec(ws *idev1alpha1.Workspace, in DeploymentInput, resources corev1.Res
 		WithName(ContainerName).
 		WithImage(ws.Spec.Image).
 		WithImagePullPolicy(corev1.PullIfNotPresent).
-		WithArgs(codeServerArgs...).
-		WithEnv(containerEnv(ws, in.Env)...).
+		WithArgs(codeServerArgs(ws, in.BaseDomain)...).
+		WithEnv(containerEnv(ws, in)...).
 		WithPorts(corev1ac.ContainerPort().WithName(portName).WithContainerPort(port).WithProtocol(corev1.ProtocolTCP)).
 		WithResources(corev1ac.ResourceRequirements().WithRequests(resources).WithLimits(resources)).
 		WithSecurityContext(containerSecurityContext()).
@@ -415,14 +425,21 @@ func withDocker(spec *corev1ac.PodSpecApplyConfiguration, ide *corev1ac.Containe
 }
 
 // containerEnv returns the given environment without IDE_WORKSPACE and Git's configuration
-// variables, followed by the Git credential helper's variables (FP13-F-06) and IDE_WORKSPACE.
-func containerEnv(ws *idev1alpha1.Workspace, env []corev1.EnvVar) []*corev1ac.EnvVarApplyConfiguration {
+// variables, followed by the hosts Vite accepts unless given (FP10-F-03), the Git credential
+// helper's variables (FP13-F-06) and IDE_WORKSPACE.
+func containerEnv(ws *idev1alpha1.Workspace, in DeploymentInput) []*corev1ac.EnvVarApplyConfiguration {
 	git := gitCredentialEnv()
-	out := make([]*corev1ac.EnvVarApplyConfiguration, 0, len(env)+len(git)+1)
-	for _, e := range env {
+	out := make([]*corev1ac.EnvVarApplyConfiguration, 0, len(in.Env)+len(git)+2)
+	vite := false
+	for _, e := range in.Env {
+		vite = vite || e.Name == EnvViteAllowedHosts
 		if e.Name != EnvWorkspace && !isGitConfigEnv(e.Name) {
 			out = append(out, corev1ac.EnvVar().WithName(e.Name).WithValue(e.Value))
 		}
+	}
+	if !vite {
+		// A leading dot allows every host below the domain.
+		out = append(out, corev1ac.EnvVar().WithName(EnvViteAllowedHosts).WithValue("."+in.BaseDomain))
 	}
 	out = append(out, git...)
 	return append(out, corev1ac.EnvVar().WithName(EnvWorkspace).WithValue(ws.Name))

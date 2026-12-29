@@ -185,11 +185,13 @@ type WorkspaceResponse struct {
 	// DotfilesRepo was applied once at the first start (FP12-F-07); it cannot be changed.
 	DotfilesRepo string `json:"dotfilesRepo,omitempty"`
 	// Docker is set when the workspace runs Docker (FP12-F-02, FP12-F-06).
-	Docker          *DockerResources `json:"docker,omitempty"`
-	Phase           string           `json:"phase"`
-	Host            string           `json:"host"`
-	URL             string           `json:"url"`
-	UpdateAvailable bool             `json:"updateAvailable"`
+	Docker *DockerResources `json:"docker,omitempty"`
+	Phase  string           `json:"phase"`
+	Host   string           `json:"host"`
+	URL    string           `json:"url"`
+	// PortURLTemplate is the URL of the port hosts with "{port}" in place of the port (FP10-F-09).
+	PortURLTemplate string `json:"portUrlTemplate"`
+	UpdateAvailable bool   `json:"updateAvailable"`
 	// TemplateDeprecated is set while the workspace's template is deprecated (FP8-F-09).
 	TemplateDeprecated bool                `json:"templateDeprecated"`
 	Deleting           bool                `json:"deleting"`
@@ -218,6 +220,7 @@ func (a *Workspaces) workspaceResponse(ctx context.Context, ws *idev1alpha1.Work
 		Phase:           string(ws.Status.Phase),
 		Host:            naming.WorkspaceHost(ws.Spec.Owner, ws.Name, a.baseDomain),
 		URL:             naming.WorkspaceURL(ws.Spec.Owner, ws.Name, a.baseDomain),
+		PortURLTemplate: naming.PortURLTemplate(ws.Spec.Owner, ws.Name, a.baseDomain),
 		UpdateAvailable: ws.Status.UpdateAvailable, Deleting: ws.DeletionTimestamp != nil,
 		Conditions: make([]ConditionResponse, 0, len(ws.Status.Conditions)), CreatedAt: ws.CreationTimestamp.UTC(),
 	}

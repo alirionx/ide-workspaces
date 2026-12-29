@@ -242,7 +242,8 @@ func TestWorkspaceIsolation_FP5_F_01(t *testing.T) {
 	}
 	list = decodeBody[[]WorkspaceResponse](t, e.do("alice", http.MethodGet, "/api/workspaces", nil))
 	if len(list) != 4 || list[0].Name != "api" || !list[0].UpdateAvailable ||
-		list[1].URL != "https://alice-backend."+testBase || list[1].Phase != "Running" {
+		list[1].URL != "https://alice-backend."+testBase ||
+		list[1].PortURLTemplate != "https://{port}-alice-backend."+testBase || list[1].Phase != "Running" {
 		t.Errorf("alice sees %+v", list)
 	}
 }

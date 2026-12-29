@@ -130,6 +130,8 @@ workspace:
       CRITICAL finding in its bundled cross-spawn (decision of 2026-12-08, release 0.1.0).
       Images rely on how it treats built-in extensions and their configurationDefaults, which is not
       documented (ADR-0023): run make test-image-editor with every new version (last: 2026-12-29).
+      Port hosts rely on --proxy-domain with {{port}}, which connects over IPv4 only (FP-10,
+      ADR-0024): run make test-e2e with every new version, and try a Vite dev server by hand.
   sysbox:
     version: v0.7.2
     source:

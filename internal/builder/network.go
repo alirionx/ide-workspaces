@@ -64,13 +64,34 @@ type GatewayOptions struct {
 // Gateway, forwarding to the workspace's Service. The listener's extAuth policy (FP-4) covers it;
 // the route carries no security settings of its own (ADR-0001).
 func HTTPRoute(ws *idev1alpha1.Workspace, gw GatewayOptions) *gatewayv1ac.HTTPRouteApplyConfiguration {
-	return gatewayv1ac.HTTPRoute(naming.HTTPRouteName(ws.Name), ws.Namespace).
+	return route(ws, gw, naming.HTTPRouteName(ws.Name), naming.WorkspaceHost(ws.Spec.Owner, ws.Name, gw.BaseDomain),
+		gatewayv1ac.HTTPRouteRule())
+}
+
+// PortsHTTPRoute builds the route of a workspace's port hosts (FP10-F-02, ADR-0024): host names in
+// the Gateway API know a wildcard only as a whole label, so the route takes every host below the
+// base domain and matches the Host header against the port hosts of exactly this workspace.
+// code-server forwards the requests to the port inside the pod.
+func PortsHTTPRoute(ws *idev1alpha1.Workspace, gw GatewayOptions) *gatewayv1ac.HTTPRouteApplyConfiguration {
+	return route(ws, gw, naming.PortsRouteName(ws.Name), naming.WildcardHost(gw.BaseDomain),
+		gatewayv1ac.HTTPRouteRule().
+			WithMatches(gatewayv1ac.HTTPRouteMatch().
+				WithHeaders(gatewayv1ac.HTTPHeaderMatch().
+					WithType(gatewayv1.HeaderMatchRegularExpression).
+					WithName("Host").
+					WithValue(naming.PortHostPattern(ws.Spec.Owner, ws.Name, gw.BaseDomain)))))
+}
+
+// route builds an HTTPRoute of a workspace on the workspaces listener whose rule forwards to the
+// workspace's Service.
+func route(ws *idev1alpha1.Workspace, gw GatewayOptions, name, host string, rule *gatewayv1ac.HTTPRouteRuleApplyConfiguration) *gatewayv1ac.HTTPRouteApplyConfiguration {
+	return gatewayv1ac.HTTPRoute(name, ws.Namespace).
 		WithLabels(naming.WorkspaceLabels(ws.Spec.Owner, ws.Name)).
 		WithOwnerReferences(ownerReference(ws)).
 		WithSpec(gatewayv1ac.HTTPRouteSpec().
 			WithParentRefs(ParentRef(gw)).
-			WithHostnames(gatewayv1.Hostname(naming.WorkspaceHost(ws.Spec.Owner, ws.Name, gw.BaseDomain))).
-			WithRules(gatewayv1ac.HTTPRouteRule().
+			WithHostnames(gatewayv1.Hostname(host)).
+			WithRules(rule.
 				WithBackendRefs(gatewayv1ac.HTTPBackendRef().
 					WithName(gatewayv1.ObjectName(naming.ServiceName(ws.Name))).
 					WithPort(port))))

@@ -69,6 +69,8 @@ export interface Workspace {
   phase: Phase;
   host: string;
   url: string;
+  // The address of a port in the workspace, with "{port}" in place of the port (FP10-F-09).
+  portUrlTemplate: string;
   updateAvailable: boolean;
   // The workspace's template is deprecated (FP8-F-09).
   templateDeprecated: boolean;

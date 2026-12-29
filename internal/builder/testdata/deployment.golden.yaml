@@ -41,12 +41,16 @@ spec:
         - none
         - --disable-telemetry
         - --disable-update-check
+        - --proxy-domain
+        - '{{port}}-alice-backend.ide.example.org'
         - /home/coder/project
         env:
         - name: TZ
           value: Europe/Berlin
         - name: GIT_CONFIG_GLOBAL
           value: /etc/gitconfig-team
+        - name: __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS
+          value: .ide.example.org
         - name: GIT_CONFIG_COUNT
           value: "1"
         - name: GIT_CONFIG_KEY_0

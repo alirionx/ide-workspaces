@@ -936,14 +936,14 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] A FastAPI app started with `uvicorn main:app` (port 8000, without `--root-path`) shows `/docs` at its port host.
-- [ ] A Vite dev server started with its defaults opens at its port host, and a changed file appears through hot reload, without a change to the project.
-- [ ] The PORTS view of VS Code and **Open port** in the web UI open the port host.
-- [ ] Without a session the browser goes through the sign-in and ends on the requested path of the port host; another user gets `403`, an admin gets in and an audit event is written.
-- [ ] A port host whose workspace does not exist, port 8080 and ports above 65535 are refused; one workspace's port host never reaches another workspace.
-- [ ] A published port of a container started with Docker inside the workspace opens at its port host.
-- [ ] `/proxy/<port>/` works as before; the user namespace's NetworkPolicy and the Service are unchanged.
-- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+- [x] A FastAPI app started with `uvicorn main:app` (port 8000, without `--root-path`) shows `/docs` at its port host.
+- [x] A Vite dev server started with its defaults opens at its port host, and a changed file appears through hot reload, without a change to the project.
+- [x] The PORTS view of VS Code (after adding the port there) and **Open port** in the web UI open the port host.
+- [x] Without a session the browser goes through the sign-in and ends on the requested path of the port host; another user gets `403`, an admin gets in and an audit event is written.
+- [x] A port host whose workspace does not exist, port 8080 and ports above 65535 are refused; one workspace's port host never reaches another workspace (acceptance run on kind, 2026-12-29).
+- [x] A published port of a container started with Docker inside the workspace opens at its port host.
+- [x] `/proxy/<port>/` works as before; the user namespace's NetworkPolicy and the Service are unchanged.
+- [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
 

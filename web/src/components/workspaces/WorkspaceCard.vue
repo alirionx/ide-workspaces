@@ -12,6 +12,7 @@ const props = defineProps<{ workspace: Workspace; templateName?: string; busy?: 
 const emit = defineEmits<{
   start: [];
   stop: [];
+  port: [];
   restart: [];
   change: [mode: ChangeMode];
   backup: [];
@@ -139,6 +140,7 @@ const canOpen = computed(() => props.workspace.phase === 'Running' && !props.wor
         :workspace="workspace"
         backups
         @backup="emit('backup')"
+        @port="emit('port')"
         @restart="emit('restart')"
         @change="(mode) => emit('change', mode)"
         @diagnostics="emit('diagnostics')"

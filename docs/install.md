@@ -552,6 +552,35 @@ repository are pulled by the user (`git -C ~/.dotfiles pull`).
   start. The output is in `~/.dotfiles.log`. A failed clone is tried again at the next start.
 - The workspace has no root rights: install into the home (`~/.local/bin`), not with `apt`.
 
+## Ports
+
+A server that runs in a workspace, such as a dev server, has an address of its own for every port:
+`https://<port>-<user>-<workspace>.<base domain>`, e.g. `https://8000-alice-backend.example.org`.
+Nothing has to be set up. The app is served at `/`, so it needs no root path as under
+`/proxy/<port>/`, which keeps working.
+
+- **Opening:** start the server in the terminal. Then use **Open port** in the workspace's menu in
+  the web UI, or the **PORTS** view of VS Code: add the port there if it is not listed, and open its
+  address.
+- **Access:** the same as for the workspace: only its owner and admins, after signing in. Ports
+  cannot be shared with other users or made public.
+- **Port 8080** is VS Code itself and has no address of its own.
+- **HTTP and WebSocket** only; hot reload works. A database port cannot be opened this way.
+- **Containers** started with Docker in the workspace: publish the port (`docker run -p 8000:80`).
+
+If the page does not open:
+
+| Message | Reason |
+| --- | --- |
+| `connect ECONNREFUSED 0.0.0.0:<port>` | Nothing listens on the port over IPv4. Start the server, or let it listen on `127.0.0.1`, e.g. `vite --host 127.0.0.1`. Images built on a base image older than FP-10 need this for servers that listen on `localhost` |
+| `Blocked request`, `Invalid Host header` or similar | The framework checks the host. Vite works as it is; for others, allow `.<base domain>` in their settings, e.g. `ALLOWED_HOSTS` in Django |
+| `404` | The host is misspelled, or the workspace does not exist |
+| `503` | The workspace is stopped |
+
+A frontend on one port cannot simply call an API on another: they are different origins
+for the browser, and the access check refuses requests without a cookie of that host. Use the proxy of the
+dev server instead, e.g. `server.proxy` in Vite, so the browser only talks to the frontend's port.
+
 ## Images
 
 The **Images** page composes workspace images from the base image `ide-workspaces-devbox-base` and
@@ -681,7 +710,10 @@ What an upgrade does:
 - The web UI rolls over one replica at a time. Users stay signed in, because sessions live in
   cookies sealed with the key in the Secret `ide-workspaces-keys`. Keep that Secret.
 - Running workspaces keep running. Only a new default template image shows **Update available** on
-  their cards.
+  their cards. Exception: the upgrade to a version with [ports](#ports) (FP-10) restarts running
+  workspaces once, as the command line of code-server changes. Announce it to your users.
+- Images built on the previous base image keep working. Rebuild them when convenient, so servers that
+  listen on `localhost` are reached at their [port's address](#ports).
 - Home volumes are never deleted or shrunk by an upgrade.
 
 ## Uninstalling
@@ -746,6 +778,7 @@ Then:
 | `app.<base domain>` does not resolve or times out | The wildcard record and the Gateway address (`kubectl get gateway -A`); a load balancer that never got an address |
 | Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
+| A port of a workspace does not open | The table in [Ports](#ports) |
 | A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: the **CA certificate** of the target, or `backups.caSecret` for all users |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |
 | A workspace is *Failed* with "keeps failing" or "cannot be pulled" | The template's image: it must exist, be reachable without credentials, and build on `ide-workspaces-devbox-base` (a plain `ubuntu` image has no code-server). Fix the template's image, then **Update the image** on the workspace |

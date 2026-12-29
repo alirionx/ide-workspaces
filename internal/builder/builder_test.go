@@ -22,6 +22,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -123,13 +124,13 @@ func TestDeployment_FP2_F_12(t *testing.T) {
 		{Name: "GIT_CONFIG_KEY_1", Value: "user.name"},
 		{Name: "GIT_CONFIG_GLOBAL", Value: "/etc/gitconfig-team"}, // kept
 	}
-	golden(t, "deployment", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env}))
+	golden(t, "deployment", Deployment(ws, DeploymentInput{BaseDomain: baseDomain, OwnerActive: true, Env: env}))
 }
 
 func TestDeploymentStopped_FP2_F_08(t *testing.T) {
 	ws := workspace()
 	ws.Spec.Running = false
-	golden(t, "deployment-stopped", Deployment(ws, DeploymentInput{OwnerActive: true}))
+	golden(t, "deployment-stopped", Deployment(ws, DeploymentInput{BaseDomain: baseDomain, OwnerActive: true}))
 }
 
 func TestReplicas_FP2_F_03(t *testing.T) {
@@ -148,19 +149,58 @@ func TestReplicas_FP2_F_03(t *testing.T) {
 		if got := Replicas(ws, tt.ownerActive); got != tt.want {
 			t.Errorf("Replicas(running=%v, ownerActive=%v) = %d, want %d", tt.running, tt.ownerActive, got, tt.want)
 		}
-		d := Deployment(ws, DeploymentInput{OwnerActive: tt.ownerActive})
+		d := Deployment(ws, DeploymentInput{BaseDomain: baseDomain, OwnerActive: tt.ownerActive})
 		if *d.Spec.Replicas != tt.want {
 			t.Errorf("Deployment replicas = %d, want %d", *d.Spec.Replicas, tt.want)
 		}
 	}
 }
 
+const baseDomain = "ide.example.org"
+
 func gatewayOptions() GatewayOptions {
-	return GatewayOptions{BaseDomain: "ide.example.org", Name: "ide-workspaces", Namespace: "ide-workspaces-system"}
+	return GatewayOptions{BaseDomain: baseDomain, Name: "ide-workspaces", Namespace: "ide-workspaces-system"}
 }
 
 func TestHTTPRoute_FP3_F_02(t *testing.T) {
 	golden(t, "httproute", HTTPRoute(workspace(), gatewayOptions()))
+}
+
+func TestPortsHTTPRoute_FP10_F_02(t *testing.T) {
+	golden(t, "httproute-ports", PortsHTTPRoute(workspace(), gatewayOptions()))
+}
+
+// TestViteAllowedHosts_FP10_F_03 checks that the template's own value wins, and that the
+// environment of a running pod, used while the template is missing, gives the same environment
+// again, so nothing restarts.
+func TestViteAllowedHosts_FP10_F_03(t *testing.T) {
+	envOf := func(env []corev1.EnvVar) []corev1.EnvVar {
+		d := Deployment(workspace(), DeploymentInput{BaseDomain: baseDomain, OwnerActive: true, Env: env})
+		out := make([]corev1.EnvVar, 0, len(d.Spec.Template.Spec.Containers[0].Env))
+		for _, e := range d.Spec.Template.Spec.Containers[0].Env {
+			out = append(out, corev1.EnvVar{Name: *e.Name, Value: *e.Value})
+		}
+		return out
+	}
+	values := func(env []corev1.EnvVar) (out []string) {
+		for _, e := range env {
+			if e.Name == EnvViteAllowedHosts {
+				out = append(out, e.Value)
+			}
+		}
+		return out
+	}
+
+	running := envOf([]corev1.EnvVar{{Name: "TZ", Value: "Europe/Berlin"}})
+	if got := values(running); !slices.Equal(got, []string{"." + baseDomain}) {
+		t.Errorf("default = %q", got)
+	}
+	if again := envOf(running); !slices.Equal(again, running) {
+		t.Errorf("environment of the running pod changes:\n%v\n%v", running, again)
+	}
+	if got := values(envOf([]corev1.EnvVar{{Name: EnvViteAllowedHosts, Value: "own.example"}})); !slices.Equal(got, []string{"own.example"}) {
+		t.Errorf("with a value from the template = %q", got)
+	}
 }
 
 func TestNetworkPolicy_FP3_F_06(t *testing.T) {
@@ -194,6 +234,7 @@ func TestNetworkPolicyWithoutBlockedRanges_FP3_F_06(t *testing.T) {
 // TestDeploymentPullSecret_FP11_F_07 references the copy of an image repository's pull Secret.
 func TestDeploymentPullSecret_FP11_F_07(t *testing.T) {
 	golden(t, "deployment-pullsecret", Deployment(workspace(), DeploymentInput{
+		BaseDomain:  baseDomain,
 		OwnerActive: true, PullSecrets: []string{"ws-pull-devboxes"},
 	}))
 }
@@ -223,7 +264,7 @@ func TestDeploymentDotfiles_FP12_F_07(t *testing.T) {
 	ws := workspace()
 	ws.Spec.GitRepo = "https://github.com/example/backend.git"
 	ws.Spec.DotfilesRepo = "https://github.com/alice/dotfiles.git"
-	golden(t, "deployment-dotfiles", Deployment(ws, DeploymentInput{OwnerActive: true, DockerImage: dockerImage, TunResource: tunResource}))
+	golden(t, "deployment-dotfiles", Deployment(ws, DeploymentInput{BaseDomain: baseDomain, OwnerActive: true, DockerImage: dockerImage, TunResource: tunResource}))
 }
 
 // TestDeploymentDocker_FP12_F_03 adds the rootless Docker sidecar, its own user namespace and the
@@ -238,7 +279,7 @@ func TestDeploymentDocker_FP12_F_03(t *testing.T) {
 		{Name: "TZ", Value: "Europe/Berlin"},
 		{Name: EnvDockerHost, Value: "tcp://elsewhere:2375"}, // from the template; replaced
 	}
-	golden(t, "deployment-docker", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
+	golden(t, "deployment-docker", Deployment(ws, DeploymentInput{BaseDomain: baseDomain, OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
 }
 
 // TestDeploymentWithoutDockerUnchanged_FP12_F_03 keeps the pod of workspaces without Docker as it
@@ -254,7 +295,7 @@ func TestDeploymentWithoutDockerUnchanged_FP12_F_03(t *testing.T) {
 		{Name: "GIT_CONFIG_KEY_1", Value: "user.name"},
 		{Name: "GIT_CONFIG_GLOBAL", Value: "/etc/gitconfig-team"},
 	}
-	golden(t, "deployment", Deployment(ws, DeploymentInput{OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
+	golden(t, "deployment", Deployment(ws, DeploymentInput{BaseDomain: baseDomain, OwnerActive: true, Env: env, DockerImage: dockerImage, TunResource: tunResource}))
 }
 
 // TestGitCredentialsCopy_FP13_F_05 renders a user's Git credentials in the format of Git's

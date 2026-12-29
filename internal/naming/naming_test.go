@@ -19,6 +19,7 @@ package naming
 import (
 	"errors"
 	"maps"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -262,6 +263,78 @@ func TestParseWorkspaceHost_FP4_F_16(t *testing.T) {
 	}
 }
 
+func TestPortHosts_FP10_F_01(t *testing.T) {
+	for _, tt := range []struct{ got, want string }{
+		{PortHost(8000, "alice", "backend", base), "8000-alice-backend." + base},
+		{PortURLTemplate("alice", "backend", base), "https://{port}-alice-backend." + base},
+		{PortProxyDomain("alice", "backend", base), "{{port}}-alice-backend." + base},
+		{WildcardHost(base), "*." + base},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("got %q, want %q", tt.got, tt.want)
+		}
+	}
+}
+
+func TestParsePortHost_FP10_F_01(t *testing.T) {
+	// Envoy matches the pattern against the whole header.
+	pattern := regexp.MustCompile("^(?:" + PortHostPattern("alice", "backend", base) + ")$")
+	tests := []struct {
+		name      string
+		host      string
+		port      int
+		workspace string
+		routed    bool // by the route of alice's workspace backend
+	}{
+		{name: "port host", host: "8000-alice-backend." + base, port: 8000, workspace: "backend", routed: true},
+		{name: "smallest port", host: "1-alice-backend." + base, port: 1, workspace: "backend", routed: true},
+		{name: "largest port", host: "65535-alice-backend." + base, port: 65535, workspace: "backend", routed: true},
+		{name: "another workspace", host: "8000-alice-backend-2." + base, port: 8000, workspace: "backend-2"},
+		{name: "workspace named like a port", host: "8000-alice-p3000." + base, port: 8000, workspace: "p3000"},
+		{name: "upper case", host: "8000-Alice-Backend." + strings.ToUpper(base), port: 8000, workspace: "backend"},
+		// These reach the access check, which refuses them.
+		{name: "above 65535", host: "65536-alice-backend." + base, routed: true},
+		{name: "code-server itself", host: "8080-alice-backend." + base, routed: true},
+		{name: "port 0", host: "0-alice-backend." + base},
+		{name: "leading zero", host: "08000-alice-backend." + base},
+		{name: "six digits", host: "100000-alice-backend." + base},
+		{name: "workspace host", host: "alice-backend." + base},
+		{name: "two ports", host: "80-8000-alice-backend." + base},
+		{name: "prefix", host: "x8000-alice-backend." + base},
+		{name: "sign", host: "+8000-alice-backend." + base},
+		{name: "no workspace", host: "8000-alice." + base},
+		{name: "reserved user", host: "8000-www-backend." + base},
+		{name: "two levels", host: "x.8000-alice-backend." + base},
+		{name: "foreign domain", host: "8000-alice-backend.evil.example"},
+		{name: "dots are no wildcards", host: "8000-alice-backend." + strings.Replace(base, ".", "x", 1)},
+		{name: "empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			port, user, ws, ok := ParsePortHost(tt.host, base)
+			wantUser := ""
+			if tt.port != 0 {
+				wantUser = "alice"
+			}
+			if port != tt.port || user != wantUser || ws != tt.workspace || ok != (tt.port != 0) {
+				t.Errorf("ParsePortHost(%q) = %d, %q, %q, %v", tt.host, port, user, ws, ok)
+			}
+			if got := pattern.MatchString(tt.host); got != tt.routed {
+				t.Errorf("pattern matches %q = %v, want %v", tt.host, got, tt.routed)
+			}
+			if ok {
+				_, _, canonical, ok := ParseAccessHost(tt.host, base)
+				if want := strings.ToLower(tt.host); !ok || canonical != want {
+					t.Errorf("ParseAccessHost(%q) = %q, %v, want %q", tt.host, canonical, ok, want)
+				}
+				if _, _, ok := ParseWorkspaceHost(tt.host, base); ok {
+					t.Errorf("%q is a workspace host as well", tt.host)
+				}
+			}
+		})
+	}
+}
+
 func TestChildResourceNames_FP1_F_03(t *testing.T) {
 	tests := []struct {
 		got, want string
@@ -269,6 +342,7 @@ func TestChildResourceNames_FP1_F_03(t *testing.T) {
 		{DeploymentName("backend"), "ws-backend"},
 		{ServiceName("backend"), "ws-backend"},
 		{HTTPRouteName("backend"), "ws-backend"},
+		{PortsRouteName("backend"), "ports-backend"},
 		{HomePVCName("backend"), "ws-backend-home"},
 		{PasswordSecretName("alice"), "user-alice-password"},
 		{ImageRepoTokenSecretName("devboxes"), "imagerepo-devboxes-token"},

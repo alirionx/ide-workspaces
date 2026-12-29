@@ -38,14 +38,15 @@ type WorkspaceTarget struct {
 	// Username and Workspace identify the workspace of the target host.
 	Username  string
 	Workspace string
-	// Host is the workspace host, lowercased, without port.
+	// Host is the workspace host or one of its port hosts (FP10-F-07), lowercased, without a
+	// port after a colon.
 	Host string
 	// Path is the path and query on that host, always starting with a single "/".
 	Path string
 }
 
 // ParseWorkspaceTarget validates rd of /auth/workspace: an https URL without user info and port
-// whose host is a workspace host under baseDomain (FP4-F-16). Whether the workspace exists is the
+// whose host is a workspace host or a port host under baseDomain (FP4-F-16, FP10-F-07). Whether the workspace exists is the
 // caller's check.
 func ParseWorkspaceTarget(rd, baseDomain string) (WorkspaceTarget, error) {
 	if rd == "" || len(rd) > maxRedirectLength || hasControlOrBackslash(rd) {
@@ -55,7 +56,7 @@ func ParseWorkspaceTarget(rd, baseDomain string) (WorkspaceTarget, error) {
 	if err != nil || u.Scheme != schemeHTTPS || u.User != nil || u.Port() != "" || u.Opaque != "" {
 		return WorkspaceTarget{}, ErrBadRedirect
 	}
-	username, workspace, ok := naming.ParseWorkspaceHost(u.Host, baseDomain)
+	username, workspace, host, ok := naming.ParseAccessHost(u.Host, baseDomain)
 	if !ok {
 		return WorkspaceTarget{}, ErrBadRedirect
 	}
@@ -63,10 +64,7 @@ func ParseWorkspaceTarget(rd, baseDomain string) (WorkspaceTarget, error) {
 	if err != nil {
 		return WorkspaceTarget{}, err
 	}
-	return WorkspaceTarget{
-		Username: username, Workspace: workspace,
-		Host: naming.WorkspaceHost(username, workspace, baseDomain), Path: path,
-	}, nil
+	return WorkspaceTarget{Username: username, Workspace: workspace, Host: host, Path: path}, nil
 }
 
 // ParseCallbackPath validates rd of the callback and other same-host targets: an absolute path

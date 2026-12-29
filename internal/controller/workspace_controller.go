@@ -153,7 +153,7 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	}
 
 	if err := apply(ctx, r.Client, wsbuilder.Deployment(ws, wsbuilder.DeploymentInput{
-		OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets,
+		BaseDomain: r.Gateway.BaseDomain, OwnerActive: ownerActive, Env: tmpl.env, PullSecrets: tmpl.pullSecrets,
 		DockerImage: r.DockerImage, TunResource: r.TunResource,
 	})); err != nil {
 		return fmt.Errorf("applying Deployment: %w", err)
@@ -178,16 +178,27 @@ func (r *WorkspaceReconciler) reconcileWorkspace(ctx context.Context, ws *idev1a
 	return nil
 }
 
-// reconcileRoute applies the HTTPRoute and sets RouteReady from the route's status (FP3-F-02).
+// reconcileRoute applies the HTTPRoutes of the workspace host (FP3-F-02) and of the port hosts
+// (FP10-F-02) and sets RouteReady from their status: true when both are ready, otherwise the state
+// of the first one that is not.
 func (r *WorkspaceReconciler) reconcileRoute(ctx context.Context, ws *idev1alpha1.Workspace) error {
 	if err := apply(ctx, r.Client, wsbuilder.HTTPRoute(ws, r.Gateway)); err != nil {
 		return fmt.Errorf("applying HTTPRoute: %w", err)
 	}
-	route := &gatewayv1.HTTPRoute{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: naming.HTTPRouteName(ws.Name)}, route); err != nil {
-		return client.IgnoreNotFound(err)
+	if err := apply(ctx, r.Client, wsbuilder.PortsHTTPRoute(ws, r.Gateway)); err != nil {
+		return fmt.Errorf("applying HTTPRoute of the port hosts: %w", err)
 	}
-	ready, reason, message := routeReady(route, r.Gateway)
+	var ready bool
+	var reason, message string
+	for _, name := range []string{naming.HTTPRouteName(ws.Name), naming.PortsRouteName(ws.Name)} {
+		route := &gatewayv1.HTTPRoute{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: name}, route); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if ready, reason, message = routeReady(route, r.Gateway); !ready {
+			break
+		}
+	}
 	setCondition(&ws.Status.Conditions, ws.Generation, idev1alpha1.ConditionRouteReady, boolStatus(ready), reason, message)
 	return nil
 }

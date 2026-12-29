@@ -8,6 +8,7 @@ import {
   mdiCog,
   mdiDelete,
   mdiDotsVertical,
+  mdiLanConnect,
   mdiRestart,
   mdiStethoscope,
   mdiSwapHorizontal,
@@ -19,6 +20,7 @@ import type { ChangeMode } from './ChangeWorkspaceDialog.vue';
 // admins' table (FP8-F-03). Backups are offered to the owner only (FP14-F-12).
 defineProps<{ workspace: Workspace; size?: string; backups?: boolean }>();
 const emit = defineEmits<{
+  port: [];
   restart: [];
   change: [mode: ChangeMode];
   backup: [];
@@ -41,6 +43,13 @@ const emit = defineEmits<{
       />
     </template>
     <v-list density="compact">
+      <v-list-item
+        :prepend-icon="mdiLanConnect"
+        title="Open port"
+        :disabled="workspace.phase !== 'Running' || workspace.deleting"
+        data-testid="menu-port"
+        @click="emit('port')"
+      />
       <v-list-item
         :prepend-icon="mdiRestart"
         title="Restart"

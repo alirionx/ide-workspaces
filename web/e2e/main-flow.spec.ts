@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { newPage, openWorkspace, signIn, startTimeout } from './helpers';
-import { dumpOnFailure } from './kube';
+import { dumpOnFailure, execInWorkspace, userNamespace } from './kube';
 import { users } from './users';
 
 // The main flow of release 0.1.0 (FP6-F-03): sign in, create a workspace with preview, open it,
@@ -47,12 +47,47 @@ test('a user manages a workspace; another user cannot enter it', async ({ browse
     await tab.close();
   });
 
+  // FP-10: a server that listens on localhost only, started as a user would in the terminal. The
+  // base image has no language toolchain, so the Node.js of code-server runs it.
+  let portURL = '';
+  await test.step('open a port', async () => {
+    const server =
+      'require("http").createServer((q, s) => s.end(q.headers.host + q.url)).listen(8000, "localhost")';
+    const started = execInWorkspace(
+      userNamespace(owner.username),
+      workspace,
+      `nohup /usr/lib/code-server/lib/node -e '${server}' >/dev/null 2>&1 &`,
+    );
+    expect(started, started.output).toMatchObject({ code: 0 });
+
+    await card.getByTestId('more').click();
+    await page.getByTestId('menu-port').click();
+    const dialog = page.getByTestId('port-dialog');
+    await dialog.getByTestId('port').locator('input').fill('8000');
+    portURL = (await dialog.getByTestId('port-preview').locator('code').textContent()) ?? '';
+    const host = `8000-${new URL(url).host}`;
+    expect(new URL(portURL).host).toBe(host);
+    const [tab] = await Promise.all([
+      page.context().waitForEvent('page'),
+      dialog.getByTestId('open-port').click(),
+    ]);
+    await expect(tab.getByText(`${host}/`)).toBeVisible();
+    await tab.goto(`${portURL}/docs?x=1`);
+    await expect(tab.getByText(`${host}/docs?x=1`)).toBeVisible();
+    // The port of code-server itself has no host.
+    const refused = await tab.goto(portURL.replace('//8000-', '//8080-'));
+    expect(refused?.status()).toBe(403);
+    await tab.close();
+  });
+
   await test.step('another user gets 403', async () => {
     const intruder = await newPage(browser, baseURL);
     await signIn(intruder, other);
-    const response = await intruder.goto(url);
-    expect(response?.status()).toBe(403);
-    await expect(intruder.getByText('No access')).toBeVisible();
+    for (const target of [url, portURL]) {
+      const response = await intruder.goto(target);
+      expect(response?.status()).toBe(403);
+      await expect(intruder.getByText('No access')).toBeVisible();
+    }
     await intruder.context().close();
   });
 

@@ -23,6 +23,7 @@ and [ADR-0011](adr/0011-sessions-keys-and-sign-in-limits.md); the requirements a
 | --- | --- | --- |
 | `https://app.<base domain>` | Gateway listener `app` → web UI port 8080 | SPA, `/api/*`, sign-in, `/auth/workspace` |
 | `https://<user>-<workspace>.<base domain>` | Gateway listener `workspaces` → code-server | The workspace, after the extAuth check |
+| `https://<port>-<user>-<workspace>.<base domain>` | Gateway listener `workspaces` → code-server → the port in the pod | A server running in the workspace (FP-10), after the same check |
 | web UI port 8081 (`/authz`) | Service port `authz`, not routed through the Gateway | extAuth check, called by Envoy only |
 
 ## Cookies
@@ -35,7 +36,7 @@ attribute, so the browser sends them only to the host that set them (hard rule 6
 | `__Host-ide-session` | app | 12 h | User, issue time, CSRF token |
 | `__Host-ide-oidc` | app | 10 min | State, nonce and PKCE verifier during an OIDC sign-in |
 | `__Host-ide-onboarding` | app | 15 min | Issuer, subject, email and name of a new OIDC user until they pick a username |
-| `__Host-ide-workspace` | one workspace host | 12 h | User, workspace host, issue time |
+| `__Host-ide-workspace` | one workspace host or port host | 12 h | User, workspace host, issue time |
 
 The cookie values are not JWTs. They are sealed with AES-256-GCM; the expiry is inside the sealed
 value. One master key in the Secret `<release>-keys` in the system namespace serves all replicas, and
@@ -109,9 +110,10 @@ sequenceDiagram
 
 ## What `/authz` checks on every request
 
-1. The host is a workspace host under the base domain.
+1. The host is a workspace host under the base domain, or the host of one of its ports (1 to 65535,
+   not 8080, which is code-server itself; ADR-0024).
 2. The workspace cookie opens, has not expired and was issued **for this host**. A cookie copied
-   from another workspace host counts as no cookie.
+   from another workspace host or another port counts as no cookie.
 3. The user still exists. Their `status.sessionsValidAfter` is not later than the cookie's issue
    time.
 4. The user is enabled and is the owner of the workspace or an admin. Otherwise the answer is `403`.

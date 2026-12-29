@@ -74,7 +74,22 @@ func TestWorkspaceRoute_FP3_F_02(t *testing.T) {
 		t.Errorf("status host/url = %q, %q", ws.Status.Host, ws.Status.URL)
 	}
 
+	// The route of the port hosts (FP10-F-02) has to be accepted as well.
+	ports := &gatewayv1.HTTPRoute{}
+	eventually(t, "route of the port hosts", func() error { return get(ports, "ws-routeuser", "ports-web") })
+	if got := ports.Spec.Hostnames; !slices.Equal(got, []gatewayv1.Hostname{"*.ide.example.org"}) {
+		t.Errorf("hostnames of the port hosts = %v", got)
+	}
+	if match := ports.Spec.Rules[0].Matches[0].Headers[0]; match.Value != naming.PortHostPattern("routeuser", "web", "ide.example.org") {
+		t.Errorf("match of the port hosts = %+v", match)
+	}
+	if !ownedBy(ports, ws) {
+		t.Errorf("route of the port hosts is not owned by the workspace: %+v", ports.OwnerReferences)
+	}
+	setRouteStatus(t, ctx, ports, metav1.ConditionFalse, "NotAllowedByListeners")
 	setRouteStatus(t, ctx, route, metav1.ConditionTrue, "Accepted")
+	waitRouteReady(metav1.ConditionFalse, idev1alpha1.ReasonRouteNotAccepted)
+	setRouteStatus(t, ctx, ports, metav1.ConditionTrue, "Accepted")
 	waitRouteReady(metav1.ConditionTrue, idev1alpha1.ReasonRouteAccepted)
 
 	setRouteStatus(t, ctx, route, metav1.ConditionFalse, "NotAllowedByListeners")

@@ -19,6 +19,7 @@ import CreateWorkspaceDialog from '../components/workspaces/CreateWorkspaceDialo
 import DeleteWorkspaceDialog from '../components/workspaces/DeleteWorkspaceDialog.vue';
 import DiagnosticsDialog from '../components/workspaces/DiagnosticsDialog.vue';
 import WorkspaceMenu from '../components/workspaces/WorkspaceMenu.vue';
+import OpenPortDialog from '../components/workspaces/OpenPortDialog.vue';
 import YamlDialog from '../components/workspaces/YamlDialog.vue';
 import { phaseInfo, shortImage } from '../components/workspaces/phase';
 import { useAdminWorkspacesStore, useWorkspacesStore } from '../stores/workspaces';
@@ -47,6 +48,7 @@ const changeMode = ref<ChangeMode>('resources');
 const deleteOpen = ref(false);
 const diagnosticsOpen = ref(false);
 const yamlOpen = ref(false);
+const portOpen = ref(false);
 const confirm = ref<{ action: 'stop' | 'restart'; ws: Workspace } | null>(null);
 
 const volumes = ref<Volume[]>([]);
@@ -118,9 +120,11 @@ function openCreate(forOwner?: string, volume?: string): void {
   createOpen.value = true;
 }
 
-function openDialog(ws: Workspace, dialog: 'delete' | 'diagnostics' | 'yaml'): void {
+function openDialog(ws: Workspace, dialog: 'delete' | 'diagnostics' | 'yaml' | 'port'): void {
   selected.value = ws;
-  ({ delete: deleteOpen, diagnostics: diagnosticsOpen, yaml: yamlOpen })[dialog].value = true;
+  ({ delete: deleteOpen, diagnostics: diagnosticsOpen, yaml: yamlOpen, port: portOpen })[
+    dialog
+  ].value = true;
 }
 
 function openChange(ws: Workspace, mode: ChangeMode): void {
@@ -338,6 +342,7 @@ function formatDate(value?: string): string {
           @change="(mode) => openChange(item, mode)"
           @diagnostics="openDialog(item, 'diagnostics')"
           @yaml="openDialog(item, 'yaml')"
+          @port="openDialog(item, 'port')"
           @delete="openDialog(item, 'delete')"
         />
       </div>
@@ -401,6 +406,7 @@ function formatDate(value?: string): string {
     @deleted="deleted"
   />
   <DiagnosticsDialog v-model="diagnosticsOpen" :workspace="selected" :owner="selected?.owner" />
+  <OpenPortDialog v-model="portOpen" :workspace="selected" />
   <YamlDialog v-model="yamlOpen" :workspace="selected" :owner="selected?.owner" />
 
   <v-dialog
