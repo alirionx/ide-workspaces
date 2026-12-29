@@ -11,10 +11,10 @@ The settings of the platform are Helm values. They reach operator and web UI as 
 change needs access to the cluster and a Helm upgrade. The default limits of FP-9 are a setting
 admins change in daily work.
 
-The user decided on 2026-12-29: a **Settings** page for admins; the default limits and the networks
-workspaces must not reach can be changed there, the latter completely, also the entries from Helm;
-the defaults of containers without resources and OIDC are shown only, and changing OIDC becomes a
-pack of its own.
+The user decided on 2026-12-29: a **Settings** page for admins; the default limits, the defaults of
+containers without resources and the networks workspaces must not reach can be changed there, the
+latter completely, also the entries from Helm; OIDC is shown only, and changing it becomes a pack of
+its own.
 
 ## Decision
 
@@ -29,8 +29,9 @@ pack of its own.
   that names what becomes reachable, and every change is logged.
 - **The API server stays blocked.** Its addresses are detected and added by the operator and are not
   part of the list.
-- **Shown only:** `operator.limitRange`, which hardly matters because workspaces and backups set their
-  own resources, and OIDC without its client secret.
+- **Container defaults** (`operator.limitRange`) can be changed as well. They hardly matter, because
+  workspaces and backups set their own resources; the page says so.
+- **Shown only:** OIDC, without its client secret.
 
 ## Alternatives
 
@@ -43,7 +44,7 @@ pack of its own.
 
 ## Consequences
 
-- **Accepted risk:** whoever takes over an admin account can open internal networks and the cloud
+- **Accepted risk** (by the user, 2026-12-29): whoever takes over an admin account can open internal networks and the cloud
   metadata service to all workspaces, which so far needed access to the cluster. Admins can already
   enter every workspace. The log shows such changes, and the isolation between users does not
   depend on the list, as their namespaces admit only the Gateway and the operator.

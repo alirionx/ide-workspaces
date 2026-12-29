@@ -385,6 +385,9 @@ spec:
     storage: 100Gi
   egress:                      # optional: replaces the Helm value operator.egressBlockedCIDRs as a whole
     blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 169.254.0.0/16]
+  containerDefaults:           # optional: replaces the Helm value operator.limitRange as a whole
+    cpu: 500m
+    memory: 512Mi
 ```
 
 ### WorkspaceBackup (namespaced, FP-14)
@@ -1086,11 +1089,12 @@ The Git repository is the source of truth: every save is a commit to the linked 
 **Platform settings**
 
 - **FP9-F-18** MUST add the cluster-scoped `PlatformSettings` as in section 5, with exactly one allowed name, `default` (CEL). Each block replaces its Helm value as a whole, and a missing block means the Helm value. The chart does not create the resource, so a Helm upgrade never overwrites it.
-- **FP9-F-19** MUST apply a changed setting in the operator and in all replicas of the web UI without a restart: the operator reconciles the ResourceQuotas and NetworkPolicies of all users. No workspace restarts.
+- **FP9-F-19** MUST apply a changed setting in the operator and in all replicas of the web UI without a restart: the operator reconciles the ResourceQuotas, NetworkPolicies and LimitRanges of all users. No workspace restarts.
 - **FP9-F-20** MUST validate `egress.blockedCIDRs`: IPv4 and IPv6 ranges in canonical form, no duplicates, at most 100. All entries, also those from Helm, can be changed and removed (the user's choice). The addresses of the API server stay blocked in any case (FP3-F-06); the page says so and does not offer them.
 - **FP9-F-21** MUST warn before a range is removed or the list is emptied: the dialog names the ranges that become reachable for all workspaces, points out cloud metadata (`169.254.0.0/16`) and private ranges, and asks for a confirmation of its own.
-- **FP9-F-22** MUST offer the page **Settings** to admins only, with the default limits and the blocked networks to change. For each it shows whether the value comes from Helm or was changed here, and what the Helm value is, with **Reset to the Helm value**.
-- **FP9-F-23** MUST show on that page read-only, with the Helm value to change them: the defaults of containers without resources (`operator.limitRange`), and OIDC with issuer, client ID, display name and the allowed domains and groups. The client secret is never sent, only whether OIDC is on.
+- **FP9-F-22** MUST offer the page **Settings** to admins only, with the default limits, the blocked networks and the container defaults to change. For each it shows whether the value comes from Helm or was changed here, and what the Helm value is, with **Reset to the Helm value**.
+- **FP9-F-23** MUST let admins change the defaults of containers without resources (`containerDefaults` with `cpu` and `memory`, both required and greater than 0; Helm value `operator.limitRange`). The page says that they hardly matter, as workspaces and backups set their own resources, and that they apply to new containers only.
+- **FP9-F-25** MUST show OIDC on that page read-only, with the Helm value to change it: issuer, client ID, display name and the allowed domains and groups. The client secret is never sent, only whether OIDC is on.
 - **FP9-F-24** MUST log every change of the settings with the admin, the old and the new value, and refuse with `409` a change based on an outdated version, so two admins do not overwrite each other.
 
 **Tests and documentation**
@@ -1108,8 +1112,8 @@ The Git repository is the source of truth: every save is a commit to the linked 
 | GET | `/api/admin/users/{owner}/limits` | Admin: the same for a user, for dialogs that act for the owner |
 | GET | `/api/users`, `/api/users/{username}` | Additionally `limits` (own ones or null), `effectiveLimits` and `used` |
 | PATCH | `/api/users/{username}` | Additionally `limits`; `null` returns to the default |
-| GET | `/api/admin/settings` | Admin: `userLimits` and `egressBlockedCIDRs`, each with the value that applies, the Helm value and whether it was changed; read-only `limitRange` and `oidc`; `version` |
-| PATCH | `/api/admin/settings` | Admin: change `userLimits` or `egressBlockedCIDRs` with the `version` read; `null` resets to the Helm value |
+| GET | `/api/admin/settings` | Admin: `userLimits`, `egressBlockedCIDRs` and `containerDefaults`, each with the value that applies, the Helm value and whether it was changed; read-only `oidc`; `version` |
+| PATCH | `/api/admin/settings` | Admin: change `userLimits`, `egressBlockedCIDRs` or `containerDefaults` with the `version` read; `null` resets to the Helm value |
 
 **Acceptance criteria**
 
@@ -1123,7 +1127,8 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [ ] A pod that a quota refuses shows the reason on the card.
 - [ ] A default limit changed on the **Settings** page applies to all users without own limits, without a restart and also after a Helm upgrade; the reset brings the Helm value back.
 - [ ] A network added on the **Settings** page is no longer reachable from a running workspace, and one removed there, also from Helm's list, is reachable after the confirmation. The API server stays blocked.
-- [ ] The page shows OIDC and the container defaults without the client secret; users who are not admins get `403`.
+- [ ] Changed container defaults reach the LimitRange of every user namespace; no workspace restarts.
+- [ ] The page shows OIDC without the client secret; users who are not admins get `403`.
 - [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
@@ -1262,8 +1267,8 @@ These requirements apply to all feature packs and are checked in every pack.
 | Order after FP-7 | FP-9 limits per user next. The user's choice (2026-12-29) |
 | Limits: CPU and memory | Only running workspaces count; stopped ones do not (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Limits: where they are set | A default for everyone in the Helm values or on the **Settings** page, exceptions per user by admins on the **Users** page; without a setting nothing is limited (FP-9, ADR-0026, the user's choice 2026-12-29) |
-| Settings page | Part of FP-9: default limits and blocked networks can be changed, container defaults and OIDC are shown; changing OIDC follows as FP-17 (ADR-0027, the user's choice 2026-12-29) |
-| Blocked networks | Admins manage the whole list in the UI, also the entries from Helm; only the API server stays blocked in any case (FP-9, ADR-0027, the user's choice 2026-12-29) |
+| Settings page | Part of FP-9: default limits, blocked networks and container defaults can be changed, OIDC is shown; changing OIDC follows as FP-17 (ADR-0027, the user's choice 2026-12-29) |
+| Blocked networks | Admins manage the whole list in the UI, also the entries from Helm; only the API server stays blocked in any case. The user accepted the risk of a taken-over admin account (FP-9, ADR-0027, 2026-12-29) |
 | Limits: admins | The same rules as for everyone; an admin can change the own limits (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Limits: retained volumes | Count towards the storage, and the UI names their share (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |

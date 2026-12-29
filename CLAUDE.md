@@ -85,7 +85,7 @@ Do not add new frameworks or large dependencies without asking. The goal is a le
 6. **Host-only cookies.** Never set a cookie with a `Domain` attribute; app and workspace sessions follow ADR-0002.
 7. **Workspaces stay locked down.** Workspace pods run as UID 1000 without privileges, capabilities or ServiceAccount token; code-server (`--auth none`) is reachable only through the Gateway with extAuth. The single exception is the rootless Docker sidecar of templates with Docker (ADR-0020): still UID 1000 and never privileged, but with seccomp and AppArmor unconfined, unmasked `/proc` and `/dev/net/tun`; the container `ide` itself never changes.
 8. **Data safety.** Never delete a home volume without the explicit `delete-data` choice; never shrink storage.
-9. **Configuration, not hard-coding.** Base domain, GatewayClass, StorageClass, OIDC settings and registries are Helm values or flags. From FP-9, `PlatformSettings` overrides the default limits and the blocked networks (ADR-0027).
+9. **Configuration, not hard-coding.** Base domain, GatewayClass, StorageClass, OIDC settings and registries are Helm values or flags. From FP-9, `PlatformSettings` overrides the default limits, the blocked networks and the container defaults (ADR-0027).
 10. **Secrets stay secret.** Password hashes, client secrets, session keys and tokens never appear in logs, API responses or the frontend. The single exception is the generated backup encryption password, returned once in the response that creates the backup target (ADR-0022).
 
 ## Verify, don't guess
