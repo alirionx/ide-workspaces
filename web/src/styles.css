@@ -35,6 +35,17 @@
   letter-spacing: normal;
 }
 
+/* Vuetify starts a dialog's content right at the edge of its scroll area, which cuts off the label
+   above the border of a first field. */
+.v-dialog .v-card-item + .v-card-text {
+  padding-top: 12px;
+}
+
+/* Vuetify's hints have a line height of 1, which cuts off the descenders of their last line. */
+.v-messages__message {
+  line-height: 1.35;
+}
+
 .page-title {
   font-size: 1.75rem;
   font-weight: 700;

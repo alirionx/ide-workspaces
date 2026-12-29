@@ -80,6 +80,19 @@ test('a user manages a workspace; another user cannot enter it', async ({ browse
     await tab.close();
   });
 
+  await test.step('the label of a first field is not cut off', async () => {
+    await card.getByTestId('more').click();
+    await page.getByText('Settings', { exact: true }).click();
+    const dialog = page.getByTestId('change-dialog');
+    const label = dialog.locator('.v-field-label--floating').first();
+    await expect(label).toBeVisible();
+    const top = (await label.boundingBox())?.y ?? 0;
+    const edge = (await dialog.locator('.v-card-text').boundingBox())?.y ?? Infinity;
+    expect(top).toBeGreaterThanOrEqual(edge);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
   await test.step('another user gets 403', async () => {
     const intruder = await newPage(browser, baseURL);
     await signIn(intruder, other);
