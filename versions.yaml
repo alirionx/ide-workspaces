@@ -13,6 +13,7 @@
 #   version   the pinned version, exactly as the upstream project tags it
 #   source    where newer versions come from (datasource: github-releases | docker | helm | go | npm, package)
 #   verified  when the version was last checked against its upstream (docs, CRDs, live test)
+#   sha256-x64, sha256-arm64  optional: checksums of a program that is downloaded by its version
 #   note      optional: couplings and caveats
 #
 # Format rules (hack/version.sh reads this file with awk, internal/versions tests it):
@@ -202,6 +203,22 @@ images:
     note: >-
       Build workflow (FP11-F-05): the devcontainer CLI pushes only with BuildKit (`--push requires
       BuildKit`). v4 needs Actions runner v2.327.1 or later.
+  mise:
+    version: v2026.12.20
+    source:
+      datasource: github-releases
+      package: jdx/mise
+    sha256-x64: 8136a942406dbe008a5766ee59b796b043ea309aa2836b21b6c0c31eb3fd1144
+    sha256-arm64: d0aba6e7f6f852470712f09608aea8ada5a64e2eeb7731284d86591501b45299
+    verified: 2026-12-30
+    note: >-
+      Installs the command-line tools of images in the build workflow (FP-19, ADR-0030). The
+      checksums are those of mise-<version>-linux-<arch> in SHASUMS256.txt of the release. After a
+      change run `make tools-list`, which writes version, checksums and the list of tools
+      (internal/webui/imagedef/tools.js and tools.json), and `make test-image-tools`. Tried on
+      2026-12-30: registry --json with backends and bins, config.toml with templates (never pass
+      unchecked text), http backend with url and checksum, github backend, bin-paths, ls --json,
+      MISE_DISABLE_BACKENDS, MISE_USE_VERSIONS_HOST_TRACK.
   gitea:
     version: 28.4.0
     source:

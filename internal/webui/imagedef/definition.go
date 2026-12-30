@@ -51,6 +51,7 @@ const (
 	MaxOptions           = 30
 	MaxExtensions        = 50
 	MaxSettingsLength    = 32 << 10
+	MaxTools             = 50
 	maxFeatureIDLength   = 256
 	maxExtensionLength   = 256
 	maxOptionLength      = 1000
@@ -62,7 +63,7 @@ var (
 	// versionRE is a plain semantic version, which is also a valid tag.
 	versionRE = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
 	// featureRE is a Feature in an OCI registry with an optional tag or digest; local Features
-	// follow in FP-15.
+	// are not supported (ADR-0029).
 	featureRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})?$`)
 	optionRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	// extensionRE is <publisher>.<name>[@<version>], the identifiers VS Code accepts; editor.js
@@ -76,8 +77,8 @@ type Feature struct {
 	Options map[string]any `json:"options"`
 }
 
-// Definition is an image: a base image, Features, VS Code extensions and settings, version and
-// description. Other keys of a file edited by hand are kept as they are.
+// Definition is an image: a base image, Features, VS Code extensions and settings, command-line
+// tools, version and description. Other keys of a file edited by hand are kept as they are.
 type Definition struct {
 	Name        string    `json:"name"`
 	Image       string    `json:"image"`
@@ -88,6 +89,8 @@ type Definition struct {
 	Extensions []string `json:"extensions"`
 	// Settings are the editor's default settings, a JSON object or empty.
 	Settings json.RawMessage `json:"settings"`
+	// Tools are the command-line tools (FP19-F-01).
+	Tools []Tool `json:"tools"`
 
 	extra               map[string]json.RawMessage
 	extraCustomizations map[string]json.RawMessage
@@ -189,6 +192,8 @@ func (d *Definition) parseCustomizations(raw json.RawMessage) error {
 				err = json.Unmarshal(ov, &d.Version)
 			case "description":
 				err = json.Unmarshal(ov, &d.Description)
+			case "tools":
+				d.Tools, err = parseTools(ov)
 			default:
 				d.extraOwn[ok] = ov
 			}
@@ -224,7 +229,7 @@ func (d *Definition) parseVSCode(raw json.RawMessage) error {
 // WithChanges returns a copy of d with the editable fields of c, keeping the hand-made keys of d.
 func (d Definition) WithChanges(c Definition) Definition {
 	d.Image, d.Features, d.Version, d.Description = c.Image, c.Features, c.Version, c.Description
-	d.Extensions, d.Settings = c.Extensions, c.Settings
+	d.Extensions, d.Settings, d.Tools = c.Extensions, c.Settings, c.Tools
 	return d
 }
 
@@ -257,6 +262,7 @@ func (d Definition) Validate() error {
 		seen[f.ID] = true
 	}
 	errs = append(errs, d.validateExtensions()...)
+	errs = append(errs, validateTools(d.Tools)...)
 	if _, err := d.EditorSettings(); err != nil {
 		errs = append(errs, err)
 	}
@@ -340,6 +346,9 @@ func (d Definition) Render() ([]byte, error) {
 	own := orderedObject{}
 	own.add("version", d.Version)
 	own.add("description", d.Description)
+	if len(d.Tools) > 0 {
+		own.add("tools", d.Tools)
+	}
 	own.addRaw(d.extraOwn)
 	custom := orderedObject{}
 	custom.add(customizationsKey, own)

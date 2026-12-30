@@ -38,3 +38,13 @@ backup_cidrs() {
   local cidrs="${1:+$1/32}" extra="${KIND_BACKUP_CIDRS:-}"
   printf '{%s}' "${cidrs}${cidrs:+${extra:+,}}${extra}"
 }
+
+# build_image <context directory> <docker buildx build arguments...>: builds with BuildKit in the
+# Docker daemon, as the build workflow of images does, also where the local client has no buildx.
+build_image() {
+  local context="$1" cli
+  shift
+  cli="$(sed -n 's/^ARG DOCKER_CLI_IMAGE=//p' "${ROOT_DIR}/images/devbox-base/Dockerfile")"
+  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${context}:/context:ro" "${cli}" \
+    docker buildx build --builder default --progress plain "$@" /context
+}

@@ -49,7 +49,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-7 | Idle shutdown (ADR-0025) | done |
 | FP-9 | Limits per user and platform settings (ADR-0026, ADR-0027) | done |
 | FP-17 | OIDC in the UI (ADR-0028) | done |
-| FP-19 | Command-line tools in images (ADR-0030), before FP-18 | specified |
+| FP-19 | Command-line tools in images (ADR-0030), before FP-18 | in progress |
 | FP-18 | Feature search in the image dialog (ADR-0029) | specified |
 
 Release 0.1.0 = FP-0 to FP-6. FP-15 (image components) was dropped (ADR-0029). Outlook in section 8 of the requirements.
@@ -110,6 +110,8 @@ make docker-build         # operator and web UI images
 make kind-up / kind-down  # local cluster: Envoy Gateway, cert-manager, local CA, CoreDNS rewrite
 make kind-deploy          # build images, load them into kind, install the chart
 make test-image-editor    # VS Code extensions and settings in images, in a running code-server (FP-16); with every new code-server version
+make test-image-tools     # command-line tools in images (FP-19); with every new mise version, after make tools-list
+make tools-list           # list of command-line tools for the mise version in versions.yaml
 make test-e2e             # Playwright flows against kind (after kind-deploy); own e2e users only; E2E_OIDC=1 adds the OIDC flow
 make dex-up               # Dex with test users at https://app.<base>/dex; switches the web UI to OIDC
 make dex-provider         # the same Dex without the switch: set OIDC up on the Settings page (FP-17)

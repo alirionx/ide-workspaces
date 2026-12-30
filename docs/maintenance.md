@@ -51,6 +51,11 @@ Couplings to keep:
 - A new code-server version changes the workspace image: check `--auth none`, `--bind-addr`,
   `/healthz` and the settings the image seeds (the `note` in `versions.yaml`), and run
   `make test-image-editor` for the extensions and settings of images (ADR-0023).
+- `mise` in `versions.yaml` installs the command-line tools of images (ADR-0030). Change the version
+  and both checksums (`SHASUMS256.txt` of the release) together, then run `make tools-list` and
+  `make test-image-tools` and look through the diff of `tools.json`: a tool that disappeared can no
+  longer be saved in an image. New versions of the tools themselves need no change here. The build
+  workflow in linked repositories follows with the next image that is saved.
 
 ## 3. Change
 

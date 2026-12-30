@@ -776,14 +776,52 @@ builds and pushes them (ADR-0019).
   already in the registry is never built again.
 - **Import:** **New image** → **Import devcontainer.json** takes a project's existing
   `devcontainer.json`, pasted or chosen as a file and read in the browser only (comments and
-  trailing commas are fine). It fills in the name, the Features from an OCI registry and the VS Code
-  extensions and settings, and saves nothing by itself. The file's `image` is shown as a hint only, because an image must build on
+  trailing commas are fine). It fills in the name, the Features from an OCI registry, the VS Code
+  extensions and settings and the command-line tools of an image made by ide-workspaces, and saves
+  nothing by itself. The file's `image` is shown as a hint only, because an image must build on
   `ide-workspaces-devbox-base`; everything else (`build`, local Features, lifecycle commands, ports,
   environment, mounts, users, other customizations) is listed as not imported, with the reason
   (FP12-F-09).
 - **Use in template:** for a built version, the page resolves the digest and sets the template's
   image to `<registry>/<name>:<version>@sha256:…`. Workspaces of the template then show **Update
   available**.
+
+### Command-line tools
+
+An image can carry command-line tools such as `kubectl`, `oc`, `clusterctl` or `cf`, so they are in
+the terminal of its workspaces at the first start (FP-19, ADR-0030). They are outside the home
+volume: they take no space there and are not in the backups.
+
+- **Adding tools:** in the image dialog under **Command-line tools**. The search covers names,
+  programs and descriptions, so `cluster api` finds `clusterctl` and `tofu` finds `opentofu`.
+- **Versions:** empty for the newest one, a prefix such as `4.20` for the newest 4.20.x, or an exact
+  version. The build picks the version and names it in its log.
+- **Updating tools:** save the image with a higher version. The build then takes the newest versions
+  that fit; workspaces get them with **Update available**.
+- **Own sources:** **Own source** adds a tool that is not in the list, from the releases of a public
+  GitHub repository (e.g. `tkn` from `tektoncd/cli`) or from a URL with its SHA-256 checksum. The
+  program runs in every workspace of the image, so use only sources you trust. Private repositories
+  and downloads with a sign-in are not supported.
+- **What belongs into Features instead:** languages such as Node.js, Go or Python, and tools that
+  need one or an installer of their own, e.g. Ansible, the Azure CLI or `gcloud`.
+- **Two tools with the same program:** `oc` brings a `kubectl` of its own. If `kubectl` is in the
+  list, too, that one is used, whatever the order; it also replaces one that a Feature has put into
+  `/usr/local/bin`.
+- **Size:** many tools take 30 to 150 MB each. A large image takes longer to start on a node that
+  does not have it yet.
+- **For users:** the tools are read-only. A user who needs another version can still put it into
+  `~/.local/bin`, which comes first in a login shell.
+
+The build installs the tools with [mise](https://mise.jdx.dev), which does not stay in the image. It
+checks a download against the publisher's checksum or signature where the publisher offers one; for
+the others only HTTPS protects the download. An unknown version or a wrong checksum fails the build,
+and nothing is pushed.
+
+For admins: the CI runner downloads `mise` and most tools from GitHub, asks `mise-versions.jdx.dev`
+for versions, and fetches some tools from the publisher's own server (e.g. `oc` from
+`mirror.openshift.com`). The web UI itself connects to none of them: the list of tools comes with the
+release and fits the version of `mise` in the build workflow. A tool that `mise` adds later appears
+with a newer release of ide-workspaces; until then use an own source.
 
 ### VS Code extensions and settings
 

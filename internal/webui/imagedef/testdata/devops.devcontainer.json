@@ -1,0 +1,31 @@
+{
+  "name": "devops",
+  "image": "ghcr.io/alirionx/ide-workspaces-devbox-base:0.1.0",
+  "features": {},
+  "remoteUser": "coder",
+  "customizations": {
+    "ide-workspaces": {
+      "version": "1.0.0",
+      "description": "",
+      "tools": [
+        {
+          "name": "oc",
+          "version": "4.20"
+        },
+        {
+          "name": "clusterctl"
+        },
+        {
+          "name": "tkn",
+          "version": "0.47.1",
+          "github": "tektoncd/cli"
+        },
+        {
+          "name": "acme",
+          "url": "https://example.org/acme.tar.gz?a=1\u0026b=2",
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      ]
+    }
+  }
+}

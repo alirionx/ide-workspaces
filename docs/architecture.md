@@ -263,7 +263,7 @@ sequenceDiagram
     UI->>Git: link: check access, commit workflow and README
     UI->>Git: save image: commit images/NAME/devcontainer.json
     Git->>CI: push runs the workflow
-    CI->>CI: build with the devcontainer CLI, add VS Code extensions and settings
+    CI->>CI: build with the devcontainer CLI, add extensions, settings and command-line tools
     CI->>Reg: push NAME:VERSION
     UI->>Git: poll runs (status, link), dispatch a rebuild
     UI->>Reg: resolve the digest of a version
@@ -279,6 +279,12 @@ sequenceDiagram
   generated extension. `internal/webui/openvsx` tells the dialog whether Open VSX has an extension.
   Saving an image first brings an outdated workflow up to date. `make test-image-editor` checks the
   result in a running code-server.
+- **Command-line tools (FP-19, ADR-0030):** the workflow also carries `tools.js`, which installs the
+  tools with a pinned `mise` into `/opt/ide-tools` and links their programs into `/usr/local/bin`,
+  in the same added layer. `tools.json` is the list the dialog searches; `make tools-list` writes
+  both for the version in `versions.yaml`. API and script check every entry against the same narrow
+  patterns, because `mise` runs templates in its configuration. `make test-image-tools` checks the
+  result in the base image.
 - **Private registries:** when a template's repository has pull credentials, the workspace
   reconciler copies `imagerepo-<name>-pull` from the pull-secret namespace into the user
   namespace as `ws-pull-<name>` and sets `imagePullSecrets` on the Deployment. The user reconciler

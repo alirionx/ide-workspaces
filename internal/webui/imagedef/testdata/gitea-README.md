@@ -24,4 +24,23 @@ stable one, and are fixed parts of the image; a missing one fails the build. Ext
 Feature names are not installed. Settings are defaults that the user's own settings override; they
 must not hold secrets.
 
+Command-line tools go under `customizations.ide-workspaces`: from the list of the web UI, from the
+releases of a public GitHub repository, or from a URL with its checksum:
+
+```json
+"ide-workspaces": {
+  "version": "1.0.0",
+  "tools": [
+    { "name": "oc", "version": "4.20" },
+    { "name": "clusterctl" },
+    { "name": "tkn", "github": "tektoncd/cli", "version": "0.47.1" },
+    { "name": "acme", "url": "https://example.org/acme-1.2.0.tar.gz", "sha256": "<64 hex digits>" }
+  ]
+}
+```
+
+[mise](https://mise.jdx.dev) installs them under `/opt/ide-tools` while the image is built, in the
+named version, the newest one of a prefix such as `4.20`, or else the newest one. An unknown tool or
+version and a wrong checksum fail the build.
+
 Images keep the base image's user `coder` (UID 1000), its entrypoint and code-server.

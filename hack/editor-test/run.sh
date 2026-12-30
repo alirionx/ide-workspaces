@@ -27,10 +27,10 @@ trap cleanup EXIT
 build() {
   local ctx="${work}/$2"
   mkdir -p "${ctx}"
-  cp "${ROOT_DIR}/internal/webui/imagedef/editor.js" "${ctx}/"
+  cp "${ROOT_DIR}/internal/webui/imagedef/editor.js" "${ROOT_DIR}/internal/webui/imagedef/tools.js" "${ctx}/"
   cp "${ROOT_DIR}/internal/webui/imagedef/editor.Dockerfile" "${ctx}/Dockerfile"
   printf '{"customizations": {"vscode": %s}}' "$3" > "${ctx}/devcontainer.json"
-  docker build --no-cache --build-arg "IMAGE=$1" --tag "${name}:$2" "${ctx}" > "${work}/$2.log" 2>&1
+  build_image "${ctx}" --no-cache --build-arg "IMAGE=$1" --tag "${name}:$2" > "${work}/$2.log" 2>&1
 }
 
 # check <what> <actual> <expected>

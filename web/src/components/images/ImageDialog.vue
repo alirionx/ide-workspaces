@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { imagesApi, type Image, type ImageRequest } from '../../api/images';
 import ErrorAlert from '../ErrorAlert.vue';
 import ExtensionList from './ExtensionList.vue';
+import ToolList from './ToolList.vue';
 import { importDevcontainer, type ImportResult } from './devcontainer';
 import { parseSettings, settingsError, settingsText } from './extensions';
 import {
@@ -16,6 +17,7 @@ import {
   versionRule,
   type FeatureRow,
 } from './images';
+import { fromToolRows, toToolRows, type ToolRow } from './tools';
 
 // Monaco loads only when a preview is shown.
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
@@ -35,6 +37,8 @@ const rows = ref<FeatureRow[]>([]);
 const extensions = ref<string[]>([]);
 const extensionsValid = ref(true);
 const settings = ref('');
+const tools = ref<ToolRow[]>([]);
+const toolsValid = ref(true);
 const current = ref<Image | null>(null);
 const preview = ref<Image | null>(null);
 const loading = ref(false);
@@ -54,6 +58,7 @@ const importSummary = computed(() => {
   if (r.extensions.length) parts.push(`${r.extensions.length} extension(s)`);
   const settingsCount = Object.keys(r.settings).length;
   if (settingsCount) parts.push(`${settingsCount} setting(s)`);
+  if (r.tools.length) parts.push(`${r.tools.length} tool(s)`);
   if (r.name) parts.push('the name');
   return parts.join(', ').replace(/, ([^,]*)$/, ' and $1');
 });
@@ -77,6 +82,7 @@ const valid = computed(
     versionRules.every((r) => r(version.value) === true) &&
     rows.value.every((r) => optionsError(r.options) === '') &&
     extensionsValid.value &&
+    toolsValid.value &&
     settingsError(settings.value) === '',
 );
 
@@ -92,6 +98,7 @@ watch(open, async (value) => {
   rows.value = [];
   extensions.value = [];
   settings.value = '';
+  tools.value = [];
   importing.value = false;
   importText.value = '';
   importError.value = '';
@@ -107,6 +114,7 @@ watch(open, async (value) => {
     rows.value = toRows(img.features);
     extensions.value = [...img.extensions];
     settings.value = settingsText(img.settings);
+    tools.value = toToolRows(img.tools);
   } catch (e) {
     error.value = e;
   } finally {
@@ -122,6 +130,7 @@ function runImport(): void {
     rows.value = result.features;
     extensions.value = [...result.extensions];
     settings.value = settingsText(result.settings);
+    tools.value = toToolRows(result.tools);
     imported.value = result;
     importing.value = false;
     importError.value = '';
@@ -149,6 +158,7 @@ function request(dryRun: boolean): ImageRequest {
     description: description.value.trim(),
     extensions: extensions.value.map((e) => e.trim()).filter((e) => e !== ''),
     settings: parseSettings(settings.value),
+    tools: fromToolRows(tools.value),
     sha: current.value?.sha,
     dryRun,
   };
@@ -215,7 +225,7 @@ async function commit(): Promise<void> {
                 rows="6"
                 class="mono"
                 :error-messages="importError"
-                hint="Paste the file or choose it; it is read in your browser only. Comments and trailing commas are fine. The import takes the name, the Features and the VS Code extensions and settings, and saves nothing. Default: empty."
+                hint="Paste the file or choose it; it is read in your browser only. Comments and trailing commas are fine. The import takes the name, the Features, the command-line tools and the VS Code extensions and settings, and saves nothing. Default: empty."
                 persistent-hint
                 data-testid="import-text"
               />
@@ -367,6 +377,7 @@ async function commit(): Promise<void> {
             />
           </div>
 
+          <ToolList v-model="tools" class="mt-4" @valid="(v: boolean) => (toolsValid = v)" />
           <ExtensionList
             v-model="extensions"
             class="mt-4"

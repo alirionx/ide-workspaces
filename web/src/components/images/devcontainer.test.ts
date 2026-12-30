@@ -79,6 +79,19 @@ describe('devcontainer.json import (FP12-F-09)', () => {
     ]);
   });
 
+  it('takes the command-line tools of ide-workspaces (FP19-F-07)', () => {
+    const r = importDevcontainer(`{"customizations": {"ide-workspaces": {
+      "version": "1.2.0",
+      "tools": [{"name": "oc", "version": "4.20"}, "helm", {"name": "x", "os": "linux"}]
+    }}}`);
+    expect(r.tools).toEqual([{ name: 'oc', version: '4.20' }]);
+    expect(r.skipped.map((s) => s.key)).toEqual([
+      'customizations: ide-workspaces: version',
+      'customizations: ide-workspaces: tools: "helm"',
+      'customizations: ide-workspaces: tools: {"name":"x","os":"linux"}',
+    ]);
+  });
+
   it('lists unknown keys and works without name and features', () => {
     const r = importDevcontainer('{"hostRequirements": {}, "something": 1}');
     expect(r).toEqual({
@@ -86,6 +99,7 @@ describe('devcontainer.json import (FP12-F-09)', () => {
       features: [],
       extensions: [],
       settings: {},
+      tools: [],
       image: '',
       skipped: [
         { key: 'hostRequirements', reason: 'Resources come from the workspace template.' },

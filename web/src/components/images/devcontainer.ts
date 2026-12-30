@@ -1,6 +1,7 @@
 // Import of an existing devcontainer.json into a new image (FP12-F-09). Everything happens in the
 // browser: the file is pasted or chosen, never fetched by the web UI. The result only prefills the
 // image dialog; nothing changes until the user saves through the API of FP11-F-04.
+import type { Tool } from '../../api/images';
 import type { FeatureRow } from './images';
 
 // A devcontainer.json is small; anything larger is not one.
@@ -26,6 +27,8 @@ export interface ImportResult {
   // VS Code extensions and settings (FP16-F-03); whether Open VSX has them is checked in the form.
   extensions: string[];
   settings: Record<string, unknown>;
+  // Command-line tools of a file made by ide-workspaces (FP19-F-07), checked in the form.
+  tools: Tool[];
   // The image of the devcontainer.json, shown as a hint only: the base image stays the default.
   image: string;
   skipped: Skipped[];
@@ -215,6 +218,33 @@ function importVSCode(value: Record<string, unknown>, result: ImportResult): voi
   }
 }
 
+const toolKeys = ['name', 'version', 'github', 'url', 'sha256'];
+
+// importOwn takes the command-line tools of customizations.ide-workspaces (FP19-F-07).
+function importOwn(value: Record<string, unknown>, result: ImportResult): void {
+  const prefix = 'customizations: ide-workspaces: ';
+  for (const [key, v] of Object.entries(value)) {
+    if (key !== 'tools' || !Array.isArray(v)) {
+      result.skipped.push({ key: prefix + key, reason: 'Set it in the form.' });
+      continue;
+    }
+    for (const t of v) {
+      if (
+        isObject(t) &&
+        typeof t.name === 'string' &&
+        Object.entries(t).every(([k, x]) => toolKeys.includes(k) && typeof x === 'string')
+      ) {
+        result.tools.push({ ...t, name: t.name });
+      } else {
+        result.skipped.push({
+          key: `${prefix}tools: ${JSON.stringify(t)}`,
+          reason: 'A tool has a name and optionally a version, a GitHub repository or a URL.',
+        });
+      }
+    }
+  }
+}
+
 // importDevcontainer reads a devcontainer.json; it throws an Error with a readable message when
 // the text is no JSON object.
 export function importDevcontainer(text: string): ImportResult {
@@ -234,6 +264,7 @@ export function importDevcontainer(text: string): ImportResult {
     features: [],
     extensions: [],
     settings: {},
+    tools: [],
     image: '',
     skipped: [],
   };
@@ -251,10 +282,12 @@ export function importDevcontainer(text: string): ImportResult {
       for (const [tool, v] of Object.entries(value)) {
         if (tool === 'vscode' && isObject(v)) {
           importVSCode(v, result);
+        } else if (tool === 'ide-workspaces' && isObject(v)) {
+          importOwn(v, result);
         } else {
           result.skipped.push({
             key: `customizations: ${tool}`,
-            reason: 'Only the customizations of VS Code are used.',
+            reason: 'Only the customizations of VS Code and ide-workspaces are used.',
           });
         }
       }

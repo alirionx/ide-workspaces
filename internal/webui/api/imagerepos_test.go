@@ -150,6 +150,7 @@ func TestImageRoutesAccess_FP11_F_01(t *testing.T) {
 		{http.MethodPost, "/api/image-repos/devboxes/images/python/builds"},
 		{http.MethodGet, "/api/image-repos/devboxes/images/python/digest?version=1.0.0"},
 		{http.MethodGet, "/api/extensions/redhat.vscode-yaml"},
+		{http.MethodGet, "/api/image-tools"},
 	}
 	for _, rt := range routes {
 		t.Run("user "+rt.method+" "+rt.path, func(t *testing.T) {

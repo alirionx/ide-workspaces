@@ -51,9 +51,13 @@ tried on 2026-12-30 with mise v2026.12.22 in the base image:
   workflow uses, so both always match. The web UI searches it without any outbound connection.
 - **A chosen tool wins.** A program named like a tool of the list comes from that tool, also when
   another tool or a Feature brings one of the same name. Otherwise the first tool of the list wins.
+  A Feature that puts a directory of its own in front of the path still comes first; the build log
+  says so.
 - **Nothing from the file reaches mise unchecked.** Names, versions, repositories, URLs and checksums
   have to match narrow patterns without braces, quotes or white space, in the web UI and again in the
   build. Reporting to the project's service is switched off.
+- **Bash completions** come from the tools themselves: the build runs `<program> completion bash` as
+  the user of the workspace, for at most five seconds and without the build's secret.
 - **mise is pinned** in `versions.yaml` by version and SHA-256 checksum, and checked before it runs.
 
 ## Alternatives
@@ -79,5 +83,7 @@ tried on 2026-12-30 with mise v2026.12.22 in the base image:
   publisher offers them, so an unchecked download over HTTPS is possible for some tools.
 - The runner of the repository downloads from GitHub and the publishers' servers. On GitHub the
   workflow's token avoids the limit for anonymous requests; a Gitea runner has to live with it.
+- The registry repeats tools under their aliases; without those, and without tools that need a
+  language runtime or would replace a program of the platform, the list has 917 tools (v2026.12.20).
 - A new mise version means a new list, a new workflow and a trial with the test script.
 - Private GitHub repositories and downloads that need a sign-in are not supported.

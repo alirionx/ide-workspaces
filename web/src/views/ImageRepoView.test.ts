@@ -5,7 +5,7 @@ import { defineComponent, h, nextTick } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
 import type { Role } from '../api/auth';
-import type { Build, Image, ImageList, ImageRepo } from '../api/images';
+import type { Build, Image, ImageList, ImageRepo, ListedTool } from '../api/images';
 import type { AdminTemplate } from '../api/templates';
 import { pollInterval } from '../components/images/images';
 import { useAuthStore } from '../stores/auth';
@@ -63,6 +63,12 @@ const images = (over: Partial<ImageList> = {}): ImageList => ({
   ...over,
 });
 
+const toolList: ListedTool[] = [
+  { name: 'clusterctl', aliases: [], programs: ['clusterctl'], description: 'Cluster API' },
+  { name: 'oc', aliases: [], programs: ['oc'], description: 'OpenShift client' },
+  { name: 'opentofu', aliases: [], programs: ['tofu'], description: 'Infrastructure as code' },
+];
+
 const python: Image = {
   name: 'python',
   image: 'ghcr.io/alirionx/ide-workspaces-devbox-base:0.2.0',
@@ -71,6 +77,7 @@ const python: Image = {
   description: 'Python',
   extensions: [],
   settings: {},
+  tools: [],
   reference: 'ghcr.io/acme/python',
   path: 'images/python/devcontainer.json',
   sha: 'blob1',
@@ -97,6 +104,7 @@ function mountView(routes: Record<string, Route>, role: Role = 'image-maintainer
   const fetch = mockRoutes({
     'GET /api/image-repos/devboxes': [200, repoInfo],
     'GET /api/image-repos/devboxes/images': [200, images()],
+    'GET /api/image-tools': [200, toolList],
     ...routes,
   });
   const pinia = createPinia();
@@ -181,6 +189,7 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
       description: '',
       extensions: [],
       settings: {},
+      tools: [],
     };
     expect(bodyOf(fetch, 'POST', '/api/image-repos/devboxes/images')).toEqual([
       { ...request, dryRun: true },
@@ -269,6 +278,59 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
       dryRun: false,
     });
     expect(document.body.textContent).toContain('updated first: .github/workflows/ide-images.yaml');
+  });
+
+  it('adds command-line tools from the list and own sources (FP19-F-04, FP19-F-05)', async () => {
+    const path = '/api/image-repos/devboxes/images/python';
+    const { fetch, wrapper } = mountView({
+      [`GET ${path}`]: [200, { ...python, tools: [{ name: 'gone' }, { name: 'oc' }] }],
+      [`PUT ${path}`]: [200, python],
+    });
+    await flushPromises();
+    const disabled = () => (q('preview-image') as HTMLButtonElement).disabled;
+    await openActions(wrapper, 'python');
+    q('edit-image')?.click();
+    await flushPromises();
+
+    // An entry the list no longer has is marked and can be removed.
+    expect(q('tool-0')?.textContent).toContain('Not in the list any more');
+    expect(disabled()).toBe(true);
+    q('remove-tool-0')?.click();
+    await nextTick();
+    expect(disabled()).toBe(false);
+    await type('tool-version-0', '{{ exec }}');
+    expect(disabled()).toBe(true);
+    await type('tool-version-0', '4.20');
+
+    const search = q('tool-search')?.querySelector('input');
+    search?.focus();
+    search?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await type('tool-search', 'tofu');
+    await flushPromises();
+    expect(q('tool-hit-oc')).toBeNull();
+    expect(q('tool-hit-opentofu')?.textContent).toContain('Programs: tofu.');
+    q('tool-hit-opentofu')?.click();
+    await flushPromises();
+
+    q('add-own-tool')?.click();
+    await flushPromises();
+    q('add-github-tool')?.click();
+    await flushPromises();
+    expect(q('own-source-note')?.textContent).toContain('only sources you trust');
+    await type('tool-name-2', 'tkn');
+    expect(disabled()).toBe(true);
+    await type('tool-github-2', 'tektoncd/cli');
+    expect(disabled()).toBe(false);
+
+    q('preview-image')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'PUT', path)[0]).toMatchObject({
+      tools: [
+        { name: 'oc', version: '4.20' },
+        { name: 'opentofu' },
+        { name: 'tkn', github: 'tektoncd/cli' },
+      ],
+    });
   });
 
   it('imports a devcontainer.json into a new image (FP12-F-09)', async () => {

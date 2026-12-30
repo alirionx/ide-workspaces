@@ -75,6 +75,14 @@ test-image-editor: web-install ## Check VS Code extensions and settings in image
 	cd web && pnpm exec playwright install chromium
 	hack/editor-test/run.sh
 
+.PHONY: test-image-tools
+test-image-tools: ## Check command-line tools in images (needs Docker, GitHub and the publishers of the tools).
+	hack/tools-test/run.sh
+
+.PHONY: tools-list
+tools-list: ## Write the list of command-line tools for the mise version in versions.yaml.
+	hack/tools-list.sh
+
 .PHONY: lint
 lint: lint-go lint-web lint-helm ## Run all linters.
 

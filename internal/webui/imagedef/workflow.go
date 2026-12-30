@@ -47,10 +47,13 @@ var (
 	workflowText string
 	//go:embed README.md.tmpl
 	readmeText string
-	// editorScript and editorDockerfile add extensions and settings to an image (FP16-F-06,
-	// FP16-F-07); the workflow carries both, so they work with every base image.
+	// editorScript adds extensions and settings to an image (FP16-F-06, FP16-F-07), toolsScript
+	// command-line tools (FP19-F-10), both through editorDockerfile; the workflow carries all three,
+	// so they work with every base image.
 	//go:embed editor.js
 	editorScript string
+	//go:embed tools.js
+	toolsScript string
 	//go:embed editor.Dockerfile
 	editorDockerfile string
 
@@ -76,6 +79,7 @@ type fileData struct {
 	SetupNodeVersion   string
 	SetupBuildxVersion string
 	EditorScript       string
+	ToolsScript        string
 	EditorDockerfile   string
 }
 
@@ -97,7 +101,7 @@ func (r Repo) data() fileData {
 		WorkflowPath: gitprovider.WorkflowPath(r.Provider),
 		CLIVersion:   CLIVersion, CheckoutVersion: CheckoutVersion,
 		SetupNodeVersion: SetupNodeVersion, SetupBuildxVersion: SetupBuildxVersion,
-		EditorScript: indent(editorScript), EditorDockerfile: indent(editorDockerfile),
+		EditorScript: indent(editorScript), ToolsScript: indent(toolsScript), EditorDockerfile: indent(editorDockerfile),
 	}
 }
 

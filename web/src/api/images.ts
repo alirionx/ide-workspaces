@@ -77,6 +77,24 @@ export interface Feature {
   options: Record<string, unknown>;
 }
 
+// A command-line tool of an image: from the list, from GitHub releases, or from a URL with its
+// checksum (FP19-F-01).
+export interface Tool {
+  name: string;
+  version?: string;
+  github?: string;
+  url?: string;
+  sha256?: string;
+}
+
+// A tool of the list the web UI ships (FP19-F-08).
+export interface ListedTool {
+  name: string;
+  aliases: string[];
+  programs: string[];
+  description: string;
+}
+
 export interface ImageSummary {
   name: string;
   version?: string;
@@ -105,6 +123,7 @@ export interface Image {
   // VS Code extensions, publisher.name[@version], and default editor settings (FP16-F-01).
   extensions: string[];
   settings: Record<string, unknown>;
+  tools: Tool[];
   reference: string;
   path: string;
   // The blob SHA the next change starts from.
@@ -137,6 +156,7 @@ export interface ImageRequest {
   description: string;
   extensions: string[];
   settings: Record<string, unknown>;
+  tools: Tool[];
   sha?: string;
   dryRun?: boolean;
 }
@@ -176,6 +196,7 @@ export const imagesApi = {
   builds: (repo: string, image: string) => getJSON<Builds>(`${imagePath(repo, image)}/builds`),
   rebuild: (repo: string, image: string) =>
     request<Dispatched>('POST', `${imagePath(repo, image)}/builds`),
+  tools: () => getJSON<ListedTool[]>('/api/image-tools'),
   checkExtension: (id: string, version: string) =>
     getJSON<ExtensionCheck>(
       `/api/extensions/${enc(id)}${version ? `?${new URLSearchParams({ version }).toString()}` : ''}`,

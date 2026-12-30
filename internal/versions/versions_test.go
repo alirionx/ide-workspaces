@@ -37,6 +37,9 @@ type entry struct {
 	Source   source `json:"source"`
 	Verified string `json:"verified"`
 	Note     string `json:"note,omitempty"`
+	// The checksums of a program that is downloaded by version, per architecture.
+	SHA256X64   string `json:"sha256-x64,omitempty"`
+	SHA256ARM64 string `json:"sha256-arm64,omitempty"`
 }
 
 const versionsFile = "../../versions.yaml"

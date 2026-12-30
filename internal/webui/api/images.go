@@ -47,8 +47,10 @@ type ImageRequest struct {
 	// Extensions and Settings are VS Code's (FP16-F-01); leaving them out removes them.
 	Extensions []string        `json:"extensions"`
 	Settings   json.RawMessage `json:"settings"`
-	SHA        string          `json:"sha"`
-	DryRun     bool            `json:"dryRun"`
+	// Tools are the command-line tools (FP19-F-01); leaving them out removes them.
+	Tools  []imagedef.Tool `json:"tools"`
+	SHA    string          `json:"sha"`
+	DryRun bool            `json:"dryRun"`
 }
 
 // ImageSummary is an image in the list.
@@ -81,6 +83,7 @@ type ImageResponse struct {
 	Description string             `json:"description"`
 	Extensions  []string           `json:"extensions"`
 	Settings    json.RawMessage    `json:"settings"`
+	Tools       []imagedef.Tool    `json:"tools"`
 	Reference   string             `json:"reference"`
 	Path        string             `json:"path"`
 	SHA         string             `json:"sha,omitempty"`
@@ -250,7 +253,7 @@ func (a *ImageRepos) definition(name string, req *ImageRequest) (imagedef.Defini
 	d := imagedef.Definition{
 		Name: name, Image: strings.TrimSpace(req.Image), Features: req.Features,
 		Version: strings.TrimSpace(req.Version), Description: strings.TrimSpace(req.Description),
-		Extensions: make([]string, 0, len(req.Extensions)), Settings: req.Settings,
+		Extensions: make([]string, 0, len(req.Extensions)), Settings: req.Settings, Tools: req.Tools,
 	}
 	for _, e := range req.Extensions {
 		d.Extensions = append(d.Extensions, strings.TrimSpace(e))
@@ -263,6 +266,9 @@ func (a *ImageRepos) definition(name string, req *ImageRequest) (imagedef.Defini
 	}
 	if err := d.Validate(); err != nil {
 		return d, invalidf("%s", strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	if err := imagedef.UnlistedTools(d.Tools); err != nil {
+		return d, invalidf("%s", err.Error())
 	}
 	if len(d.Image) > maxImageLength || !imageRE.MatchString(d.Image) {
 		return d, invalidf("the base image %q is not an image reference, e.g. ghcr.io/org/devbox:1.2.0", d.Image)
@@ -279,6 +285,10 @@ func (a *ImageRepos) imageResponse(t imageTarget, d imagedef.Definition, content
 	if extensions == nil {
 		extensions = []string{}
 	}
+	tools := d.Tools
+	if tools == nil {
+		tools = []imagedef.Tool{}
+	}
 	settings, err := d.EditorSettings()
 	if err != nil {
 		settings = d.Settings // edited by hand; saving it again names the error
@@ -288,7 +298,7 @@ func (a *ImageRepos) imageResponse(t imageTarget, d imagedef.Definition, content
 	}
 	return ImageResponse{
 		Name: d.Name, Image: d.Image, Features: features, Version: d.Version, Description: d.Description,
-		Extensions: extensions, Settings: settings,
+		Extensions: extensions, Settings: settings, Tools: tools,
 		Reference: t.registry + "/" + d.Name, Path: imagedef.Path(d.Name), SHA: sha, Content: string(content),
 	}
 }
@@ -358,7 +368,8 @@ func (a *ImageRepos) createImage(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.SHA, resp.Commit, resp.URL = c.FileSHA, c.SHA, c.URL
 	a.runs.forget(t.repo.Name)
-	a.audit(r, "Image created", t.repo.Name, "image", name, "version", d.Version, "extensions", d.Extensions, "commit", c.SHA)
+	a.audit(r, "Image created", t.repo.Name, "image", name, "version", d.Version, "extensions", d.Extensions,
+		"tools", toolNames(d.Tools), "commit", c.SHA)
 	httpx.WriteJSON(w, http.StatusCreated, resp)
 }
 
@@ -456,7 +467,7 @@ func (a *ImageRepos) saveImage(w http.ResponseWriter, r *http.Request) {
 	resp.SHA, resp.Commit, resp.URL = c.FileSHA, c.SHA, c.URL
 	a.runs.forget(t.repo.Name)
 	a.audit(r, "Image saved", t.repo.Name, "image", t.name, "version", d.Version, "previousVersion", current.Version,
-		"extensions", d.Extensions, "commit", c.SHA)
+		"extensions", d.Extensions, "tools", toolNames(d.Tools), "commit", c.SHA)
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -560,4 +571,18 @@ func (a *ImageRepos) digest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, DigestResponse{Version: version, Digest: digest, Image: ref + "@" + digest, ImageRepository: repo.Name})
+}
+
+// toolNames are the tools for the log.
+func toolNames(tools []imagedef.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		names = append(names, t.Name)
+	}
+	return names
+}
+
+// tools returns the list of command-line tools for the image dialog (FP19-F-08).
+func (a *ImageRepos) tools(w http.ResponseWriter, _ *http.Request) {
+	httpx.WriteJSON(w, http.StatusOK, imagedef.Tools().Tools)
 }

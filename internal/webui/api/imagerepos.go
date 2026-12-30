@@ -126,6 +126,7 @@ func (a *ImageRepos) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/image-repos/{repo}/images/{image}/builds", m(a.rebuild))
 	mux.Handle("GET /api/image-repos/{repo}/images/{image}/digest", m(a.digest))
 	mux.Handle("GET /api/extensions/{id}", m(a.extension))
+	mux.Handle("GET /api/image-tools", m(a.tools))
 }
 
 // RepoRequest is the body of POST and PATCH /api/image-repos. Tokens are write-only: no response
