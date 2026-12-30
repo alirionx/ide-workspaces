@@ -29,8 +29,10 @@ permissions:
   contents: read
   packages: write
 
+# Every push has a queue of its own: in a shared one only the newest run waits, and the images of the
+# others would never be built. Rebuilds of one image run one after the other.
 concurrency:
-  group: ide-images
+  group: ide-images-${{ github.event_name == 'workflow_dispatch' && inputs.image || github.sha }}
   cancel-in-progress: false
 
 env:
