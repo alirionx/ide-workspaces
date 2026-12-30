@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Backup } from '../../api/backups';
 import { ApiError } from '../../api/client';
 import { limitsApi, type LimitsInfo } from '../../api/limits';
@@ -171,6 +171,15 @@ function suggestedName(b?: Backup): string {
     : b.workspace;
 }
 
+// Focus the name once here instead of Vuetify's autofocus, which focuses again shortly after the
+// field appears: what somebody types into another field by then would end up in the name.
+const nameField = useTemplateRef<{ focus: () => void }>('nameField');
+watch(step, async (value) => {
+  if (value !== 2) return;
+  await nextTick();
+  nameField.value?.focus();
+});
+
 function choose(t: Template): void {
   template.value = t;
   resources.value = { ...t.defaults };
@@ -314,11 +323,11 @@ function formatDate(value?: string): string {
             volumes are stored in the home volume and count against its size.
           </v-alert>
           <v-text-field
+            ref="nameField"
             v-model="name"
             label="Name"
             hint="1–36 lowercase letters, digits or dashes; part of the URL and cannot be changed later. No default."
             persistent-hint
-            autofocus
             autocomplete="off"
             :loading="checking"
             class="mb-3"
