@@ -62,7 +62,7 @@ test('a user runs Docker in a workspace and gets the dotfiles step', async ({
     await expect(nameInput).toBeFocused();
     await nameInput.fill(template);
     await dialog.getByTestId('field-display-name').locator('input').fill(display);
-    await dialog.getByTestId('field-image').locator('input').fill(image);
+    await dialog.getByTestId('field-image').getByRole('combobox').fill(image);
     // Small enough for the four cores of a CI runner, next to the other tests' workspaces.
     await dialog.getByTestId('field-default-cpu').locator('input').fill('500m');
     await dialog.getByTestId('field-docker').locator('input').check();

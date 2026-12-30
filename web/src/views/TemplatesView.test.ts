@@ -31,7 +31,7 @@ function bodyOf(fetch: ReturnType<typeof mockRoutes>, method: string, url: strin
 }
 
 async function type(id: string, value: string): Promise<void> {
-  const input = q(id)?.querySelector('input');
+  const input = q(id)?.querySelector<HTMLInputElement>('input:not([type=hidden])');
   if (!input) throw new Error(`no input ${id}`);
   input.value = value;
   input.dispatchEvent(new Event('input'));
@@ -189,6 +189,95 @@ describe('TemplatesView (FP8-F-07 to FP8-F-09)', () => {
     await flushPromises();
     expect(bodyOf(fetch, 'PATCH', '/api/admin/templates/fastapi')).toMatchObject({
       image: 'ghcr.io/acme/fastapi:1.0.0',
+      imageRepository: 'devboxes',
+    });
+  });
+
+  it('offers the images of a chosen repository and pins them (FP11-F-06)', async () => {
+    const reference = (name: string) => `ghcr.io/acme/${name}`;
+    const digest = `${reference('python')}:1.2.0@sha256:${'a'.repeat(64)}`;
+    const fetch = mockRoutes({
+      'GET /api/admin/templates': [200, []],
+      'POST /api/admin/templates': [201, tmpl('python')],
+      'GET /api/image-repos': [
+        200,
+        [
+          { name: 'devboxes', registry: 'ghcr.io/acme', pullCredentials: true, templates: [] },
+          { name: 'other', registry: 'gitea.example.com/x', pullCredentials: false, templates: [] },
+        ],
+      ],
+      'GET /api/image-repos/devboxes/images': [
+        200,
+        {
+          images: [
+            { name: 'python', version: '1.2.0', features: 1, reference: reference('python') },
+            {
+              name: 'go',
+              version: '1.0.0',
+              features: 0,
+              reference: reference('go'),
+              lastBuild: { state: 'failed' },
+            },
+          ],
+          registry: 'ghcr.io/acme',
+          defaultBaseImage: '',
+        },
+      ],
+      'GET /api/image-repos/devboxes/images/python/digest?version=1.2.0': [
+        200,
+        { version: '1.2.0', digest: 'sha256:a', image: digest, imageRepository: 'devboxes' },
+      ],
+      'GET /api/image-repos/devboxes/images/go/digest?version=1.0.0': [
+        404,
+        { error: { code: 'notFound', message: 'go 1.0.0 is not in the registry' } },
+      ],
+    });
+    mountView();
+    await flushPromises();
+    q('new-template')?.click();
+    await flushPromises();
+
+    // The optional repository comes first.
+    const repoField = q('field-image-repository')!;
+    expect(repoField.textContent).toContain('Image repository (optional)');
+    expect(
+      repoField.compareDocumentPosition(q('field-image')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const open = async (id: string) => {
+      q(id)
+        ?.querySelector('.v-field')
+        ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await flushPromises();
+    };
+    const imageInput = () =>
+      q('field-image')?.querySelector<HTMLInputElement>('input:not([type=hidden])');
+    await open('field-image-repository');
+    [...document.body.querySelectorAll<HTMLElement>('.v-list-item')]
+      .find((i) => i.textContent?.includes('devboxes'))
+      ?.click();
+    await flushPromises();
+
+    // A version that is not in the registry is refused.
+    await open('field-image');
+    expect(q('image-choice-go')?.textContent).toContain('last build failed');
+    q('image-choice-go')?.click();
+    await flushPromises();
+    expect(q('field-image')?.textContent).toContain('go 1.0.0 cannot be used');
+    expect(imageInput()?.value).toBe('');
+
+    await open('field-image');
+    q('image-choice-python')?.click();
+    await flushPromises();
+    expect(q('field-image')?.querySelector('[aria-expanded="true"]')).toBeNull();
+    expect(imageInput()?.value).toBe(digest);
+
+    await type('field-template-name', 'python');
+    await type('field-display-name', 'Python');
+    q('save-template')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'POST', '/api/admin/templates')).toMatchObject({
+      image: digest,
       imageRepository: 'devboxes',
     });
   });

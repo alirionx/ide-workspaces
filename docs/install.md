@@ -784,7 +784,8 @@ builds and pushes them (ADR-0019).
   (FP12-F-09).
 - **Use in template:** for a built version, the page resolves the digest and sets the template's
   image to `<registry>/<name>:<version>@sha256:…`. Workspaces of the template then show **Update
-  available**.
+  available**. The template dialog can do the same: choose the **Image repository** first, then one
+  of its images in the menu of the field **Image**.
 
 ### Command-line tools
 

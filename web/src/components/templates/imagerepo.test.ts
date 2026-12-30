@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkWarning, reposOfImage, suggestRepo } from './imagerepo';
+import { imageChoices, linkWarning, reposOfImage, suggestRepo } from './imagerepo';
 
 const repos = [
   { name: 'devboxes', registry: 'ghcr.io/acme', pullCredentials: true },
@@ -23,6 +23,43 @@ describe('link of a template to an image repository (FP11-F-07)', () => {
     expect(suggestRepo('gitea.example.com/team/go:1', repos)).toBe('gitea');
     expect(suggestRepo('ghcr.io/acme/python:1', repos)).toBe('');
     expect(suggestRepo('docker.io/library/debian', repos)).toBe('');
+  });
+
+  it('lists the images of a repository with their build state', () => {
+    const image = (name: string, over = {}) => ({
+      name,
+      version: '1.0.0',
+      features: 0,
+      reference: `ghcr.io/acme/${name}`,
+      ...over,
+    });
+    const build = (state: string) => ({ lastBuild: { state } as never });
+    expect(
+      imageChoices({
+        images: [
+          image('python', { description: 'Python 3.13', ...build('succeeded') }),
+          image('go', { description: 'Go', ...build('running') }),
+          image('broken', { error: 'not JSON' }),
+          image('unversioned', { version: undefined }),
+        ],
+        registry: 'ghcr.io/acme',
+        defaultBaseImage: '',
+      }),
+    ).toEqual([
+      {
+        value: 'ghcr.io/acme/python:1.0.0',
+        title: 'python 1.0.0',
+        subtitle: 'Python 3.13',
+        name: 'python',
+        version: '1.0.0',
+        building: false,
+      },
+      expect.objectContaining({
+        title: 'go 1.0.0',
+        subtitle: 'is being built · Go',
+        building: true,
+      }),
+    ]);
   });
 
   it('warns about a missing link to private images and a link to another registry', () => {

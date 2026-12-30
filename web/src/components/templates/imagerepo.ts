@@ -1,6 +1,6 @@
 // The link between a template and an image repository (FP11-F-07): workspaces of the template get
 // the repository's pull credentials, which a private image needs. Kept free of Vue for tests.
-import type { ImageRepo } from '../../api/images';
+import type { ImageList, ImageRepo } from '../../api/images';
 
 type Repo = Pick<ImageRepo, 'name' | 'registry' | 'pullCredentials'>;
 
@@ -17,6 +17,38 @@ export function reposOfImage<R extends Repo>(image: string, repos: R[]): R[] {
 export function suggestRepo(image: string, repos: Repo[]): string {
   const matches = reposOfImage(image, repos);
   return matches.length === 1 ? matches[0]!.name : '';
+}
+
+// An image of a repository in the menu of the template dialog.
+export interface ImageChoice {
+  // <registry>/<name>:<version>; choosing it adds the digest.
+  value: string;
+  title: string;
+  subtitle: string;
+  name: string;
+  version: string;
+  building: boolean;
+}
+
+// imageChoices lists the images of a repository in their current version. Images without a readable
+// definition are left out.
+export function imageChoices(list: ImageList): ImageChoice[] {
+  const states: Record<string, string> = {
+    queued: 'build is queued',
+    running: 'is being built',
+    failed: 'last build failed',
+    cancelled: 'last build was cancelled',
+  };
+  return list.images
+    .filter((i) => i.version && !i.error)
+    .map((i) => ({
+      value: `${i.reference}:${i.version}`,
+      title: `${i.name} ${i.version}`,
+      subtitle: [states[i.lastBuild?.state ?? ''], i.description].filter((s) => s).join(' · '),
+      name: i.name,
+      version: i.version!,
+      building: ['queued', 'running'].includes(i.lastBuild?.state ?? ''),
+    }));
 }
 
 // linkWarning explains when a template's link likely breaks pulling its image: a private registry

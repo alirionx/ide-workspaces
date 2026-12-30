@@ -42,7 +42,7 @@ test('an admin manages templates and the workspaces of other users', async ({
     await expect(nameInput).toBeFocused();
     await nameInput.fill(template);
     await dialog.getByTestId('field-display-name').locator('input').fill(`E2E ${template}`);
-    await dialog.getByTestId('field-image').locator('input').fill(image);
+    await dialog.getByTestId('field-image').getByRole('combobox').fill(image);
     await dialog.getByTestId('save-template').click();
     await expect(dialog).toBeHidden();
     await expect(templateRow).toContainText('Active');
