@@ -75,6 +75,73 @@ type ContainerDefaults struct {
 	Memory resource.Quantity `json:"memory"`
 }
 
+// OIDCSettings configure the sign-in with an OpenID Connect provider (FP17-F-01, ADR-0028). The
+// client secret is in a Secret of its own.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.issuer) && has(self.clientID) && self.clientID.size() > 0 && has(self.clientSecretRef))",message="enabled needs issuer, clientID and clientSecretRef"
+type OIDCSettings struct {
+	// enabled turns the sign-in on; false keeps the settings (FP17-F-02).
+	// +required
+	Enabled bool `json:"enabled"`
+
+	// issuer is the URL of the provider exactly as its discovery document names it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://')",message="issuer must be an https URL"
+	Issuer string `json:"issuer,omitempty"`
+
+	// clientID at the provider.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	ClientID string `json:"clientID,omitempty"`
+
+	// clientSecretRef names the Secret in the password namespace with the client secret under the
+	// key client-secret (FP17-F-05).
+	// +optional
+	ClientSecretRef *SecretReference `json:"clientSecretRef,omitempty"`
+
+	// displayName is the provider's name on the sign-in button.
+	// +optional
+	// +kubebuilder:validation:MaxLength=60
+	DisplayName string `json:"displayName,omitempty"`
+
+	// scopes to ask for besides openid; empty means email and profile, and the groups claim when
+	// allowedGroups is set (FP17-F-03).
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=20
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	Scopes []string `json:"scopes,omitempty"`
+
+	// groupsClaim names the ID token claim with the groups, also as a dotted path.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	GroupsClaim string `json:"groupsClaim,omitempty"`
+
+	// allowedDomains and allowedGroups restrict who may sign up; both empty allow everyone
+	// (FP4-F-05).
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=253
+	AllowedDomains []string `json:"allowedDomains,omitempty"`
+
+	// allowedGroups, see allowedDomains.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=256
+	AllowedGroups []string `json:"allowedGroups,omitempty"`
+
+	// caCertificate holds the certificates (PEM) of a private CA that signed the provider's
+	// certificate.
+	// +optional
+	// +kubebuilder:validation:MaxLength=32768
+	CACertificate string `json:"caCertificate,omitempty"`
+}
+
 // PlatformSettingsSpec holds what admins changed in the UI. Each block replaces its Helm value as a
 // whole; without a block the Helm value applies (ADR-0027).
 type PlatformSettingsSpec struct {
@@ -89,6 +156,10 @@ type PlatformSettingsSpec struct {
 	// containerDefaults replaces the Helm value operator.limitRange.
 	// +optional
 	ContainerDefaults *ContainerDefaults `json:"containerDefaults,omitempty"`
+
+	// oidc replaces the Helm value webui.oidc (FP-17, ADR-0028).
+	// +optional
+	OIDC *OIDCSettings `json:"oidc,omitempty"`
 }
 
 // PlatformSettings are the settings of the platform that admins change in the UI; there is at most

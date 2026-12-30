@@ -135,11 +135,15 @@ jobs:
         run: make s3-up
       - name: Build and deploy
         run: make kind-deploy
+      - name: Start Dex for the OIDC flow
+        run: make dex-provider
       - name: Install the browser
         run: cd web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - name: End-to-end test
         env:
           CI: "true"
+          # The OIDC flow changes the sign-in of the whole cluster (FP17-F-19).
+          E2E_OIDC: "1"
         run: make test-e2e
       - name: Upload the Playwright report
         if: failure()

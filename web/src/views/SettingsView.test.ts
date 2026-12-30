@@ -1,10 +1,43 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createVuetify } from 'vuetify';
-import type { Settings } from '../api/settings';
+import type { OidcSetting, OidcValues, Settings } from '../api/settings';
 import { cidrRule, opened, risks } from '../components/settings/networks';
+import {
+  differences,
+  domainsRule,
+  fromForm,
+  issuerRule,
+  secretKept,
+  signedOut,
+  toForm,
+} from '../components/settings/oidc';
 import { mockRoutes, type Route } from '../test/fakes';
 import SettingsView from './SettingsView.vue';
+
+const idp: OidcValues = {
+  enabled: true,
+  issuer: 'https://idp.test',
+  clientId: 'ide',
+  displayName: 'Test IdP',
+  scopes: [],
+  groupsClaim: 'groups',
+  allowedDomains: ['example.org'],
+  allowedGroups: [],
+  caCertificate: '',
+};
+const oidc: OidcSetting = {
+  value: idp,
+  helm: idp,
+  changed: false,
+  clientSecretSet: true,
+  redirectUri: 'https://app.ide.test/auth/oidc/callback',
+  users: [
+    { username: 'dave', issuer: 'https://idp.test' },
+    { username: 'olga', issuer: 'https://old.test' },
+  ],
+  localAdmin: true,
+};
 
 const settings: Settings = {
   version: '7',
@@ -19,7 +52,7 @@ const settings: Settings = {
     helm: { cpu: '500m', memory: '512Mi' },
     changed: false,
   },
-  oidc: { enabled: true, issuer: 'https://idp.test', clientId: 'ide', displayName: 'Test IdP' },
+  oidc,
 };
 
 const dialog = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -29,9 +62,10 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function open(patch: Route = [200, settings]) {
+async function open(patch: Route = [200, settings], got = settings, test: Route = [404]) {
   const fetch = mockRoutes({
-    'GET /api/admin/settings': [200, settings],
+    'GET /api/admin/settings': [200, got],
+    'POST /api/admin/settings/oidc/test': test,
     'PATCH /api/admin/settings': patch,
   });
   const wrapper = mount(SettingsView, {
@@ -47,14 +81,13 @@ async function open(patch: Route = [200, settings]) {
 }
 
 describe('SettingsView (FP9-F-22)', () => {
-  it('shows where each value comes from and OIDC read-only', async () => {
-    const { wrapper, card } = await open();
+  it('shows where each value comes from', async () => {
+    const { card } = await open();
     expect(card('limits').get('[data-testid="source"]').text()).toBe('Changed here');
     expect(card('limits').get('[data-testid="helm-value"]').text()).toContain('no limits');
     expect(card('networks').get('[data-testid="source"]').text()).toBe('From the Helm values');
     expect(card('networks').find('[data-testid="reset"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="setting-oidc"]').text()).toContain('https://idp.test');
-    expect(wrapper.get('[data-testid="setting-oidc"]').find('input, button').exists()).toBe(false);
+    expect(card('oidc').get('[data-testid="helm-value"]').text()).toContain('https://idp.test');
   });
 
   it('saves the limits with the version and resets them with null', async () => {
@@ -103,6 +136,128 @@ describe('SettingsView (FP9-F-22)', () => {
     expect(card('limits').find('[data-testid="error"]').exists()).toBe(false);
     const cpu = card('defaults').get('[data-testid="field-default-cpu"] input');
     expect((cpu.element as HTMLInputElement).value).toBe('1');
+  });
+});
+
+const oidcOff: OidcValues = {
+  ...idp,
+  enabled: false,
+  issuer: '',
+  clientId: '',
+  allowedDomains: [],
+};
+const withOidc = (o: Partial<OidcSetting>): Settings => ({ ...settings, oidc: { ...oidc, ...o } });
+
+describe('OIDC settings (FP17-F-14)', () => {
+  it('previews a change with the users it signs out, and sends it after the confirmation (FP17-F-15)', async () => {
+    const off = withOidc({ value: { ...idp, enabled: false }, changed: true });
+    const { card, sent } = await open([200, off]);
+    expect(card('oidc').get('[data-testid="save"]').attributes('disabled')).toBeDefined();
+    await card('oidc').get('[data-testid="oidc-enabled"] input').setValue(false);
+    await card('oidc').get('form').trigger('submit');
+    await flushPromises();
+    expect(sent()).toHaveLength(0);
+    expect(dialog('oidc-signed-out')?.textContent).toContain('dave');
+    expect(dialog('oidc-signed-out')?.textContent).not.toContain('olga');
+    expect(dialog('oidc-lockout')).toBeNull();
+    dialog('oidc-confirm')?.click();
+    await flushPromises();
+    expect(sent()).toEqual([{ version: '7', oidc: { ...idp, enabled: false, clientSecret: '' } }]);
+    expect(card('oidc').get('[data-testid="source"]').text()).toBe('Changed here');
+    expect(card('oidc').find('[data-testid="oidc-saved"]').exists()).toBe(false);
+  });
+
+  it('asks for the client secret of another issuer and forgets it after saving (FP17-F-06)', async () => {
+    const { wrapper, card, sent } = await open([200, withOidc({ changed: true })]);
+    const save = () => card('oidc').get('[data-testid="save"]').attributes('disabled');
+    const secret = () => card('oidc').get('[data-testid="oidc-client-secret"] input');
+    await card('oidc').get('[data-testid="oidc-issuer"] input').setValue('https://new.test/');
+    expect(save()).toBeDefined();
+    await secret().setValue('new-secret');
+    expect(save()).toBeUndefined();
+    await card('oidc').get('form').trigger('submit');
+    await flushPromises();
+    expect(dialog('oidc-preview')?.textContent).toContain('replaced');
+    expect(dialog('oidc-preview')?.textContent).toContain('new, empty account');
+    expect(dialog('oidc-preview')?.textContent).not.toContain('new-secret');
+    dialog('oidc-confirm')?.click();
+    await flushPromises();
+    expect(sent()[0]).toMatchObject({
+      oidc: { issuer: 'https://new.test/', clientSecret: 'new-secret' },
+    });
+    expect((secret().element as HTMLInputElement).value).toBe('');
+    expect(wrapper.get('[data-testid="oidc-saved"]').text()).toContain('private window');
+  });
+
+  it('resets to the Helm value after a preview', async () => {
+    const got = withOidc({ helm: oidcOff, changed: true });
+    const { card, sent } = await open([200, withOidc({ value: oidcOff, helm: oidcOff })], got);
+    await card('oidc').get('[data-testid="reset"]').trigger('click');
+    await flushPromises();
+    expect(dialog('oidc-preview')?.textContent).toContain('removed');
+    expect(sent()).toHaveLength(0);
+    dialog('oidc-confirm')?.click();
+    await flushPromises();
+    expect(sent()).toEqual([{ version: '7', oidc: null }]);
+  });
+
+  it('warns without a local admin and without a restriction (FP17-F-16)', async () => {
+    const got = withOidc({ value: { ...idp, allowedDomains: [] }, localAdmin: false });
+    const { card } = await open([200, got], got);
+    expect(card('oidc').find('[data-testid="oidc-no-local-admin"]').exists()).toBe(true);
+    expect(card('oidc').find('[data-testid="oidc-unrestricted"]').exists()).toBe(true);
+    await card('oidc').get('[data-testid="oidc-enabled"] input').setValue(false);
+    await card('oidc').get('form').trigger('submit');
+    await flushPromises();
+    expect(dialog('oidc-lockout')).not.toBeNull();
+  });
+
+  it('tests the entered provider and drops the result with another issuer (FP17-F-11)', async () => {
+    const answer = { ok: false, message: 'the certificate of the provider is not trusted' };
+    const { card } = await open(undefined, undefined, [200, answer]);
+    const result = '[data-testid="oidc-test-result"]';
+    await card('oidc').get('[data-testid="oidc-test"]').trigger('click');
+    await flushPromises();
+    expect(card('oidc').get(result).text()).toContain('not trusted');
+    await card('oidc').get('[data-testid="oidc-issuer"] input').setValue('https://new.test');
+    expect(card('oidc').find(result).exists()).toBe(false);
+  });
+
+  it('keeps unsaved input when another setting is saved', async () => {
+    const { card } = await open();
+    const name = () => card('oidc').get('[data-testid="oidc-name"] input');
+    await name().setValue('Login');
+    await card('limits').get('[data-testid="limit-cpu"] input').setValue('8');
+    await card('limits').get('form').trigger('submit');
+    await flushPromises();
+    expect((name().element as HTMLInputElement).value).toBe('Login');
+  });
+
+  it('has helpers for the form', () => {
+    for (const ok of ['', 'https://idp.test', 'https://idp.test:8443/realms/a/'])
+      expect(issuerRule(ok)).toBe(true);
+    for (const bad of [
+      'http://idp.test',
+      'idp.test',
+      'https://',
+      'https://u@idp.test',
+      'https://i.test?x',
+    ])
+      expect(issuerRule(bad)).not.toBe(true);
+    expect(domainsRule(['example.org', 'Corp.Example.org'])).toBe(true);
+    expect(domainsRule(['@example.org'])).toContain('@example.org');
+    expect(secretKept(oidc, ' https://idp.test ')).toBe(true);
+    expect(secretKept(oidc, 'https://idp.test/')).toBe(false);
+    expect(secretKept({ ...oidc, value: oidcOff, helm: oidcOff }, '')).toBe(false);
+    expect(fromForm({ ...toForm(idp), displayName: ' ', groupsClaim: '' })).toEqual({
+      ...idp,
+      displayName: 'Single sign-on',
+    });
+    expect(signedOut(oidc, { ...idp, clientId: 'other' })).toEqual([]);
+    expect(differences(idp, { ...idp, caCertificate: 'PEM' }, 'replaced')).toEqual([
+      { label: 'CA certificate', before: 'none', after: 'set' },
+      { label: 'Client secret', before: 'not shown', after: 'replaced' },
+    ]);
   });
 });
 

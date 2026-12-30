@@ -92,6 +92,92 @@ spec:
                     type: array
                     x-kubernetes-list-type: set
                 type: object
+              oidc:
+                description: oidc replaces the Helm value webui.oidc (FP-17, ADR-0028).
+                properties:
+                  allowedDomains:
+                    description: |-
+                      allowedDomains and allowedGroups restrict who may sign up; both empty allow everyone
+                      (FP4-F-05).
+                    items:
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    maxItems: 100
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  allowedGroups:
+                    description: allowedGroups, see allowedDomains.
+                    items:
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                    maxItems: 100
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  caCertificate:
+                    description: |-
+                      caCertificate holds the certificates (PEM) of a private CA that signed the provider's
+                      certificate.
+                    maxLength: 32768
+                    type: string
+                  clientID:
+                    description: clientID at the provider.
+                    maxLength: 256
+                    type: string
+                  clientSecretRef:
+                    description: |-
+                      clientSecretRef names the Secret in the password namespace with the client secret under the
+                      key client-secret (FP17-F-05).
+                    properties:
+                      name:
+                        description: name of the Secret.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                  displayName:
+                    description: displayName is the provider's name on the sign-in
+                      button.
+                    maxLength: 60
+                    type: string
+                  enabled:
+                    description: enabled turns the sign-in on; false keeps the settings
+                      (FP17-F-02).
+                    type: boolean
+                  groupsClaim:
+                    description: groupsClaim names the ID token claim with the groups,
+                      also as a dotted path.
+                    maxLength: 256
+                    type: string
+                  issuer:
+                    description: issuer is the URL of the provider exactly as its
+                      discovery document names it.
+                    maxLength: 2048
+                    type: string
+                    x-kubernetes-validations:
+                    - message: issuer must be an https URL
+                      rule: self.startsWith('https://')
+                  scopes:
+                    description: |-
+                      scopes to ask for besides openid; empty means email and profile, and the groups claim when
+                      allowedGroups is set (FP17-F-03).
+                    items:
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maxItems: 20
+                    type: array
+                    x-kubernetes-list-type: atomic
+                required:
+                - enabled
+                type: object
+                x-kubernetes-validations:
+                - message: enabled needs issuer, clientID and clientSecretRef
+                  rule: '!self.enabled || (has(self.issuer) && has(self.clientID)
+                    && self.clientID.size() > 0 && has(self.clientSecretRef))'
               userLimits:
                 description: userLimits replaces the Helm value userLimits, the default
                   of users without own limits.

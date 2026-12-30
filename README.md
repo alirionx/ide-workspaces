@@ -44,7 +44,8 @@ export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig
 For the SPA with hot reload run `make run-webui` and, in a second terminal, `cd web && pnpm dev`
 (http://localhost:5173).
 
-`make dex-up` adds Dex as an OIDC provider with test users. `make gitea-up` starts a local Gitea
+`make dex-up` adds Dex as an OIDC provider with test users; `make dex-provider` does so without
+switching the web UI, to set it up on the Settings page. `make gitea-up` starts a local Gitea
 with Actions and a runner next to kind, with the private test repository `acme/images` at
 https://gitea.127.0.0.1.nip.io:3443 and its tokens in the Secret `gitea-test` of the system
 namespace, for trying the **Images** page; `make gitea-down` removes it.

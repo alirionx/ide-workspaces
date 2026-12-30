@@ -115,7 +115,7 @@ sequenceDiagram
 2. The workspace cookie opens, has not expired and was issued **for this host**. A cookie copied
    from another workspace host or another port counts as no cookie.
 3. The user still exists. Their `status.sessionsValidAfter` is not later than the cookie's issue
-   time.
+   time. For an OIDC user, OIDC must be on with the issuer the user is linked to (FP-17, ADR-0028).
 4. The user is enabled and is the owner of the workspace or an admin. Otherwise the answer is `403`.
 
 If the workspace is not running, the navigation of a browser tab (`Sec-Fetch-Dest: document`) is
@@ -158,7 +158,8 @@ Related settings:
 
 - **ClientTrafficPolicy `<release>-workspaces`:** the timeouts and the maximum stream duration of
   the workspaces listener (`gateway.workspaces.maxStreamDuration`, default 12 h).
-- **Helm values under `webui`:** `initialAdmin`, `oidc` and `extraOrigins`.
+- **Helm values under `webui`:** `initialAdmin`, `oidc` and `extraOrigins`. Admins can replace `oidc`
+  on the Settings page (ADR-0028).
 
 ## Signing out and revocation
 
@@ -166,12 +167,14 @@ Related settings:
 - **Sign out everywhere**, a password change, a password reset and disabling a user set
   `status.sessionsValidAfter` on the `WorkspaceUser`, rounded up to the next second. Every session
   and workspace cookie issued earlier is then refused, in every browser and on every replica.
+- **Turning OIDC off or changing its issuer** refuses the sessions and workspace cookies of the OIDC
+  users concerned. With the old issuer back, they sign in again and find their accounts as before.
 - **Disabling a user** also makes the operator stop their workspaces. This closes open terminals.
 - The SPA's event streams (`/api/events`, and `/api/admin/events` for admins) check the session
   with every heartbeat (25 seconds) and close with a `signout` event once it is no longer valid
   (ADR-0013); the admin stream also ends when the user loses the admin role.
 
-extAuth checks a WebSocket only when it is opened. After "sign out everywhere", an already open
+extAuth checks a WebSocket only when it is opened. After "sign out everywhere" or a change of OIDC, an already open
 terminal keeps running until it closes or reaches the maximum stream duration (12 h, ADR-0007).
 Disabling ends it at once, because the workspace stops.
 

@@ -411,6 +411,20 @@ func PasswordSecretName(username string) string {
 	return "user-" + username + "-password"
 }
 
+// oidcClientPrefix starts the names of the Secrets with the OIDC client secret.
+const oidcClientPrefix = "oidc-client-"
+
+// OIDCClientSecretName returns the name of a Secret with the OIDC client secret set in the UI, in the
+// password namespace: oidc-client-<random> (FP17-F-05, ADR-0028).
+func OIDCClientSecretName(random string) string {
+	return oidcClientPrefix + random
+}
+
+// IsOIDCClientSecret reports whether a Secret of the password namespace holds an OIDC client secret.
+func IsOIDCClientSecret(name string) bool {
+	return strings.HasPrefix(name, oidcClientPrefix)
+}
+
 // ImageRepoTokenSecretName returns the name of an image repository's token Secret in the password
 // namespace: imagerepo-<name>-token (ADR-0019).
 func ImageRepoTokenSecretName(repo string) string {

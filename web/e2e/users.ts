@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { kubectl } from './kube';
 
 // The users of the end-to-end test, created and removed by hack/e2e-users (bin/e2e-users, built by
 // `make test-e2e`) with the current kubeconfig.
@@ -40,6 +41,15 @@ export function createUsers(names: string[]): Credentials[] {
 export function deleteUsers(): void {
   const names = users().map((u) => u.username);
   if (names.length > 0) execFileSync(command, ['delete', ...names], { stdio: 'inherit' });
+}
+
+// adoptUser hands a user who signed up during a test over to it, so removeUser may delete the user.
+export function adoptUser(username: string): void {
+  kubectl('label', 'workspaceuser', username, 'ide.appscape.xyz/e2e=true');
+}
+
+export function removeUser(username: string): void {
+  execFileSync(command, ['delete', username], { stdio: 'inherit' });
 }
 
 // deleteTemplates removes the templates the flows created, also after a failure.

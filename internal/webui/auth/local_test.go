@@ -54,7 +54,7 @@ func TestLogin_FP4_F_01(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEnv(t, nil, append(standardObjects(), oidcUser("dave", "https://idp.test", "dave-sub"))...)
+			e := newEnv(t, &OIDCConfig{Issuer: "https://idp.test"}, append(standardObjects(), oidcUser("dave", "https://idp.test", "dave-sub"))...)
 			req := e.appRequest(http.MethodPost, "/api/auth/login", tt.body, "")
 			switch tt.origin {
 			case "":
@@ -268,7 +268,7 @@ func TestChangePassword_FP4_F_01(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEnv(t, nil, append(standardObjects(), oidcUser("dave", "https://idp.test", "dave-sub"))...)
+			e := newEnv(t, &OIDCConfig{Issuer: "https://idp.test"}, append(standardObjects(), oidcUser("dave", "https://idp.test", "dave-sub"))...)
 			e.now = testNow.Add(500 * time.Millisecond) // within the second the old session was issued in
 			old := e.sessionCookie(tt.user, testNow)
 			oldWS := e.workspaceCookie(tt.user, "alice-backend."+testBase, testNow)

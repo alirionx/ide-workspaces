@@ -17,6 +17,8 @@ limitations under the License.
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -32,31 +34,16 @@ import (
 
 // Settings is the administration of the platform settings (FP-9, ADR-0027).
 type Settings struct {
-	store *k8s.Store
-	auth  *auth.Service
-	oidc  OIDCSettings
-	log   *slog.Logger
+	store      *k8s.Store
+	auth       *auth.Service
+	oidc       *auth.OIDCConfig
+	baseDomain string
+	log        *slog.Logger
 }
 
-// OIDCSettings are the OIDC settings of the Helm values, shown read-only and without the client
-// secret (FP9-F-25).
-type OIDCSettings struct {
-	Enabled        bool     `json:"enabled"`
-	Issuer         string   `json:"issuer,omitempty"`
-	ClientID       string   `json:"clientId,omitempty"`
-	DisplayName    string   `json:"displayName,omitempty"`
-	AllowedDomains []string `json:"allowedDomains,omitempty"`
-	AllowedGroups  []string `json:"allowedGroups,omitempty"`
-}
-
-// NewSettings returns the settings API; cfg is nil without OIDC.
-func NewSettings(store *k8s.Store, authn *auth.Service, cfg *auth.OIDCConfig, log *slog.Logger) *Settings {
-	s := &Settings{store: store, auth: authn, log: log}
-	if cfg != nil {
-		s.oidc = OIDCSettings{Enabled: true, Issuer: cfg.Issuer, ClientID: cfg.ClientID, DisplayName: cfg.DisplayName,
-			AllowedDomains: cfg.AllowedDomains, AllowedGroups: cfg.AllowedGroups}
-	}
-	return s
+// NewSettings returns the settings API; oidc holds the Helm values, nil without OIDC.
+func NewSettings(store *k8s.Store, authn *auth.Service, oidc *auth.OIDCConfig, baseDomain string, log *slog.Logger) *Settings {
+	return &Settings{store: store, auth: authn, oidc: oidc, baseDomain: baseDomain, log: log}
 }
 
 // Register adds the routes; every one needs a session of an admin (FP9-F-22).
@@ -64,6 +51,7 @@ func (s *Settings) Register(mux *http.ServeMux) {
 	admin := func(h http.HandlerFunc) http.Handler { return s.auth.RequireSession(auth.RequireAdmin(h)) }
 	mux.Handle("GET /api/admin/settings", admin(s.get))
 	mux.Handle("PATCH /api/admin/settings", admin(s.update))
+	mux.Handle("POST /api/admin/settings/oidc/test", admin(s.testOIDC))
 }
 
 // Setting is one setting: the value that applies, the Helm value, and whether it was changed here.
@@ -79,6 +67,10 @@ type ContainerDefaults struct {
 	Memory string `json:"memory"`
 }
 
+func containerDefaults(d idev1alpha1.ContainerDefaults) ContainerDefaults {
+	return ContainerDefaults{CPU: d.CPU.String(), Memory: d.Memory.String()}
+}
+
 // SettingsResponse answers GET and PATCH /api/admin/settings.
 type SettingsResponse struct {
 	// Version is sent back with a change; it is empty while nothing was ever changed (FP9-F-24).
@@ -86,29 +78,29 @@ type SettingsResponse struct {
 	UserLimits         Setting[LimitsValues]      `json:"userLimits"`
 	EgressBlockedCIDRs Setting[[]string]          `json:"egressBlockedCIDRs"`
 	ContainerDefaults  Setting[ContainerDefaults] `json:"containerDefaults"`
-	OIDC               OIDCSettings               `json:"oidc"`
+	OIDC               OIDCSetting                `json:"oidc"`
 }
 
-func (s *Settings) response(values platform.Values, ps *idev1alpha1.PlatformSettings) SettingsResponse {
-	defaults := func(d idev1alpha1.ContainerDefaults) ContainerDefaults {
-		return ContainerDefaults{CPU: d.CPU.String(), Memory: d.Memory.String()}
-	}
+func (s *Settings) response(ctx context.Context, values platform.Values, ps *idev1alpha1.PlatformSettings) (SettingsResponse, error) {
 	helm := s.store.Defaults
 	r := SettingsResponse{
 		UserLimits: Setting[LimitsValues]{Value: limitsValues(values.UserLimits), Helm: limitsValues(helm.UserLimits)},
 		EgressBlockedCIDRs: Setting[[]string]{
 			Value: platform.CIDRStrings(values.BlockedCIDRs), Helm: platform.CIDRStrings(helm.BlockedCIDRs)},
 		ContainerDefaults: Setting[ContainerDefaults]{
-			Value: defaults(values.ContainerDefaults), Helm: defaults(helm.ContainerDefaults)},
-		OIDC: s.oidc,
+			Value: containerDefaults(values.ContainerDefaults), Helm: containerDefaults(helm.ContainerDefaults)},
 	}
+	var oidc *idev1alpha1.OIDCSettings
 	if ps != nil {
+		oidc = ps.Spec.OIDC
 		r.Version = ps.ResourceVersion
 		r.UserLimits.Changed = ps.Spec.UserLimits != nil
 		r.EgressBlockedCIDRs.Changed = ps.Spec.Egress != nil
 		r.ContainerDefaults.Changed = ps.Spec.ContainerDefaults != nil
 	}
-	return r
+	var err error
+	r.OIDC, err = s.oidcSetting(ctx, oidc)
+	return r, err
 }
 
 func (s *Settings) get(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +109,12 @@ func (s *Settings) get(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteKubeError(w, s.log, "reading the settings", err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, s.response(values, ps))
+	resp, err := s.response(r.Context(), values, ps)
+	if err != nil {
+		httpx.WriteKubeError(w, s.log, "reading the settings", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 // UpdateSettingsRequest is the body of PATCH /api/admin/settings: settings left out stay
@@ -127,9 +124,11 @@ type UpdateSettingsRequest struct {
 	UserLimits         optional `json:"userLimits,omitempty"`
 	EgressBlockedCIDRs optional `json:"egressBlockedCIDRs,omitempty"`
 	ContainerDefaults  optional `json:"containerDefaults,omitempty"`
+	// OIDC is an UpdateOIDCRequest or null (FP-17).
+	OIDC optional `json:"oidc,omitempty"`
 }
 
-// apply writes the request into the spec; the error is for people.
+// apply writes the request into the spec, except OIDC (prepareOIDC); the error is for people.
 func (req *UpdateSettingsRequest) apply(spec *idev1alpha1.PlatformSettingsSpec) error {
 	if req.UserLimits != nil {
 		l, err := req.UserLimits.limits()
@@ -202,7 +201,7 @@ func (s *Settings) update(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, err.Error())
 		return
 	}
-	if req.UserLimits == nil && req.EgressBlockedCIDRs == nil && req.ContainerDefaults == nil {
+	if req.UserLimits == nil && req.EgressBlockedCIDRs == nil && req.ContainerDefaults == nil && req.OIDC == nil {
 		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeInvalid, "there is nothing to change")
 		return
 	}
@@ -219,6 +218,7 @@ func (s *Settings) update(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, outdatedSettings)
 		return
 	}
+	oidcBefore := ps.Spec.OIDC
 	if err := req.apply(&ps.Spec); err != nil {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, err.Error())
 		return
@@ -228,33 +228,54 @@ func (s *Settings) update(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, err.Error())
 		return
 	}
-	if err := s.store.SaveSettings(r.Context(), ps); apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
+	change, err := s.prepareOIDC(r.Context(), req.OIDC, &ps.Spec)
+	if invalid, ok := errors.AsType[invalidOIDCError](err); ok {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, httpx.CodeInvalid, invalid.Error())
+		return
+	} else if err != nil {
+		httpx.WriteKubeError(w, s.log, what, err)
+		return
+	}
+	err = s.store.SaveSettings(r.Context(), ps)
+	s.finish(r.Context(), change, err == nil)
+	if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
 		httpx.WriteError(w, http.StatusConflict, httpx.CodeConflict, outdatedSettings)
 		return
 	} else if err != nil {
 		httpx.WriteKubeError(w, s.log, what, err)
 		return
 	}
-	resp := s.response(after, ps)
-	s.audit(r, &req, s.response(before, nil), resp)
+	s.audit(r, &req, before, after)
+	if req.OIDC != nil {
+		s.auditOIDC(r, s.currentOIDC(oidcBefore), s.currentOIDC(ps.Spec.OIDC), change, ps.Spec.OIDC == nil)
+	}
+	resp, err := s.response(r.Context(), after, ps)
+	if err != nil {
+		httpx.WriteKubeError(w, s.log, "reading the settings after the change", err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// audit logs every setting of the request with its old and new value (FP9-F-24).
-func (s *Settings) audit(r *http.Request, req *UpdateSettingsRequest, before, after SettingsResponse) {
-	p, _ := auth.PrincipalFrom(r.Context())
+// audit logs every setting of the request except OIDC with its old and new value (FP9-F-24).
+func (s *Settings) audit(r *http.Request, req *UpdateSettingsRequest, before, after platform.Values) {
 	for _, c := range []struct {
 		name     string
 		sent     optional
 		old, new any
 	}{
-		{"userLimits", req.UserLimits, before.UserLimits.Value, after.UserLimits.Value},
-		{"egressBlockedCIDRs", req.EgressBlockedCIDRs, before.EgressBlockedCIDRs.Value, after.EgressBlockedCIDRs.Value},
-		{"containerDefaults", req.ContainerDefaults, before.ContainerDefaults.Value, after.ContainerDefaults.Value},
+		{"userLimits", req.UserLimits, limitsValues(before.UserLimits), limitsValues(after.UserLimits)},
+		{"egressBlockedCIDRs", req.EgressBlockedCIDRs, platform.CIDRStrings(before.BlockedCIDRs), platform.CIDRStrings(after.BlockedCIDRs)},
+		{"containerDefaults", req.ContainerDefaults, containerDefaults(before.ContainerDefaults), containerDefaults(after.ContainerDefaults)},
 	} {
 		if c.sent != nil {
-			s.log.Info("Setting changed", logKeyAudit, true, "admin", p.User.Name, "setting", c.name,
-				"old", jsonText(c.old), "new", jsonText(c.new), "reset", string(c.sent) == jsonNull)
+			s.logChange(r, c.name, c.old, c.new, string(c.sent) == jsonNull)
 		}
 	}
+}
+
+func (s *Settings) logChange(r *http.Request, setting string, before, after any, reset bool, more ...any) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	s.log.With(more...).Info("Setting changed", logKeyAudit, true, "admin", p.User.Name, "setting", setting,
+		"old", jsonText(before), "new", jsonText(after), "reset", reset)
 }

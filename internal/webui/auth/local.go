@@ -39,12 +39,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/auth/password", s.RequireSession(http.HandlerFunc(s.handleChangePassword)))
 	mux.Handle("GET /api/me", s.RequireSession(http.HandlerFunc(s.handleMe)))
 	mux.HandleFunc("GET "+workspaceAuthURL, s.handleWorkspaceAuth)
-	if s.oidc != nil {
-		mux.HandleFunc("GET /auth/oidc/login", s.handleOIDCLogin)
-		mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
-		mux.HandleFunc("GET /api/onboarding", s.handleOnboardingInfo)
-		mux.HandleFunc("POST /api/onboarding", s.handleOnboarding)
-	}
+	// Always there, as admins turn OIDC on and off in the UI (FP17-F-07).
+	mux.HandleFunc("GET /auth/oidc/login", s.handleOIDCLogin)
+	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
+	mux.HandleFunc("GET /api/onboarding", s.handleOnboardingInfo)
+	mux.HandleFunc("POST /api/onboarding", s.handleOnboarding)
 }
 
 // ConfigResponse is the body of GET /api/auth/config: which sign-in methods the app offers.
@@ -53,10 +52,10 @@ type ConfigResponse struct {
 	OIDCName string `json:"oidcName,omitempty"`
 }
 
-func (s *Service) handleConfig(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) handleConfig(w http.ResponseWriter, r *http.Request) {
 	resp := ConfigResponse{}
-	if s.oidc != nil {
-		resp.OIDC, resp.OIDCName = true, s.oidc.cfg.DisplayName
+	if client := s.currentOIDC(r.Context()); client != nil {
+		resp.OIDC, resp.OIDCName = true, client.cfg.DisplayName
 	}
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }

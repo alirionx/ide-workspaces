@@ -1,0 +1,9 @@
+# expect: issuer must be an https URL
+apiVersion: ide.appscape.xyz/v1alpha1
+kind: PlatformSettings
+metadata:
+  name: default
+spec:
+  oidc:
+    enabled: false
+    issuer: http://login.example.org

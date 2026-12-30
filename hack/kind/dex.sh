@@ -4,6 +4,9 @@
 # browser and the web UI reach the same issuer: CoreDNS resolves the base domain to the Gateway
 # inside the cluster. If the chart is installed, the web UI is switched to OIDC sign-in.
 #
+# With --provider-only (`make dex-provider`, FP-17) the Helm values stay as they are and nothing
+# secret is printed: an admin, or the end-to-end test, sets Dex up on the Settings page.
+#
 # Test users (passwords are generated once and kept in the Secret dex-test-users):
 #   alice  alice@example.org, verified, group developers (sample WorkspaceUser alice links to her)
 #   bob    bob@example.org, verified
@@ -12,6 +15,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 require kubectl helm go openssl
 
 DEX_VERSION="$(version cluster.dex)"
+provider_only=""
+[[ "${1:-}" != "--provider-only" ]] || provider_only=1
 ISSUER="https://app.${LOCAL_BASE_DOMAIN}/dex"
 NS="${SYSTEM_NAMESPACE}"
 USERS=(alice bob carol)
@@ -26,10 +31,17 @@ bcrypt() { printf '%s' "$1" | (cd "${ROOT_DIR}" && go run ./hack/bcrypt); }
 k create namespace "${NS}" --dry-run=client -o yaml | k apply -f - >/dev/null
 
 log "Client secret and test users"
-client_secret="$(secret_value ide-workspaces-oidc client-secret)"
+client_secret="$(secret_value dex-client client-secret)"
+[[ -n "${client_secret}" ]] || client_secret="$(secret_value ide-workspaces-oidc client-secret)"
 [[ -n "${client_secret}" ]] || client_secret="$(random_password)"
-k -n "${NS}" create secret generic ide-workspaces-oidc --from-literal=client-secret="${client_secret}" \
-  --dry-run=client -o yaml | k apply -f - >/dev/null
+# dex-client is Dex's own copy; ide-workspaces-oidc is for the Helm values, and deploy.sh switches
+# them to Dex as soon as it exists.
+client_secrets=(dex-client)
+[[ -n "${provider_only}" ]] || client_secrets+=(ide-workspaces-oidc)
+for name in "${client_secrets[@]}"; do
+  k -n "${NS}" create secret generic "${name}" --from-literal=client-secret="${client_secret}" \
+    --dry-run=client -o yaml | k apply -f - >/dev/null
+done
 
 declare -A passwords hashes
 user_args=()
@@ -121,7 +133,7 @@ spec:
           env:
             - name: DEX_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: ide-workspaces-oidc, key: client-secret }
+                secretKeyRef: { name: dex-client, key: client-secret }
           ports:
             - { name: http, containerPort: 5556 }
           readinessProbe:
@@ -168,6 +180,19 @@ spec:
         - { name: dex, port: 5556 }
 YAML
 k -n "${NS}" rollout status deployment/dex --timeout 2m >/dev/null
+
+if [[ -n "${provider_only}" ]]; then
+  log "Done. Set it up on the Settings page:"
+  cat <<INFO
+    Issuer:         ${ISSUER}
+    Client ID:      ide-workspaces
+    Client secret:  Secret ${NS}/dex-client, key client-secret
+    CA certificate: ${ca_file}
+    Test users:     alice@example.org, bob@example.org, carol@example.org (unverified),
+                    passwords in the Secret ${NS}/dex-test-users
+INFO
+  exit 0
+fi
 
 if h -n "${NS}" status ide-workspaces >/dev/null 2>&1; then
   log "Switching the web UI to OIDC sign-in"

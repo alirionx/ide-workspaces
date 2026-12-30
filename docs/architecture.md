@@ -297,6 +297,10 @@ The web UI is the only OIDC client and keeps sessions in sealed `__Host-` cookie
   per client address and username.
 - **OIDC users** go through the authorization code flow with PKCE. A new OIDC user signs up on
   the first sign-in and confirms a username.
+- **The provider** comes from the Helm values or from the block `oidc` of the `PlatformSettings`, which
+  admins change on the Settings page (FP-17, ADR-0028). Every replica watches it and compares it on
+  each request, so a change needs no restart. Sessions and workspace cookies of OIDC users are valid
+  only while OIDC is on with their issuer.
 - **Every write** needs a CSRF token and a matching `Origin`.
 
 Details, with the cookie table: [auth.md – Signing in to the app](auth.md#signing-in-to-the-app).

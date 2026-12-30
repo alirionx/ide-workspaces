@@ -181,6 +181,10 @@ kind-deploy: docker-build docker-build-devbox docker-build-dockerd ## Build all 
 dex-up: ## Install Dex with test users in kind and switch the web UI to OIDC sign-in.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/dex.sh
 
+.PHONY: dex-provider
+dex-provider: ## Install Dex with test users in kind without switching the web UI, to set it up on the Settings page (FP-17).
+	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/dex.sh --provider-only
+
 .PHONY: gitea-up
 gitea-up: ## Start a local Gitea with Actions and a runner next to kind, with a test repository and tokens.
 	KIND_CLUSTER=$(KIND_CLUSTER) hack/kind/gitea.sh

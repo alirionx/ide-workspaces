@@ -1191,20 +1191,20 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 | Method | Path | Action |
 | --- | --- | --- |
-| GET | `/api/admin/settings` | `oidc` like the other settings with value, Helm value and whether it was changed; additionally `clientSecretSet` and `redirectURI` |
+| GET | `/api/admin/settings` | `oidc` like the other settings with value, Helm value and whether it was changed; additionally `clientSecretSet`, `redirectUri`, `localAdmin` and the enabled OIDC users with their issuer, for the preview and the warnings |
 | PATCH | `/api/admin/settings` | Additionally `oidc` with the write-only `clientSecret`; `null` resets to the Helm value |
 | POST | `/api/admin/settings/oidc/test` | Admin: discovery with `issuer` and `caCertificate`; returns what the provider offers or the reason of the failure |
 
 **Acceptance criteria**
 
-- [ ] On an installation without OIDC, an admin enters Dex on the **Settings** page, tests and saves; the button appears on the sign-in page without a restart, and a new user signs up.
-- [ ] A wrong issuer, an untrusted certificate and an address without a discovery document each give their own message and cannot be saved while OIDC is on.
-- [ ] Turning OIDC off signs OIDC users out of the web UI and their workspaces, hides the button and stops no workspace; turning it on again needs no new input, and the users have their accounts back.
-- [ ] Changing the issuer names the affected users in the preview and asks for the secret again.
-- [ ] An installation with OIDC from Helm behaves as before after the upgrade; a change on the page wins over Helm, also after a Helm upgrade, and the reset brings the Helm value back.
-- [ ] The client secret appears in no API response, log or audit event.
-- [ ] The local admin can sign in with every setting.
-- [ ] `make lint test` and the end-to-end tests pass; the documentation is complete.
+- [x] On an installation without OIDC, an admin enters Dex on the **Settings** page, tests and saves; the button appears on the sign-in page without a restart, and a new user signs up.
+- [x] A wrong issuer, an untrusted certificate and an address without a discovery document each give their own message and cannot be saved while OIDC is on.
+- [x] Turning OIDC off signs OIDC users out of the web UI and their workspaces, hides the button and stops no workspace; turning it on again needs no new input, and the users have their accounts back.
+- [x] Changing the issuer names the affected users in the preview and asks for the secret again.
+- [x] An installation with OIDC from Helm behaves as before after the upgrade; a change on the page wins over Helm, also after a Helm upgrade, and the reset brings the Helm value back.
+- [x] The client secret appears in no API response, log or audit event.
+- [x] The local admin can sign in with every setting.
+- [x] `make lint test` and the end-to-end tests pass; the documentation is complete.
 
 ## 7. Non-functional requirements
 
@@ -1264,7 +1264,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-14: Backups.** Specified in section 6 (restic to an S3 target per user, ADR-0022).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
-- **FP-17: OIDC in the UI.** Specified in section 6 (ADR-0028).
+- **FP-17: OIDC in the UI.** Done, see section 6 (ADR-0028).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions

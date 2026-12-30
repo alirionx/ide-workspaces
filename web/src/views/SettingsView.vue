@@ -20,10 +20,11 @@ import {
   type LimitsForm,
 } from '../components/limits/limits';
 import { cidrRule, opened, risks } from '../components/settings/networks';
+import OidcSettings from '../components/settings/OidcSettings.vue';
 import SettingCard from '../components/settings/SettingCard.vue';
 
-// The platform settings for admins (FP9-F-22, ADR-0027): the default limits, the blocked networks
-// and the container defaults can be changed and reset to their Helm values; OIDC is only shown.
+// The platform settings for admins (FP9-F-22, ADR-0027): the default limits, the blocked networks,
+// the container defaults and OIDC (FP-17) can be changed and reset to their Helm values.
 type Key = keyof SettingsChange;
 
 const settings = ref<Settings | null>(null);
@@ -35,12 +36,16 @@ const errors = reactive<Record<Key, unknown>>({
   userLimits: null,
   egressBlockedCIDRs: null,
   containerDefaults: null,
+  oidc: null,
 });
 
 const limits = ref<LimitsForm>(toForm({}));
 const networks = ref<string[]>([]);
 const network = ref('');
 const defaults = ref<ContainerDefaults>({ cpu: '', memory: '' });
+// Each round starts the OIDC form anew, which also forgets a typed client secret.
+const oidcRound = ref(0);
+const oidcSaved = ref(false);
 
 // A change that opens networks waits for its own confirmation (FP9-F-21).
 const opening = ref<{ ranges: string[]; value: string[] | null } | null>(null);
@@ -71,11 +76,16 @@ function take(s: Settings, key?: Key): void {
   if (!key || key === 'userLimits') limits.value = toForm(s.userLimits.value);
   if (!key || key === 'egressBlockedCIDRs') networks.value = [...s.egressBlockedCIDRs.value];
   if (!key || key === 'containerDefaults') defaults.value = { ...s.containerDefaults.value };
+  if (!key || key === 'oidc') {
+    oidcRound.value++;
+    oidcSaved.value = key === 'oidc' && s.oidc.value.enabled;
+  }
 }
 
 async function load(): Promise<void> {
   loading.value = true;
-  error.value = errors.userLimits = errors.egressBlockedCIDRs = errors.containerDefaults = null;
+  error.value = null;
+  for (const key of Object.keys(errors) as Key[]) errors[key] = null;
   try {
     take(await settingsApi.get());
   } catch (e) {
@@ -258,42 +268,14 @@ function confirmOpening(): void {
       </div>
     </SettingCard>
 
-    <v-card title="Single sign-on (OIDC)" data-testid="setting-oidc">
-      <v-card-text>
-        <p class="text-body-medium mb-3">
-          {{
-            settings.oidc.enabled
-              ? 'Users can sign in through this identity provider.'
-              : 'Off: users sign in with a password only.'
-          }}
-          Shown for information; change it with the Helm value <code>webui.oidc</code>.
-        </p>
-        <v-table v-if="settings.oidc.enabled" density="compact">
-          <tbody>
-            <tr>
-              <td>Name</td>
-              <td>{{ settings.oidc.displayName }}</td>
-            </tr>
-            <tr>
-              <td>Issuer</td>
-              <td>{{ settings.oidc.issuer }}</td>
-            </tr>
-            <tr>
-              <td>Client ID</td>
-              <td>{{ settings.oidc.clientId }}</td>
-            </tr>
-            <tr>
-              <td>Allowed email domains</td>
-              <td>{{ settings.oidc.allowedDomains?.join(', ') || 'not restricted' }}</td>
-            </tr>
-            <tr>
-              <td>Allowed groups</td>
-              <td>{{ settings.oidc.allowedGroups?.join(', ') || 'not restricted' }}</td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-card-text>
-    </v-card>
+    <OidcSettings
+      :key="oidcRound"
+      :setting="settings.oidc"
+      :busy="busy === 'oidc'"
+      :error="errors.oidc"
+      :saved="oidcSaved"
+      @change="(oidc) => save('oidc', { oidc })"
+    />
   </div>
 
   <v-dialog

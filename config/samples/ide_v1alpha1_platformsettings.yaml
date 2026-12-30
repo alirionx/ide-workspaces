@@ -13,3 +13,15 @@ spec:
   containerDefaults:
     cpu: 500m
     memory: 512Mi
+  # Sign-in through an identity provider (FP-17, ADR-0028). The web UI creates the Secret with the
+  # client secret (key client-secret) in the password namespace.
+  oidc:
+    enabled: true
+    issuer: https://login.example.org/realms/main
+    clientID: ide-workspaces
+    clientSecretRef:
+      name: oidc-client-x7k2m9qd
+    displayName: Example Login
+    groupsClaim: realm_access.roles
+    allowedGroups:
+      - developers

@@ -79,6 +79,7 @@ type options struct {
 
 	oidcIssuer, oidcClientID, oidcDisplayName, oidcGroupsClaim string
 	oidcAllowedDomains, oidcAllowedGroups, oidcCAFile          string
+	oidcScopes                                                 string
 }
 
 func main() {
@@ -117,7 +118,11 @@ func main() {
 	flag.StringVar(&o.oidcClientID, "oidc-client-id", "",
 		"OIDC client ID; the secret comes from $"+envOIDCClientSecret+".")
 	flag.StringVar(&o.oidcDisplayName, "oidc-display-name", "Single sign-on", "Name of the provider on the sign-in page.")
-	flag.StringVar(&o.oidcGroupsClaim, "oidc-groups-claim", "groups", "ID token claim with the user's groups.")
+	flag.StringVar(&o.oidcScopes, "oidc-scopes", "",
+		"Comma-separated scopes to ask for besides openid; empty asks for email and profile, and for the groups claim "+
+			"with --oidc-allowed-groups.")
+	flag.StringVar(&o.oidcGroupsClaim, "oidc-groups-claim", "groups",
+		"ID token claim with the user's groups, also as a dotted path.")
 	flag.StringVar(&o.oidcAllowedDomains, "oidc-allowed-domains", "",
 		"Comma-separated email domains that may sign up (verified emails only); empty allows all unless groups are set.")
 	flag.StringVar(&o.oidcAllowedGroups, "oidc-allowed-groups", "", "Comma-separated groups that may sign up.")
@@ -184,7 +189,7 @@ func run(o options, log *slog.Logger) error {
 		return err
 	}
 	for _, obj := range []client.Object{&idev1alpha1.WorkspaceTemplate{}, &idev1alpha1.ImageRepository{},
-		&idev1alpha1.WorkspaceBackup{}} {
+		&idev1alpha1.WorkspaceBackup{}, &idev1alpha1.PlatformSettings{}} {
 		if _, err := cl.GetCache().GetInformer(ctx, obj); err != nil {
 			return err
 		}
@@ -200,7 +205,7 @@ func run(o options, log *slog.Logger) error {
 	if !cl.GetCache().WaitForCacheSync(syncCtx) {
 		return errors.New("the Kubernetes cache did not sync")
 	}
-	store := &k8s.Store{Client: cl.GetClient(), SystemNamespace: o.systemNamespace,
+	store := &k8s.Store{Client: cl.GetClient(), Cache: cl.GetCache(), SystemNamespace: o.systemNamespace,
 		PasswordNamespace: o.passwordNamespace, PullSecretNamespace: o.pullSecretNamespace,
 		GitCredentialNamespace: o.gitCredentialNamespace, BackupCredentialNamespace: o.backupCredentialNamespace,
 		Defaults: defaults,
@@ -241,7 +246,7 @@ func run(o options, log *slog.Logger) error {
 		Handler: server.New(web.Dist(), log, server.WithAuth(svc),
 			server.WithRoutes(api.NewUsers(store, svc, log), api.NewWorkspaces(store, svc, hub, o.baseDomain, log),
 				api.NewGitCredentials(store, svc, log), api.NewBackups(store, svc, log), imageRepos,
-				api.NewSettings(store, svc, oidcCfg, log))),
+				api.NewSettings(store, svc, oidcCfg, o.baseDomain, log))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Open event streams would hold up the shutdown until its timeout.
@@ -254,7 +259,7 @@ func run(o options, log *slog.Logger) error {
 	for _, srv := range []*http.Server{appSrv, authzSrv} {
 		go func() { errCh <- srv.ListenAndServe() }()
 	}
-	log.Info("Starting web UI", "address", o.listenAddr, "authz", o.authzAddr, "oidc", oidcCfg != nil,
+	log.Info("Starting web UI", "address", o.listenAddr, "authz", o.authzAddr, "oidcFromHelm", oidcCfg != nil,
 		"version", version.Version, "commit", version.Commit)
 
 	select {
@@ -268,7 +273,7 @@ func run(o options, log *slog.Logger) error {
 	return errors.Join(appSrv.Shutdown(shutdownCtx), authzSrv.Shutdown(shutdownCtx))
 }
 
-// oidcConfig returns the OIDC settings, or nil when OIDC is off.
+// oidcConfig returns the OIDC settings of the Helm values, or nil without them.
 func oidcConfig(o options) (*auth.OIDCConfig, error) {
 	if o.oidcIssuer == "" {
 		return nil, nil
@@ -279,15 +284,18 @@ func oidcConfig(o options) (*auth.OIDCConfig, error) {
 	}
 	cfg := &auth.OIDCConfig{
 		Issuer: o.oidcIssuer, ClientID: o.oidcClientID, ClientSecret: secret,
-		DisplayName: o.oidcDisplayName, GroupsClaim: o.oidcGroupsClaim,
+		DisplayName: o.oidcDisplayName, Scopes: splitList(o.oidcScopes), GroupsClaim: o.oidcGroupsClaim,
 		AllowedDomains: splitList(strings.ToLower(o.oidcAllowedDomains)), AllowedGroups: splitList(o.oidcAllowedGroups),
 	}
 	if o.oidcCAFile != "" {
-		hc, err := caClient(o.oidcCAFile, 30*time.Second)
+		pem, err := os.ReadFile(o.oidcCAFile)
 		if err != nil {
 			return nil, fmt.Errorf("--oidc-ca-file: %w", err)
 		}
-		cfg.HTTPClient = hc
+		if !x509.NewCertPool().AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("--oidc-ca-file: %s holds no PEM certificate", o.oidcCAFile)
+		}
+		cfg.CACertificate = string(pem)
 	}
 	return cfg, nil
 }

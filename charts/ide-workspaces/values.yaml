@@ -135,8 +135,9 @@ webui:
     # "password" (at least 12 characters). Default empty: the web UI generates a password into the
     # Secret <release>-initial-admin; the chart notes show how to read it.
     existingSecret: ""
-  # Sign-in through an OpenID Connect provider (FP4-F-03); off while issuer is empty. Register the
-  # redirect URL https://app.<baseDomain>/auth/oidc/callback at the provider.
+  # Sign-in through an OpenID Connect provider (FP4-F-03); off while issuer is empty. Admins can also
+  # set it up on the Settings page, which then wins over these values (FP-17, ADR-0028). Register
+  # the redirect URL https://app.<baseDomain>/auth/oidc/callback at the provider.
   oidc:
     # Issuer URL; default empty (OIDC off).
     issuer: ""
@@ -148,7 +149,11 @@ webui:
       key: client-secret
     # Name of the provider on the sign-in button; default "Single sign-on".
     displayName: Single sign-on
-    # ID token claim with the user's groups, used for allowedGroups; default "groups".
+    # Scopes to ask for besides openid; default empty asks for email and profile, and with
+    # allowedGroups for the groups claim (FP17-F-03).
+    scopes: []
+    # ID token claim with the user's groups, used for allowedGroups; also a dotted path such as
+    # realm_access.roles; default "groups".
     groupsClaim: groups
     # Self sign-up (FP4-F-05): a new user needs a verified email address in one of these domains
     # or membership in one of these groups. Both empty (default) lets every user of the provider

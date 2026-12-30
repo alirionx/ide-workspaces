@@ -141,7 +141,7 @@ func (s *Service) handleAuthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, err := s.store.GetUser(r.Context(), cookie.User)
-	if err != nil || !sessionValid(user, cookie.IssuedAt) {
+	if err != nil || !s.sessionValid(r.Context(), user, cookie.IssuedAt) {
 		s.redirectToApp(w, r, host, path)
 		return
 	}
@@ -203,7 +203,7 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request, host, o
 		return
 	}
 	user, err := s.store.GetUser(r.Context(), token.User)
-	if err != nil || !sessionValid(user, token.IssuedAt) || !mayEnter(user, owner) {
+	if err != nil || !s.sessionValid(r.Context(), user, token.IssuedAt) || !mayEnter(user, owner) {
 		http.Error(w, "no access to this workspace", http.StatusForbidden)
 		return
 	}

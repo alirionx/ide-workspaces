@@ -3,8 +3,8 @@ import { test } from '@playwright/test';
 import { users } from './users';
 
 // kubectl with the kubeconfig of the test (make test-e2e sets KUBECONFIG). The flow of FP-12 uses it
-// for what a user would type into the workspace's terminal, and every flow for diagnostics after a
-// failure; it never changes cluster resources.
+// for what a user would type into the workspace's terminal, that of FP-17 for Dex and to clean up
+// after itself, and every flow for diagnostics after a failure.
 
 export function kubectl(...args: string[]): string {
   return execFileSync('kubectl', args, { encoding: 'utf8', timeout: 5 * 60_000 }).trim();

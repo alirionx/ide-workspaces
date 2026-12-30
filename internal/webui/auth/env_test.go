@@ -73,6 +73,12 @@ func newEnv(t *testing.T, oidcCfg *OIDCConfig, objs ...client.Object) *env {
 		WithStatusSubresource(&idev1alpha1.WorkspaceUser{}).
 		WithIndex(&idev1alpha1.WorkspaceUser{}, k8s.OIDCIdentityIndex, k8s.IndexOIDCIdentity).
 		Build()
+	return newReplica(t, oidcCfg, c)
+}
+
+// newReplica is a web UI on an existing cluster, such as a second replica of another env.
+func newReplica(t *testing.T, oidcCfg *OIDCConfig, c client.Client) *env {
+	t.Helper()
 	store := &k8s.Store{Client: c, SystemNamespace: testSystemNS}
 	svc, err := NewService(Config{BaseDomain: testBase, OIDC: oidcCfg}, store, testCodec(t),
 		slog.New(slog.DiscardHandler))

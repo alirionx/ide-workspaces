@@ -123,14 +123,16 @@ can issue a certificate for `*.<base domain>`, skip this step. Instead, set `tls
 ## 4. Register an OIDC client (optional)
 
 Users can be local, with a password managed in ide-workspaces, or come from an OpenID Connect
-provider such as Keycloak, Authentik, Entra ID or Google. Skip this step for local users only.
+provider such as Keycloak, Authentik, Entra ID or Google. Skip this step for local users only, or if
+an admin sets the provider up later on the Settings page, which needs no Helm values: see
+[Single sign-on in the UI](#single-sign-on-in-the-ui).
 
 At the provider, create a **confidential** client for the authorization code flow:
 
 | Setting | Value |
 | --- | --- |
 | Redirect URI | `https://app.<base domain>/auth/oidc/callback` (the only one) |
-| Scopes | `openid`, `email`, `profile`; also `groups` (or your groups claim) if you limit sign-up to groups |
+| Scopes | `openid`, `email`, `profile`; also `groups` (or your groups claim) if you limit sign-up to groups. `webui.oidc.scopes` sets others, e.g. for a provider without the scope `groups` |
 | PKCE | S256; ide-workspaces always sends a code challenge |
 | Email | The provider must send `email` and `email_verified`; unverified addresses cannot sign up |
 
@@ -429,6 +431,7 @@ The page **Settings**, for admins only, changes some Helm values without an upgr
 | Default limits per user | `userLimits` |
 | Blocked networks | `operator.egressBlockedCIDRs` |
 | Defaults of containers | `operator.limitRange` |
+| Single sign-on (OIDC) | `webui.oidc` |
 
 - **A value changed here wins over Helm**, also after an upgrade, until **Reset to the Helm value**.
   The page shows for each setting where its value comes from. With `kubectl`:
@@ -443,10 +446,68 @@ The page **Settings**, for admins only, changes some Helm values without an upgr
   address of the cloud (`169.254.169.254`), which may hand out credentials. The page therefore asks
   for a confirmation. The API server stays blocked in any case.
 - The defaults of containers hardly matter: workspaces and backups set their own resources.
-- OIDC is shown, but can be changed in the Helm values only. The client secret is never shown.
 - Every change is in the web UI's log ("Setting changed") with the admin, the old and the new value.
 
-Whoever takes over an admin account can open these networks. Keep the number of admins small.
+Whoever takes over an admin account can open these networks and send the sign-in to another
+provider. Keep the number of admins small.
+
+### Single sign-on in the UI
+
+An admin can set up the sign-in through an OpenID Connect provider without Helm (ADR-0028):
+
+1. Make sure that a **local** admin exists who can sign in with a password. This account undoes a
+   wrong setting.
+2. Under **Settings → Single sign-on (OIDC)**, copy the **redirect URI**. At the provider, register a
+   confidential client for the authorization code flow with this URI.
+3. Turn the switch on, enter the issuer and press **Test**. It shows what the provider offers, or why
+   it cannot be used.
+4. Enter client ID and client secret, and restrict who can sign up with email domains or groups.
+   Without a restriction, **every** user of the provider can. Save after the preview.
+5. The test cannot prove client ID, secret and redirect URI. Try a sign-in in a private window
+   while you stay signed in.
+
+Examples:
+
+| Provider | Issuer | Restricting the sign-up |
+| --- | --- | --- |
+| Keycloak | `https://<host>/realms/<realm>` | Email domains, for users with a verified email. For groups, add a mapper *Group Membership* with the claim name `groups` to the client, **Add to ID token** on and **Full group path** off, and enter `email` and `profile` as scopes, as Keycloak has no scope `groups` by itself. For realm roles, use the groups claim `realm_access.roles` and turn on **Add to ID token** in the mapper *realm roles* of the client scope `roles` |
+| Entra ID | `https://login.microsoftonline.com/<tenant ID>/v2.0` | Groups: add the groups claim under **Token configuration** and enter the **object IDs** of the groups, with `email` and `profile` as scopes. Email domains do not work, because Entra ID does not say whether an email is verified. Use your tenant's ID, not `common` |
+| Google | `https://accounts.google.com` | Email domains; Google sends no groups |
+| Dex | The `issuer` of its configuration, e.g. `https://dex.example.org` | Email domains or groups, depending on the connector |
+
+If a **private CA** signed the provider's certificate, enter that CA under **CA certificate**.
+
+What a change means for existing users:
+
+- **Turning it off** keeps the settings. Users of the provider are signed out of the app and their
+  workspaces and cannot sign in. Their workspaces, volumes and running programs stay, and turning it
+  on again brings everything back. An open terminal keeps its connection until it is closed, for at
+  most 12 hours; stop the workspace to cut it at once. Local users notice nothing.
+- **Another issuer** is another set of users. The users of the old one are signed out; at the new one
+  they sign up again and get a new, empty account. The client secret has to be entered again.
+- **Another client ID** at the same issuer keeps the accounts with most providers. Entra ID gives
+  each user another identity per client, so there they appear as new users.
+- Domains and groups are checked at the sign-up only. To lock an existing user out, disable the user
+  on the **Users** page.
+
+The preview names the users who are signed out.
+
+**Undoing a wrong setting:** sign in as the local admin and press **Reset to the Helm value**, or
+turn the switch off. Without a working admin, use `kubectl`; both take effect within seconds:
+
+```bash
+# Turn the sign-in through the provider off, and keep the settings:
+kubectl patch platformsettings default --type=merge -p '{"spec":{"oidc":{"enabled":false}}}'
+# Or go back to the Helm value:
+kubectl patch platformsettings default --type=merge -p '{"spec":{"oidc":null}}'
+```
+
+The client secret is in a Secret `oidc-client-<random>` in the namespace of the passwords
+(`ide-workspaces-passwords`) and is never shown again. A reset with `kubectl` leaves this Secret behind;
+the reset on the page removes it.
+
+The other way are the Helm values of [step 4](#4-register-an-oidc-client-optional), e.g. for a setup
+from Git. A setting saved on the page wins over them until it is reset.
 
 ## Docker in workspaces
 
@@ -899,13 +960,13 @@ Then:
 | --- | --- |
 | Certificate stays not ready | `kubectl -n ide-workspaces-system describe certificate,certificaterequest,order,challenge`: usually the token's permissions or zone, or a proxied DNS record |
 | `app.<base domain>` does not resolve or times out | The wildcard record and the Gateway address (`kubectl get gateway -A`); a load balancer that never got an address |
-| Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI |
+| Sign-in through OIDC fails | Web UI logs (`kubectl -n ide-workspaces-system logs deploy/ide-workspaces-webui`): issuer URL, client secret, the exact redirect URI. See [Single sign-on in the UI](#single-sign-on-in-the-ui) for undoing a change |
 | A workspace shows *No access* | Only the owner and admins may open a workspace. Disabled users cannot open any |
 | A port of a workspace does not open | The table in [Ports](#ports) |
 | A workspace stops by itself | Its idle timeout: the card shows the time and the stop, see [Stopping unused workspaces](#stopping-unused-workspaces) |
 | A card says that it is unknown when the workspace was last used | The operator cannot ask code-server. *Did not answer*: the NetworkPolicy `workspace-isolation` lacks the rule for the operator (flags `--operator-namespace` and `--operator-pod-labels`), or another policy blocks port 8080. *Does not contain its last use*: the image runs another version of code-server; build it on the current base image |
 | A workspace is *Failed* with "limit is …" (`LimitExceeded`) | The limits of its user, see [Limits per user](#limits-per-user). Stop another workspace, then restart this one to skip the wait for the next attempt |
-| A changed `userLimits`, `operator.egressBlockedCIDRs` or `operator.limitRange` has no effect | It was changed on the **Settings** page, which wins until it is reset, see [Settings in the UI](#settings-in-the-ui) |
+| A changed `userLimits`, `operator.egressBlockedCIDRs`, `operator.limitRange` or `webui.oidc` has no effect | It was changed on the **Settings** page, which wins until it is reset, see [Settings in the UI](#settings-in-the-ui) |
 | A backup target is *Failed* or a backup fails | The message on the **Account** or **Backups** page. *Does not answer* for a server at a private address: `backups.allowedCIDRs`; *certificate is not trusted*: the **CA certificate** of the target, or `backups.caSecret` for all users |
 | `docker: command not found` in a workspace with Docker | Its image builds on a base image older than the Docker support, such as `0.1.0`. Edit the image on the **Images** page: a newer **Base image** and a new version. After the build use it in the template, then **Update from the template** on the workspace |
 | A workspace never becomes ready | **Diagnostics** on its card: image pull errors, a full node, a StorageClass without a provisioner |

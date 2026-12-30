@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
@@ -71,7 +72,8 @@ type Config struct {
 	// ExtraOrigins are accepted in the Origin header besides https://app.<base domain>, e.g. the
 	// Vite dev server in development.
 	ExtraOrigins []string
-	// OIDC is nil when OIDC sign-in is off (FP4-F-03).
+	// OIDC is the provider of the Helm values, nil without one (FP4-F-03); the settings of the UI
+	// win over it (FP17-F-01).
 	OIDC *OIDCConfig
 }
 
@@ -93,7 +95,12 @@ type Service struct {
 	ipLimiter   *Limiter
 	userLimiter *Limiter
 	dummyHash   string
-	oidc        *oidcClient
+
+	// oidc is the provider that applies, built from oidcSettings, nil for the Helm values; read it
+	// with currentOIDC.
+	oidcMu       sync.Mutex
+	oidc         *oidcClient
+	oidcSettings *idev1alpha1.OIDCSettings
 }
 
 // NewService returns the authentication service.
@@ -112,9 +119,7 @@ func NewService(cfg Config, store *k8s.Store, codec *Codec, log *slog.Logger) (*
 		userLimiter: NewLimiter(userFailures, userWindow),
 		dummyHash:   dummyHash,
 	}
-	if cfg.OIDC != nil {
-		s.oidc = newOIDCClient(*cfg.OIDC, cfg.BaseDomain)
-	}
+	s.oidc = s.helmOIDC()
 	return s, nil
 }
 
@@ -150,11 +155,11 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 var errNoSession = errors.New("not signed in")
 
 // sessionValid reports whether a session, cookie or callback token issued at iat is still valid
-// for the user: the user is enabled, and the value was issued after sessionsValidAfter (FP4-F-11)
-// and not before the user was created, so a value of a deleted user does not carry over to a new
-// user of the same name (FP6-F-05).
-func sessionValid(user *idev1alpha1.WorkspaceUser, iat int64) bool {
-	if user.Spec.Disabled || iat < user.CreationTimestamp.Unix() {
+// for the user: the user is enabled, an OIDC user's provider is still in use (FP17-F-08), and the
+// value was issued after sessionsValidAfter (FP4-F-11) and not before the user was created, so a
+// value of a deleted user does not carry over to a new user of the same name (FP6-F-05).
+func (s *Service) sessionValid(ctx context.Context, user *idev1alpha1.WorkspaceUser, iat int64) bool {
+	if user.Spec.Disabled || iat < user.CreationTimestamp.Unix() || !s.providerAllows(ctx, user) {
 		return false
 	}
 	sva := user.Status.SessionsValidAfter
@@ -189,7 +194,7 @@ func (s *Service) session(r *http.Request) (Principal, error) {
 		}
 		return Principal{}, err
 	}
-	if !sessionValid(user, sess.IssuedAt) {
+	if !s.sessionValid(r.Context(), user, sess.IssuedAt) {
 		return Principal{}, errNoSession
 	}
 	return Principal{User: user, Session: sess}, nil

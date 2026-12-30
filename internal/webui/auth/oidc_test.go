@@ -60,7 +60,10 @@ type idpGrant struct {
 
 var b64 = base64.RawURLEncoding
 
-func newFakeIDP(t *testing.T) *fakeIDP {
+func newFakeIDP(t *testing.T) *fakeIDP { return startFakeIDP(t, httptest.NewServer) }
+
+// startFakeIDP starts the provider with plain HTTP or, like real ones, with TLS.
+func startFakeIDP(t *testing.T, start func(http.Handler) *httptest.Server) *fakeIDP {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -82,7 +85,7 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 		}}})
 	})
 	mux.HandleFunc("POST /token", p.handleToken)
-	p.srv = httptest.NewServer(mux)
+	p.srv = start(mux)
 	t.Cleanup(p.srv.Close)
 	return p
 }
@@ -149,6 +152,12 @@ func (p *fakeIDP) claims(subject string, extra map[string]any) map[string]any {
 // response of the callback. A nonce in claims replaces the one of the request.
 func (p *fakeIDP) signIn(e *env, claims map[string]any, next string) *httptest.ResponseRecorder {
 	p.t.Helper()
+	return e.serve(p.callback(e, claims, next))
+}
+
+// callback starts a sign-in and returns the request that comes back from the provider.
+func (p *fakeIDP) callback(e *env, claims map[string]any, next string) *http.Request {
+	p.t.Helper()
 	rec := e.serve(e.appRequest(http.MethodGet, "/auth/oidc/login?"+url.Values{"next": {next}}.Encode(), nil, ""))
 	if rec.Code != http.StatusFound {
 		p.t.Fatalf("login = %d: %s", rec.Code, rec.Body)
@@ -173,7 +182,7 @@ func (p *fakeIDP) signIn(e *env, claims map[string]any, next string) *httptest.R
 	p.grants[code] = idpGrant{claims: claims, challenge: q.Get("code_challenge")}
 	p.mu.Unlock()
 	cb := url.Values{"code": {code}, "state": {q.Get("state")}}
-	return e.serve(e.appRequest(http.MethodGet, "/auth/oidc/callback?"+cb.Encode(), nil, "", responseCookie(rec, CookieOIDC)))
+	return e.appRequest(http.MethodGet, "/auth/oidc/callback?"+cb.Encode(), nil, "", responseCookie(rec, CookieOIDC))
 }
 
 func TestOIDCCallback_FP4_F_03(t *testing.T) {
@@ -293,7 +302,7 @@ func TestOnboarding_FP4_F_04(t *testing.T) {
 		return requestCookie(CookieOnboarding, v)
 	}
 	newcomer := onboarding{Issuer: issuer, Subject: "new-sub", Email: "Alice.Smith@corp.test", DisplayName: "Alice Smith",
-		Next: "/workspaces"}
+		Next: "/workspaces", Client: issuer + "\n" + idpClientID}
 	cfg := &OIDCConfig{Issuer: issuer, ClientID: idpClientID}
 
 	t.Run("proposal avoids taken names", func(t *testing.T) {

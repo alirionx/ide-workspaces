@@ -50,10 +50,11 @@ rules:
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["workspacebackups"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
-  # Settings admins change in the UI (FP9-F-18, ADR-0027); read directly, not cached.
+  # Settings admins change in the UI (FP9-F-18, ADR-0027); watched, as every sign-in and workspace
+  # request depends on the OIDC settings in it (FP17-F-07).
   - apiGroups: ["ide.appscape.xyz"]
     resources: ["platformsettings"]
-    verbs: ["get", "create", "update"]
+    verbs: ["get", "list", "watch", "create", "update"]
   # Home volumes: retained ones are listed and deleted (ADR-0005); delete is checked in code.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
@@ -173,6 +174,9 @@ spec:
             - --oidc-issuer={{ $oidc.issuer }}
             - --oidc-client-id={{ required "webui.oidc.clientId is required with an issuer" $oidc.clientId }}
             - {{ printf "--oidc-display-name=%s" $oidc.displayName | quote }}
+            {{- with $oidc.scopes }}
+            - --oidc-scopes={{ join "," . }}
+            {{- end }}
             - --oidc-groups-claim={{ $oidc.groupsClaim }}
             - --oidc-allowed-domains={{ join "," $oidc.allowedDomains }}
             - --oidc-allowed-groups={{ join "," $oidc.allowedGroups }}

@@ -357,6 +357,13 @@
             "displayName": {
               "type": "string"
             },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\s,]+$"
+              }
+            },
             "groupsClaim": {
               "type": "string"
             },

@@ -201,11 +201,11 @@ func TestSessionsOfRecreatedUser(t *testing.T) {
 	e := newEnv(t, nil, standardObjects()...)
 	u := e.user("alice")
 	u.CreationTimestamp = metav1.NewTime(testNow.Add(time.Hour))
-	if sessionValid(u, testNow.Unix()) {
+	if e.svc.sessionValid(t.Context(), u, testNow.Unix()) {
 		t.Error("a session issued before the user was created is valid")
 	}
 	iat := e.svc.issuedAt(u)
-	if iat != u.CreationTimestamp.Unix() || !sessionValid(u, iat) {
+	if iat != u.CreationTimestamp.Unix() || !e.svc.sessionValid(t.Context(), u, iat) {
 		t.Errorf("issuedAt = %d, want the creation time %d and a valid session", iat, u.CreationTimestamp.Unix())
 	}
 }

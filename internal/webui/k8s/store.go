@@ -59,6 +59,8 @@ type Store struct {
 	// Client reads WorkspaceUsers and Workspaces from the cache and Secrets and volumes from the
 	// API server; it writes to the API server.
 	Client client.Client
+	// Cache reads the PlatformSettings for the checks of every request (FP17-F-07); nil uses Client.
+	Cache client.Reader
 	// SystemNamespace holds the keys and the initial admin's password.
 	SystemNamespace string
 	// PasswordNamespace holds the users' password Secrets, apart from the TLS key, DNS token and
@@ -93,8 +95,9 @@ func Scheme() (*runtime.Scheme, error) {
 
 // NewCluster returns the cache and client of the web UI; the caller starts it and waits for the
 // cache before serving. Users, workspaces and templates are cached. Secrets, volumes, pods, events,
-// StorageClasses and PlatformSettings are read from the API server: the web UI needs only a few of them, and a cache
-// would hold every one of them in the cluster in memory.
+// and StorageClasses are read from the API server: the web UI needs only a few of them, and a cache
+// would hold every one of them in the cluster in memory. PlatformSettings are read there too, so a
+// change counts at once; only the checks of every request read them from the cache (Store.Cache).
 func NewCluster(cfg *rest.Config) (cluster.Cluster, error) {
 	scheme, err := Scheme()
 	if err != nil {

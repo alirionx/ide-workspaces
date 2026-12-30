@@ -20,12 +20,10 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -37,72 +35,14 @@ import (
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 )
 
-// OIDCConfig configures sign-in through an OpenID Connect provider (FP4-F-03).
-type OIDCConfig struct {
-	Issuer       string
-	ClientID     string
-	ClientSecret string
-	// DisplayName is the provider's name on the sign-in button.
-	DisplayName string
-	// GroupsClaim names the ID token claim with the user's groups, used for AllowedGroups.
-	GroupsClaim string
-	// AllowedDomains and AllowedGroups restrict self sign-up (FP4-F-05): a new user needs a
-	// verified email in one of the domains or one of the groups; both empty allows everyone.
-	AllowedDomains []string
-	AllowedGroups  []string
-	// HTTPClient talks to the provider, e.g. with an extra CA; nil uses the default client.
-	HTTPClient *http.Client
-}
-
-// oidcClient discovers the provider lazily, so the web UI starts while the provider is down.
-type oidcClient struct {
-	cfg         OIDCConfig
-	redirectURL string
-
-	mu       sync.Mutex
-	provider *oidc.Provider
-}
-
-func newOIDCClient(cfg OIDCConfig, baseDomain string) *oidcClient {
-	return &oidcClient{cfg: cfg, redirectURL: schemeHTTPS + "://" + naming.AppHost(baseDomain) + "/auth/oidc/callback"}
-}
-
-func (c *oidcClient) context(ctx context.Context) context.Context {
-	if c.cfg.HTTPClient != nil {
-		return oidc.ClientContext(ctx, c.cfg.HTTPClient)
-	}
-	return ctx
-}
-
-// setup returns the OAuth2 configuration and the ID token verifier, discovering the provider on
-// first use.
-func (c *oidcClient) setup(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerifier, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.provider == nil {
-		p, err := oidc.NewProvider(c.context(ctx), c.cfg.Issuer)
-		if err != nil {
-			return nil, nil, fmt.Errorf("discovering the OIDC provider %s: %w", c.cfg.Issuer, err)
-		}
-		c.provider = p
-	}
-	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
-	if c.cfg.GroupsClaim != "" && len(c.cfg.AllowedGroups) > 0 {
-		scopes = append(scopes, c.cfg.GroupsClaim)
-	}
-	oauth := &oauth2.Config{
-		ClientID: c.cfg.ClientID, ClientSecret: c.cfg.ClientSecret, RedirectURL: c.redirectURL,
-		Endpoint: c.provider.Endpoint(), Scopes: scopes,
-	}
-	return oauth, c.provider.Verifier(&oidc.Config{ClientID: c.cfg.ClientID}), nil
-}
-
 // oidcState is kept in a short-lived cookie between the redirect to the provider and the callback.
 type oidcState struct {
 	State    string `json:"s"`
 	Nonce    string `json:"n"`
 	Verifier string `json:"v"`
 	Next     string `json:"next"`
+	// Client is the issuer and client the sign-in was started with (FP17-F-09).
+	Client string `json:"c"`
 }
 
 // onboarding is kept in a cookie until a new OIDC user has picked a username (FP4-F-04).
@@ -113,6 +53,8 @@ type onboarding struct {
 	DisplayName string `json:"name,omitempty"`
 	Preferred   string `json:"pref,omitempty"`
 	Next        string `json:"next"`
+	// Client is the issuer and client the sign-up was started with (FP17-F-09).
+	Client string `json:"c"`
 }
 
 func (s *Service) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
@@ -120,13 +62,18 @@ func (s *Service) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		next = "/"
 	}
-	oauth, _, err := s.oidc.setup(r.Context())
+	client := s.currentOIDC(r.Context())
+	if client == nil {
+		s.oidcOff(w)
+		return
+	}
+	_, oauth, _, err := client.setup(r.Context())
 	if err != nil {
 		s.log.Error("OIDC sign-in unavailable", "error", err)
 		s.page(w, http.StatusBadGateway, "Sign-in unavailable", "The identity provider cannot be reached; try again later.")
 		return
 	}
-	st := oidcState{Verifier: oauth2.GenerateVerifier(), Next: next}
+	st := oidcState{Verifier: oauth2.GenerateVerifier(), Next: next, Client: client.key()}
 	if st.State, err = RandomString(24); err == nil {
 		st.Nonce, err = RandomString(24)
 	}
@@ -151,7 +98,17 @@ type idClaims struct {
 	Preferred     string `json:"preferred_username"`
 }
 
+// oidcOff answers a sign-in while OIDC is off, e.g. from a sign-in page opened before.
+func (s *Service) oidcOff(w http.ResponseWriter) {
+	s.page(w, http.StatusNotFound, "Sign-in unavailable", "Signing in through an identity provider is turned off.")
+}
+
 func (s *Service) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	client := s.currentOIDC(r.Context())
+	if client == nil {
+		s.oidcOff(w)
+		return
+	}
 	q := r.URL.Query()
 	var st oidcState
 	c, err := r.Cookie(CookieOIDC)
@@ -161,13 +118,16 @@ func (s *Service) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clearCookie(w, CookieOIDC)
+	if st.Client != client.key() {
+		s.page(w, http.StatusBadRequest, "Sign-in expired", "The identity provider was changed in the meantime; please sign in again.")
+		return
+	}
 	if e := q.Get("error"); e != "" {
-		s.log.Info("OIDC provider refused the sign-in", "error", e)
+		s.log.Info("OIDC provider refused the sign-in", "error", cut(e))
 		s.page(w, http.StatusUnauthorized, "Sign-in refused", "The identity provider did not sign you in.")
 		return
 	}
-	ctx := s.oidc.context(r.Context())
-	oauth, verifier, err := s.oidc.setup(ctx)
+	ctx, oauth, verifier, err := client.setup(r.Context())
 	if err != nil {
 		s.log.Error("OIDC sign-in unavailable", "error", err)
 		s.page(w, http.StatusBadGateway, "Sign-in unavailable", "The identity provider cannot be reached; try again later.")
@@ -175,7 +135,7 @@ func (s *Service) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, err := oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(st.Verifier))
 	if err != nil {
-		s.log.Warn("OIDC code exchange failed", "error", err)
+		s.log.Warn("OIDC code exchange failed", "error", shortened(err))
 		s.page(w, http.StatusUnauthorized, "Sign-in failed", "The sign-in could not be completed; please try again.")
 		return
 	}
@@ -205,7 +165,7 @@ func (s *Service) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.signUpAllowed(claims, all) {
+	if !client.cfg.signUpAllowed(claims, all) {
 		s.log.Info("OIDC self sign-up refused", "issuer", idToken.Issuer, "subject", idToken.Subject)
 		s.page(w, http.StatusForbidden, "Sign-up not allowed",
 			"Your account is not allowed to sign up here. Ask an admin for access.")
@@ -213,7 +173,7 @@ func (s *Service) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := s.codec.Seal(PurposeOnboarding, onboarding{
 		Issuer: idToken.Issuer, Subject: idToken.Subject, Email: claims.Email,
-		DisplayName: claims.Name, Preferred: claims.Preferred, Next: st.Next,
+		DisplayName: claims.Name, Preferred: claims.Preferred, Next: st.Next, Client: st.Client,
 	}, s.now().Add(OnboardingTTL))
 	if err != nil {
 		s.page(w, http.StatusInternalServerError, "Error", "Something went wrong; try again.")
@@ -240,22 +200,38 @@ func (s *Service) finishOIDC(w http.ResponseWriter, r *http.Request, user *idev1
 
 // signUpAllowed checks the self sign-up restriction (FP4-F-05): a verified email in an allowed
 // domain, or membership in an allowed group. Without restrictions everyone may sign up.
-func (s *Service) signUpAllowed(claims idClaims, all map[string]any) bool {
-	cfg := s.oidc.cfg
-	if len(cfg.AllowedDomains) == 0 && len(cfg.AllowedGroups) == 0 {
+func (c *OIDCConfig) signUpAllowed(claims idClaims, all map[string]any) bool {
+	if len(c.AllowedDomains) == 0 && len(c.AllowedGroups) == 0 {
 		return true
 	}
 	if verified(claims.EmailVerified) {
-		if _, domain, ok := strings.Cut(strings.ToLower(claims.Email), "@"); ok && slices.Contains(cfg.AllowedDomains, domain) {
+		if _, domain, ok := strings.Cut(strings.ToLower(claims.Email), "@"); ok && slices.Contains(c.AllowedDomains, domain) {
 			return true
 		}
 	}
-	for _, g := range groups(all[cfg.GroupsClaim]) {
-		if slices.Contains(cfg.AllowedGroups, g) {
+	for _, g := range groups(claim(all, c.GroupsClaim)) {
+		if slices.Contains(c.AllowedGroups, g) {
 			return true
 		}
 	}
 	return false
+}
+
+// claim returns a claim by its exact name, such as Auth0's URL-like names, otherwise by a dotted path
+// such as Keycloak's realm_access.roles (FP17-F-03).
+func claim(all map[string]any, name string) any {
+	if v, ok := all[name]; ok {
+		return v
+	}
+	var v any = all
+	for part := range strings.SplitSeq(name, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[part]
+	}
+	return v
 }
 
 // verified reads email_verified, which some providers send as a string.
@@ -298,6 +274,10 @@ func (s *Service) onboardingState(r *http.Request) (onboarding, bool) {
 	var ob onboarding
 	c, err := r.Cookie(CookieOnboarding)
 	if err != nil || s.codec.Open(PurposeOnboarding, c.Value, s.now(), &ob) != nil {
+		return onboarding{}, false
+	}
+	// A sign-up for a provider that is off or replaced has expired (FP17-F-09).
+	if client := s.currentOIDC(r.Context()); client == nil || client.key() != ob.Client {
 		return onboarding{}, false
 	}
 	return ob, true

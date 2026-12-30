@@ -308,7 +308,7 @@ func TestSettingsAccess_FP9_F_22_F_25(t *testing.T) {
 	if got.Version != "" || got.UserLimits.Changed || len(got.EgressBlockedCIDRs.Value) != 2 || got.ContainerDefaults.Helm.CPU != "500m" {
 		t.Errorf("settings from Helm = %+v", got)
 	}
-	if !got.OIDC.Enabled || got.OIDC.Issuer != "https://idp.test" || got.OIDC.AllowedDomains[0] != "example.test" ||
+	if !got.OIDC.Value.Enabled || got.OIDC.Value.Issuer != "https://idp.test" || got.OIDC.Value.AllowedDomains[0] != "example.test" ||
 		strings.Contains(rec.Body.String(), "top-secret") {
 		t.Errorf("oidc = %s", rec.Body)
 	}
