@@ -93,6 +93,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-19** As an admin, I want to limit how many workspaces a user has and how much CPU, memory and storage they use in total, so nobody occupies the cluster alone; as a user, I want to see what I still have left.
 - **US-20** As an admin, I want to see the settings of the platform in the browser, and change the default limits and the networks workspaces must not reach, without a Helm upgrade.
 - **US-21** As an admin, I want to set up the sign-in with our identity provider in the browser and test the connection first, so I need no access to the cluster.
+- **US-22** As an admin or image maintainer, I want to search for Dev Container Features by name and see their options while I edit an image, so I need not look them up elsewhere.
 
 ## 4. Architecture and tech stack
 
@@ -495,8 +496,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-7 | Idle shutdown | FP-3, FP-5, FP-8 |
 | FP-9 | Limits per user and platform settings | FP-5, FP-8, FP-12, FP-14 |
 | FP-17 | OIDC in the UI | FP-4, FP-9 |
+| FP-18 | Feature search | FP-11, FP-12 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14, FP-16 and FP-17 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 to FP-18 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -733,7 +735,7 @@ Changing a template's image marks the workspaces using it with "Update available
 
 ### FP-11: Image management
 
-**Goal:** admins and image maintainers compose workspace images in the browser from the base image and Dev Container Features; the CI of a linked GitHub or Gitea repository builds them, and templates pin the result by digest, also for private registries (US-11). Stage 1 of the concept draft's image management; own components, the feature catalog search, the impact view and webhooks follow in FP-15 (ADR-0019).
+**Goal:** admins and image maintainers compose workspace images in the browser from the base image and Dev Container Features; the CI of a linked GitHub or Gitea repository builds them, and templates pin the result by digest, also for private registries (US-11). Stage 1 of the concept draft's image management; own components, the impact view and webhooks were dropped, the feature catalog search follows in FP-18 (ADR-0019, ADR-0029).
 
 The Git repository is the source of truth: every save is a commit to the linked branch, and the platform never builds images itself. The web UI reads files, build runs and digests live from the provider and the registry; nothing of it is stored in custom resources.
 
@@ -1206,6 +1208,54 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] The local admin can sign in with every setting.
 - [x] `make lint test` and the end-to-end tests pass; the documentation is complete.
 
+### FP-18: Feature search
+
+**Goal:** admins and image maintainers find Dev Container Features in the image dialog by name and see their options, instead of looking up IDs on containers.dev and typing them in (US-22, ADR-0029). Operator, custom resources, the build workflow and the image definition do not change.
+
+**Search**
+
+- **FP18-F-01** MUST offer **Search** next to **Add** in the Features section of the image dialog, for new and existing images. It searches ID, name, description and keywords; all entered words must occur, upper and lower case are the same.
+- **FP18-F-02** MUST show per hit the name, the ID, the description, the publisher, a link to the documentation, and whether it is official (`ghcr.io/devcontainers/features/`) or deprecated. The order is: official before others, matches in ID or name before those in the description only, deprecated last. At most 30 hits are shown, with the total number and the request to narrow the search.
+- **FP18-F-03** MUST add a chosen Feature as a row with its major version, e.g. `ghcr.io/devcontainers/features/node:2`, and no options. One that is already in the list, in any version, is marked and not added twice.
+- **FP18-F-04** MUST say in the dialog that Features run as root during the image build and that all but the official ones are third-party code.
+- **FP18-F-05** MUST mark a Feature that asks for `privileged`, capabilities, security options, mounts, an entrypoint, an init process or lifecycle commands, and name what does not take effect in workspaces. It can still be chosen.
+
+**Options**
+
+- **FP18-F-06** MUST show, for every row whose Feature is in the catalog, its options with description, proposals and default, also for typed-in, imported and existing Features. A click puts an option with its default into the JSON field and keeps what is there; invalid JSON is not changed.
+- **FP18-F-07** MUST say when the catalog has another major version than the row, because its options may differ.
+- **FP18-F-08** MUST NOT check IDs or options against the catalog when saving: Features outside it stay possible, and the build decides.
+
+**Catalog**
+
+- **FP18-F-09** MUST read the catalog in the web UI's backend from the chart value `imageManagement.featureIndexURL` (default `https://containers.dev/static/devcontainer-index.json`, `https` only); empty turns the search off and hides the button. It uses the CAs of `imageManagement.caSecret`. No search text is sent to the source.
+- **FP18-F-10** MUST load it on the first use and at most every 6 hours, once at a time per replica, with 15 seconds and 16 MiB as limits, and keep only the needed fields in memory. If a refresh fails, the old copy stays in use and the next attempt follows after a minute at the earliest.
+- **FP18-F-11** MUST skip entries it cannot read instead of failing, and treat all texts as untrusted: shown as plain text, links only with `http` or `https`, opened in a new tab without a referrer.
+- **FP18-F-12** MUST say in the search when the catalog cannot be loaded, with the reason (NF-10); typing in an ID and saving work as before.
+
+**Tests and documentation**
+
+- **FP18-F-13** MUST cover the catalog and the API with table-driven tests against a fake source (order, limits, broken entries, failed refresh, switched off, roles), and the dialog with Vitest. No test needs containers.dev.
+- **FP18-F-14** MUST document the search, the meaning of the marks, the outbound connection to `containers.dev`, and how to use a mirror or turn it off.
+
+**Not in this pack:** the other parts of the former FP-15 (own components, impact view, webhooks, GitHub App), a form generated from the options, a hint about newer major versions of Features in existing images, private catalogs with a sign-in.
+
+**REST API (admins and image maintainers)**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/features?q=` | Hits of the search with the total number, without options |
+| GET | `/api/features/info?id=` | One Feature with its options; 404 if the catalog does not have it |
+
+**Acceptance criteria**
+
+- [ ] An image maintainer searches for `node`, finds the official Feature first, adds it, takes the option `version` over with a click, changes it to `22` and saves; the image builds.
+- [ ] Opening an existing image shows the options of its Features; a Feature outside the catalog has none and can be saved.
+- [ ] `docker-in-docker` is marked with what does not take effect; a deprecated Feature is marked and comes last.
+- [ ] With the source unreachable, the search names the reason, and an image can be created with a typed-in ID; with an empty chart value the button is missing.
+- [ ] A user gets 403 on both routes; no search text leaves the installation.
+- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -1262,9 +1312,10 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-12: Developer extras.** Specified in section 6 (Docker inside workspaces, dotfiles, import of a `devcontainer.json` into an image).
 - **FP-13: Private Git repositories.** Specified in section 6 (Git credentials per user, ADR-0021).
 - **FP-14: Backups.** Specified in section 6 (restic to an S3 target per user, ADR-0022).
-- **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
+- **FP-15: Image components.** Dropped on 2026-12-30: no need for own components, an impact view, webhooks or the GitHub App; the catalog search became FP-18 (ADR-0029).
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
 - **FP-17: OIDC in the UI.** Done, see section 6 (ADR-0028).
+- **FP-18: Feature search.** Specified in section 6 (ADR-0029).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -1348,6 +1399,9 @@ These requirements apply to all feature packs and are checked in every pack.
 | Limits: retained volumes | Count towards the storage, and the UI names their share (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Order after FP-9 | FP-17 OIDC in the UI next. The user's choice (2026-12-30) |
 | OIDC in the UI | As in the user's project capi-navigator: one provider, discovery test before saving, preview, write-only secret, a switch that keeps the settings, local sign-in always on, turning it off ends the sessions of OIDC users (FP-17, ADR-0028, the user's choice 2026-12-30) |
+| FP-15 image components | Dropped; only the feature search is built, as FP-18. The rest comes back with a concrete need (ADR-0029, the user's choice 2026-12-30) |
+| Options of a Feature | Stay a JSON field, with the catalog's options as help below it and a click to take one over, instead of a generated form (FP-18, ADR-0029, the user's choice 2026-12-30) |
+| Features in the search | All of the public catalog, official ones first and marked, the others with their publisher (FP-18, ADR-0029, the user's choice 2026-12-30) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |
@@ -1362,8 +1416,8 @@ These requirements apply to all feature packs and are checked in every pack.
 | `/dev/net/tun` for the Docker sidecar | From a device plugin as an extended resource instead of a `hostPath` volume, which real nodes refuse to ID-map; the chart can install generic-device-plugin (FP-12, ADR-0020, the user's choice 2026-12-22) |
 | Devcontainer support | First dropped from FP-12, as FP-11 covers Dev Container Features; then, on the same day, narrowed to an import of a `devcontainer.json` into an image of FP-11. Workspaces do not evaluate a project's `devcontainer.json` (FP-12, 2026-12-10) |
 | Devcontainer import | Pasted or uploaded and read in the browser, no fetching of URLs by the web UI (no SSRF); features and name are taken, the base image stays ours and the imported image is a hint; the rest is listed as not imported (FP12-F-09, 2026-12-10) |
-| Image management stages | Stage 1 (FP-11): link repositories, bootstrap the workflow, edit images from the base image and Dev Container Features, build status, rebuild, use in templates, pull secrets; stage 2 (FP-15): own components, catalog search, impact view, webhooks, GitHub App (ADR-0019, 2026-12-09) |
-| Git providers in FP-11 | GitHub with a fine-grained PAT and Gitea with an access token, behind one interface; the GitHub App follows in FP-15 (ADR-0019, 2026-12-09) |
+| Image management stages | Stage 1 (FP-11): link repositories, bootstrap the workflow, edit images from the base image and Dev Container Features, build status, rebuild, use in templates, pull secrets; stage 2 (FP-15): own components, catalog search, impact view, webhooks, GitHub App (ADR-0019, 2026-12-09); stage 2 dropped except for the search (ADR-0029, 2026-12-30) |
+| Git providers in FP-11 | GitHub with a fine-grained PAT and Gitea with an access token, behind one interface (ADR-0019, 2026-12-09); the GitHub App was dropped with FP-15 (ADR-0029, 2026-12-30) |
 | Build status | The web UI polls the provider's Actions API on demand instead of receiving webhooks, so it works on kind and behind firewalls (ADR-0019, 2026-12-09) |
 | Repository tokens | Entered in the UI and stored by the web UI as Secrets in the password namespace, never returned (ADR-0019, 2026-12-09) |
 | Private images | Supported in FP-11: pull credentials per image repository, copied by the operator into the user namespaces that need them (ADR-0019, 2026-12-09) |

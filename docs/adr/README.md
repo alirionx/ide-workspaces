@@ -22,7 +22,7 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0016](0016-dependency-updates-with-local-scripts.md) | Dependency updates with local scripts instead of the Renovate app | accepted |
 | [0017](0017-administration-of-workspaces-and-templates.md) | Administration of workspaces and templates | accepted |
 | [0018](0018-early-failure-of-workspace-pods.md) | Early failure of workspace pods | accepted |
-| [0019](0019-image-management-stage-1.md) | Image management, stage 1 | accepted |
+| [0019](0019-image-management-stage-1.md) | Image management, stage 1 | accepted, stage 2 dropped (ADR-0029) |
 | [0020](0020-docker-in-workspaces-with-a-rootless-sidecar.md) | Docker inside workspaces with a rootless sidecar | accepted |
 | [0021](0021-git-credentials-per-user.md) | Git credentials per user | accepted |
 | [0022](0022-backups-with-restic.md) | Backups of home volumes with restic | accepted |
@@ -32,3 +32,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0026](0026-limits-per-user.md) | Limits per user | accepted |
 | [0027](0027-platform-settings-in-the-ui.md) | Platform settings in the UI | accepted |
 | [0028](0028-oidc-settings-in-the-ui.md) | OIDC settings in the UI | accepted |
+| [0029](0029-feature-search-instead-of-image-components.md) | Feature search instead of image components | accepted |

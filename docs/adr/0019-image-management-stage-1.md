@@ -1,6 +1,6 @@
 # ADR-0019: Image management, stage 1
 
-- Status: accepted
+- Status: accepted; stage 2 (FP-15) dropped, see ADR-0029
 - Date: 2026-12-09
 - Pack: FP-11
 - Refines: the concept draft's image management and its decisions of 2026-12-04; hard rule 2
