@@ -94,6 +94,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-20** As an admin, I want to see the settings of the platform in the browser, and change the default limits and the networks workspaces must not reach, without a Helm upgrade.
 - **US-21** As an admin, I want to set up the sign-in with our identity provider in the browser and test the connection first, so I need no access to the cluster.
 - **US-22** As an admin or image maintainer, I want to search for Dev Container Features by name and see their options while I edit an image, so I need not look them up elsewhere.
+- **US-23** As an admin or image maintainer, I want to put command-line tools such as `clusterctl`, `oc` or `cf` into a workspace image, so DevOps engineers have them at once and need not download them into every home.
 
 ## 4. Architecture and tech stack
 
@@ -471,6 +472,7 @@ status:
 - Tools per template: git, curl, a language toolchain, kubectl/helm as needed; extensions preinstalled at build time.
 - From FP-11, further images are composed in a linked Git repository from this base image and Dev Container Features, and built by that repository's CI; they keep the base image's user, entrypoint and code-server.
 - From FP-16, such an image may carry VS Code extensions, as built-in extensions of code-server, and default editor settings. Both stay outside the home volume (ADR-0023).
+- From FP-19, such an image may carry command-line tools under `/opt/ide-tools`, linked into `/usr/local/bin` (ADR-0030).
 - From FP-10, `localhost` prefers IPv4 in the base image, so code-server reaches dev servers that listen on `localhost` only (ADR-0024).
 
 ## 6. Feature packs
@@ -496,9 +498,10 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-7 | Idle shutdown | FP-3, FP-5, FP-8 |
 | FP-9 | Limits per user and platform settings | FP-5, FP-8, FP-12, FP-14 |
 | FP-17 | OIDC in the UI | FP-4, FP-9 |
+| FP-19 | Command-line tools in images | FP-11, FP-16 |
 | FP-18 | Feature search | FP-11, FP-12 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 to FP-18 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 to FP-19 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -1208,6 +1211,66 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] The local admin can sign in with every setting.
 - [x] `make lint test` and the end-to-end tests pass; the documentation is complete.
 
+### FP-19: Command-line tools in images
+
+**Goal:** admins and image maintainers put command-line tools such as `clusterctl`, `oc`, `cf`, `kubectl` or `helm` into an image from a searchable list, so every workspace of that image has them in the terminal at the first start (US-23, ADR-0030). They are outside the home volume, need no storage there and are not in the backups. Operator, custom resources and running workspaces do not change.
+
+**Image definition**
+
+- **FP19-F-01** MUST store the tools in `customizations.ide-workspaces.tools` of `images/<name>/devcontainer.json`, a list of at most 50 entries in one of three forms:
+  - from the list: `{"name": "oc", "version": "4.20"}`;
+  - from the releases of a public GitHub repository: `{"name": "tkn", "github": "tektoncd/cli", "version": "0.47.1"}`;
+  - from a URL: `{"name": "acme", "url": "https://...", "sha256": "..."}`, a program or an archive with it; the checksum is required.
+- **FP19-F-02** MUST accept as version nothing (the newest release), a prefix such as `4.20` (the newest one of it) or an exact version. No name may occur twice.
+- **FP19-F-03** MUST check every field against a narrow pattern, in the web UI (`422` naming the entry) and again in the build: no white space, quotes, braces or other characters with a meaning in shell, TOML or mise templates; URLs with `https` only and without credentials.
+
+**Dialog**
+
+- **FP19-F-04** MUST offer a section **Command-line tools** in the image dialog with search, add and remove. The search covers name, aliases, programs and description, so `cluster api` finds `clusterctl` and `tofu` finds `opentofu`; matches in the name come first.
+- **FP19-F-05** MUST offer **Own source** for the two other forms, with help text and an example each. It says that the download runs in every workspace of the image and that only trusted sources belong there.
+- **FP19-F-06** MUST say that no version means the newest at build time, that an update needs a new image version, that each tool adds up to more than 100 MB to the image, and that languages and tools that are not ready-made programs (e.g. Ansible, Azure CLI) are added as Features.
+- **FP19-F-07** MUST take the tools over when a `devcontainer.json` with them is imported (extends FP12-F-09), and show them in the preview like the rest of the file.
+
+**List of tools**
+
+- **FP19-F-08** MUST ship the list with the web UI, generated by a script from the registry of the mise version pinned in `versions.yaml`: only tools with a ready-made program (backends `aqua`, `github`, `gitlab`, `http`), with name, aliases, programs and description. A test fails when the list and the pinned version do not match. The web UI needs no outbound connection for it.
+- **FP19-F-09** MUST refuse a name that is not in the list with `422`. An existing image with a name that a newer list no longer has can be opened, and the entry is marked.
+
+**Build**
+
+- **FP19-F-10** MUST install the tools in the layer of FP16-F-06, after the Dev Containers CLI and before anything is pushed, with the pinned mise, whose SHA-256 checksum is checked first. Only the backends of FP19-F-08 are switched on, and reporting to the mise project is switched off.
+- **FP19-F-11** MUST put the programs into `/opt/ide-tools`, owned by root and readable by all, and link them into `/usr/local/bin`. mise, its cache, downloads and configuration do not stay in the image, and nothing is written to the home skeleton.
+- **FP19-F-12** MUST give a program named like a tool of the list to that tool, also over one from another tool or a Feature (`oc` brings an own `kubectl`); otherwise the first tool of the list wins. Programs of the platform (`ide-entrypoint`, `docker`, `code-server`) are never replaced; a tool that would do so fails the build.
+- **FP19-F-13** MUST fail the build with a message naming the tool when it, its version or its program for the architecture is missing, or a checksum is wrong; no tag is pushed. The log lists every tool with its resolved version.
+- **FP19-F-14** MUST use the workflow's `GITHUB_TOKEN` for the downloads on GitHub against the limit for anonymous requests, as a build secret that does not end up in the image or its history.
+- **FP19-F-15** SHOULD install the bash completions of tools that offer them.
+- **FP19-F-16** MUST build images without tools as before. An outdated build workflow and README are updated before saving (FP16-F-09).
+
+**Tests and documentation**
+
+- **FP19-F-17** MUST cover the definition, the workflow and the README with golden files, the API with table-driven tests including attempts to inject shell or template code, the dialog and the import with Vitest; and provide a script that runs the install step against the local base image and checks the programs, their precedence, ownership and that nothing else is left behind.
+- **FP19-F-18** MUST document for image maintainers how to add, pin and update tools and own sources, and what belongs into Features instead; for users that an own version in the home stays possible; for admins what the runner downloads from where, and how to update mise.
+
+**Not in this pack:** tools chosen by users in a running workspace, private GitHub repositories and downloads with a sign-in, a list of the available versions in the dialog, a hint about newer versions of tools in existing images, Debian packages.
+
+**REST API (admins and image maintainers)**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/image-tools` | The list of tools with aliases, programs and description |
+| POST, PUT | `/api/image-repos/{repo}/images`, `/api/image-repos/{repo}/images/{image}` | Additionally accept `tools` |
+
+**Acceptance criteria**
+
+- [ ] An image maintainer finds `clusterctl`, `oc` and `cf` in the dialog, adds them, `oc` with version `4.20`, and saves; the builds in GitHub and in the local Gitea push the image.
+- [ ] In a new workspace of that image `clusterctl version`, `oc version --client` and `cf version` run in the terminal at the first start; the home holds nothing of them.
+- [ ] With `oc` and `kubectl` 1.37 in one image, `kubectl version --client` shows 1.37, whatever their order.
+- [ ] A tool from a GitHub repository and one from a URL with checksum work; a wrong checksum and an unknown version each fail the build with the name of the tool, and no tag is pushed.
+- [ ] Entries with shell or template code are refused by the web UI and, in a file edited by hand, by the build, without running anything.
+- [ ] A repository linked before FP-19 gets the new workflow with the first save; images without tools build as before.
+- [ ] A user gets 403 on the new route.
+- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+
 ### FP-18: Feature search
 
 **Goal:** admins and image maintainers find Dev Container Features in the image dialog by name and see their options, instead of looking up IDs on containers.dev and typing them in (US-22, ADR-0029). Operator, custom resources, the build workflow and the image definition do not change.
@@ -1316,6 +1379,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
 - **FP-17: OIDC in the UI.** Done, see section 6 (ADR-0028).
 - **FP-18: Feature search.** Specified in section 6 (ADR-0029).
+- **FP-19: Command-line tools in images.** Specified in section 6 (ADR-0030); comes before FP-18.
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -1399,9 +1463,11 @@ These requirements apply to all feature packs and are checked in every pack.
 | Limits: retained volumes | Count towards the storage, and the UI names their share (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Order after FP-9 | FP-17 OIDC in the UI next. The user's choice (2026-12-30) |
 | OIDC in the UI | As in the user's project capi-navigator: one provider, discovery test before saving, preview, write-only secret, a switch that keeps the settings, local sign-in always on, turning it off ends the sessions of OIDC users (FP-17, ADR-0028, the user's choice 2026-12-30) |
+| Order after FP-17 | FP-19 command-line tools in images, then FP-18 feature search. The user's choice (2026-12-30) |
 | FP-15 image components | Dropped; only the feature search is built, as FP-18. The rest comes back with a concrete need (ADR-0029, the user's choice 2026-12-30) |
 | Options of a Feature | Stay a JSON field, with the catalog's options as help below it and a click to take one over, instead of a generated form (FP-18, ADR-0029, the user's choice 2026-12-30) |
 | Features in the search | All of the public catalog, official ones first and marked, the others with their publisher (FP-18, ADR-0029, the user's choice 2026-12-30) |
+| Command-line tools | Chosen from a list in the image dialog and installed with mise in the image's build, for DevOps engineers as a main audience; own sources from GitHub releases or a URL with checksum; maintained by admins and image maintainers, not per user (FP-19, ADR-0030, the user's choice 2026-12-30) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |

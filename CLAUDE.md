@@ -49,6 +49,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-7 | Idle shutdown (ADR-0025) | done |
 | FP-9 | Limits per user and platform settings (ADR-0026, ADR-0027) | done |
 | FP-17 | OIDC in the UI (ADR-0028) | done |
+| FP-19 | Command-line tools in images (ADR-0030), before FP-18 | specified |
 | FP-18 | Feature search in the image dialog (ADR-0029) | specified |
 
 Release 0.1.0 = FP-0 to FP-6. FP-15 (image components) was dropped (ADR-0029). Outlook in section 8 of the requirements.
