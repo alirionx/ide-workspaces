@@ -1121,7 +1121,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] With a default of two workspaces the third is refused with a clear message, in the UI and with `kubectl`; an exception for one user allows it at once.
 - [x] A user at the CPU limit cannot start another workspace, sees why, stops one and can then start the other. A workspace with Docker counts with its sidecar.
 - [x] A user at the CPU and memory limits can still back up. A restore creates a new workspace and needs room for it like any other.
-- [ ] Storage: creating and growing beyond the limit is refused; a retained volume counts, and deleting it frees its share (all tried on kind except growing, which its StorageClass cannot do: to be tried on RKE2).
+- [x] Storage: creating and growing beyond the limit is refused; a retained volume counts, and deleting it frees its share (tried on kind; growing, which kind's StorageClass cannot do, on RKE2 on 2026-12-30).
 - [x] Lowering a limit below the use stops nothing. A restart is refused beforehand with the reason, so the workspace keeps running.
 - [x] An admin who creates or starts a workspace for a user is held to that user's limits.
 - [x] A pod that a quota refuses shows the reason on the card.
