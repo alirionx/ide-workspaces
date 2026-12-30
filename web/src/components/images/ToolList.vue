@@ -13,6 +13,8 @@ const list = ref<ListedTool[] | null>(null);
 const listError = ref('');
 const search = ref('');
 const selected = ref<ListedTool | null>(null);
+// Long descriptions would make the menu wider than the dialog (its width without the padding).
+const fieldWidth = 852;
 
 const hits = computed(() =>
   searchTools(list.value ?? [], search.value).filter(
@@ -108,6 +110,7 @@ function about(tool: ListedTool | undefined): string {
       :error-messages="listError"
       :hide-details="listError === ''"
       no-data-text="No tool found; use an own source."
+      :menu-props="{ maxWidth: fieldWidth }"
       class="mb-3"
       data-testid="tool-search"
       @update:model-value="add"

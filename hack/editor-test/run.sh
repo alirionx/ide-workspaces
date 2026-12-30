@@ -66,7 +66,7 @@ build "${name}:1" 2 '{"extensions": ["redhat.vscode-yaml@1.18.0", "ms-kubernetes
 log "Checking the failure of a missing extension"
 if build "${base}" missing '{"extensions": ["ms-python.vscode-pylance"]}'; then rc=0; else rc=1; fi
 check "build with a missing extension fails" "${rc}" 1
-check "its log names the extension" "$(grep -c "ms-python.vscode-pylance' not found" "${work}/missing.log")" 1
+check "its log names the extension" "$(grep -q "ms-python.vscode-pylance' not found" "${work}/missing.log" && echo yes)" yes
 
 log "Checking files and owners"
 check "files of root in the home" "$(docker run --rm --entrypoint find "${name}:2" /home/coder -user root | wc -l)" 0

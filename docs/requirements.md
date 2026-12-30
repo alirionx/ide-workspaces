@@ -1262,14 +1262,14 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] An image maintainer finds `clusterctl`, `oc` and `cf` in the dialog, adds them, `oc` with version `4.20`, and saves; the builds in GitHub and in the local Gitea push the image.
-- [ ] In a new workspace of that image `clusterctl version`, `oc version --client` and `cf version` run in the terminal at the first start; the home holds nothing of them.
-- [ ] With `oc` and `kubectl` 1.37 in one image, `kubectl version --client` shows 1.37, whatever their order.
-- [ ] A tool from a GitHub repository and one from a URL with checksum work; a wrong checksum and an unknown version each fail the build with the name of the tool, and no tag is pushed.
-- [ ] Entries with shell or template code are refused by the web UI and, in a file edited by hand, by the build, without running anything.
-- [ ] A repository linked before FP-19 gets the new workflow with the first save; images without tools build as before.
-- [ ] A user gets 403 on the new route.
-- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+- [x] An image maintainer finds `clusterctl`, `oc` and `cf` in the dialog, adds them, `oc` with version `4.20`, and saves; the builds in GitHub and in the local Gitea push the image (2026-12-30).
+- [x] In a new workspace of that image `clusterctl version`, `oc version --client` and `cf version` run in the terminal at the first start; the home holds nothing of them.
+- [x] With `oc` and `kubectl` 1.37 in one image, `kubectl version --client` shows 1.37, whatever their order.
+- [x] A tool from a GitHub repository and one from a URL with checksum work; a wrong checksum and an unknown version each fail the build with the name of the tool, and no tag is pushed.
+- [x] Entries with shell or template code are refused by the web UI and, in a file edited by hand, by the build, without running anything.
+- [x] A repository linked before FP-19 gets the new workflow with the first save; images without tools build as before.
+- [x] A user gets 403 on the new route.
+- [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ### FP-18: Feature search
 
@@ -1379,7 +1379,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
 - **FP-17: OIDC in the UI.** Done, see section 6 (ADR-0028).
 - **FP-18: Feature search.** Specified in section 6 (ADR-0029).
-- **FP-19: Command-line tools in images.** Specified in section 6 (ADR-0030); comes before FP-18.
+- **FP-19: Command-line tools in images.** Done, see section 6 (ADR-0030).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
