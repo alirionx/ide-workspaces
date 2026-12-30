@@ -42,7 +42,7 @@ test('a user works within the limits an admin sets', async ({ browser, baseURL }
     await adminPage.locator('.v-overlay--active .v-list-item', { hasText: 'Edit' }).click();
     await adminPage.getByTestId('limits-own').locator('input').check();
     await adminPage.getByTestId('limit-workspaces').locator('input').fill('2');
-    // The dialog starts with the default of the cluster, whatever it is; "4" alone has no unit.
+    // "4" alone has no unit. The fields start empty: hack/e2e-users sets no limits.
     const memory = adminPage.getByTestId('limit-memory');
     await memory.locator('input').fill('4');
     await expect(memory).toContainText('Add a unit, e.g. 4Gi');

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { newPage, openWorkspace, signIn, startTimeout } from './helpers';
-import { dumpOnFailure } from './kube';
+import { dumpOnFailure, kubectl } from './kube';
 import { templateName, users } from './users';
 
 // The administration (FP8-F-10): the chart's templates are read-only; an admin creates a template,
@@ -49,6 +49,13 @@ test('an admin manages templates and the workspaces of other users', async ({
   });
 
   await test.step('create a workspace from it for another user', async () => {
+    // The dialog offers only users whose namespace is ready, which takes a moment for a new one.
+    kubectl(
+      'wait',
+      `workspaceuser/${owner.username}`,
+      '--for=condition=NamespaceReady',
+      '--timeout=2m',
+    );
     await page.getByRole('link', { name: 'All workspaces' }).click();
     await expect(page.getByTestId('stream-state')).toHaveText('Live');
     await page.getByTestId('new').click();

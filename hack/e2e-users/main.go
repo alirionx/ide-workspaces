@@ -157,6 +157,8 @@ func create(ctx context.Context, store *k8s.Store, arg string) (Credentials, err
 			Auth: idev1alpha1.UserAuth{Type: idev1alpha1.AuthLocal, Local: &idev1alpha1.LocalAuth{
 				PasswordSecretRef: idev1alpha1.SecretReference{Name: naming.PasswordSecretName(name)},
 			}},
+			// No limits, whatever the default of the cluster is (FP-9).
+			Limits: &idev1alpha1.UserLimits{},
 		},
 	}
 	if err := store.CreateUser(ctx, user); err != nil {
