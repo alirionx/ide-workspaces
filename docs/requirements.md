@@ -92,6 +92,7 @@ Roles are stored only in the app (ADR-0003); OIDC groups do not grant roles.
 - **US-18** As a user or admin, I want workspaces nobody uses to stop on their own, so they do not occupy CPU and memory, and to start them again with one click.
 - **US-19** As an admin, I want to limit how many workspaces a user has and how much CPU, memory and storage they use in total, so nobody occupies the cluster alone; as a user, I want to see what I still have left.
 - **US-20** As an admin, I want to see the settings of the platform in the browser, and change the default limits and the networks workspaces must not reach, without a Helm upgrade.
+- **US-21** As an admin, I want to set up the sign-in with our identity provider in the browser and test the connection first, so I need no access to the cluster.
 
 ## 4. Architecture and tech stack
 
@@ -174,6 +175,7 @@ The web UI writes only `WorkspaceUser`, `Workspace`, from FP-8 `WorkspaceTemplat
 | Git credentials | Secret `user-<username>-git` in the Git credential namespace `<release>-git-credentials`, copied as `ws-git-credentials` into the user namespace by the operator (FP-13, ADR-0021) |
 | Backup targets | Secret `user-<username>-backup` in the backup credential namespace `<release>-backup-credentials`, copied as `ws-backup-credentials` into the user namespace by the operator (FP-14, ADR-0022) |
 | Settings changed in the UI | `PlatformSettings` `default` (cluster-scoped, FP-9, ADR-0027) |
+| OIDC client secret | A Secret of the release namespace named in the Helm values, or, set in the UI, Secret `oidc-client-<random>` in the password namespace (FP-17, ADR-0028) |
 | Workspaces | `Workspace` in the user namespace |
 | Backups | `WorkspaceBackup` in the user namespace; the data as restic snapshots in the user's S3 bucket (FP-14, ADR-0022) |
 | Home directories | PVC `ws-<name>-home` in the user namespace |
@@ -223,7 +225,7 @@ A cookie that leaks from a workspace pod (the user controls everything on port 8
 
 | ServiceAccount | Permissions |
 | --- | --- |
-| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords and, from FP-11, repository tokens) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); from FP-9 `platformsettings`: get, list, watch, create, update, patch; and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
+| Web UI | `workspaceusers` and its status: all verbs; `workspaces`: all verbs in all namespaces; `workspacetemplates`: read, and from FP-8 create, update, patch and delete (not those of the chart, checked in code, ADR-0017); `imagerepositories`: all verbs (FP-11); `workspacebackups`: all verbs except update (FP-14); Secrets: read and write in the password namespace (passwords, from FP-11 repository tokens and from FP-17 the OIDC client secret) and in the pull-secret namespace; from FP-13 get, create, update and delete in the Git credential namespace (ADR-0021) and from FP-14 in the backup credential namespace (ADR-0022); from FP-9 `platformsettings`: get, list, watch, create, update, patch; and in the system namespace read `<release>-keys` and the initial admin's Secret by name plus create (ADR-0014); Pods, Pod logs, Events, PVCs, StorageClasses: read; PVCs: delete (only retained volumes, checked in code, ADR-0005). No rights on Namespaces, NetworkPolicies, Deployments or Routes |
 | Operator | Namespaces, NetworkPolicies, LimitRanges and, from FP-9, ResourceQuotas: manage; PVCs, Deployments, Services, HTTPRoutes in user namespaces: manage (granted cluster-wide, ADR-0015); StorageClasses: read (volume expansion, FP2-F-10); EndpointSlices in `default`: read (API server addresses, FP3-F-06); Pods: read (early failure, ADR-0018); Secrets: manage, to read the pull Secrets in the pull-secret namespace and the Git credential Secrets in the Git credential namespace and to manage the copies `ws-pull-<name>` and `ws-git-credentials` in user namespaces (granted cluster-wide, its cache holds only these, FP-11, FP-13, ADR-0019, ADR-0021), likewise the backup targets and `ws-backup-credentials` (FP-14, ADR-0022); Jobs in user namespaces: manage, and `workspacebackups`: also create and delete, for scheduled and imported backups and the retention (FP-14); custom resources: read, patch (finalizers only, and from FP-7 `spec.running: false` of idle workspaces, ADR-0025), update status and finalizers; Events (`events.k8s.io`): create and patch; Leases and Events in the system namespace (leader election) |
 | Workspace pods | No ServiceAccount token mounted |
 
@@ -388,6 +390,18 @@ spec:
   containerDefaults:           # optional: replaces the Helm value operator.limitRange as a whole
     cpu: 500m
     memory: 512Mi
+  oidc:                        # from FP-17, optional: replaces the Helm value webui.oidc as a whole (ADR-0028)
+    enabled: true              # false turns OIDC off and keeps the settings
+    issuer: https://login.example.org/realms/main
+    clientID: ide-workspaces
+    clientSecretRef:           # Secret in the password namespace, key client-secret
+      name: oidc-client-x7k2p
+    displayName: Example SSO   # "Sign in with ..."
+    scopes: []                 # empty: openid email profile, plus the groups claim if needed
+    groupsClaim: groups
+    allowedDomains: [example.org]
+    allowedGroups: []
+    caCertificate: ""          # optional: PEM of a private CA
 ```
 
 ### WorkspaceBackup (namespaced, FP-14)
@@ -480,8 +494,9 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-10 | Port forwarding for dev servers | FP-4, FP-5 |
 | FP-7 | Idle shutdown | FP-3, FP-5, FP-8 |
 | FP-9 | Limits per user and platform settings | FP-5, FP-8, FP-12, FP-14 |
+| FP-17 | OIDC in the UI | FP-4, FP-9 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 are specified below, the further packs are in the outlook.
+After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14, FP-16 and FP-17 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
@@ -1131,6 +1146,66 @@ The Git repository is the source of truth: every save is a commit to the linked 
 - [x] The page shows OIDC without the client secret; users who are not admins get `403`.
 - [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
+### FP-17: OIDC in the UI
+
+**Goal:** an admin sets up the sign-in with an OpenID Connect provider on the **Settings** page, without access to the cluster or a Helm upgrade (US-21, ADR-0028). It works as in the user's project capi-navigator. Installations that set OIDC with Helm keep working unchanged.
+
+**Settings**
+
+- **FP17-F-01** MUST add the block `oidc` to `PlatformSettings` as in section 5: `enabled`, `issuer` (`https` only), `clientID`, `clientSecretRef`, `displayName`, `scopes`, `groupsClaim`, `allowedDomains`, `allowedGroups` and `caCertificate` (PEM). It replaces the Helm value `webui.oidc` as a whole; without it the Helm value applies. With `enabled: true`, CEL requires issuer, client ID and secret reference.
+- **FP17-F-02** MUST let admins turn OIDC off without losing the settings, also when it comes from Helm.
+- **FP17-F-03** MUST make the scopes configurable, here and as the Helm value `webui.oidc.scopes`. Empty means `openid email profile`, plus the groups claim when groups restrict the sign-up, as before; `openid` is always added. The groups claim may be a URL-like name (Auth0) or a dotted path such as `realm_access.roles` (Keycloak); a claim with exactly that name wins.
+- **FP17-F-04** MUST support one provider per installation.
+
+**Client secret**
+
+- **FP17-F-05** MUST store the client secret in a Secret `oidc-client-<random>` in the password namespace, named by `clientSecretRef`. A new secret creates a new Secret; the old one is deleted only after the settings were saved, and the new one if saving fails.
+- **FP17-F-06** MUST treat it as write-only: no response, log or audit event contains it; the API only says whether one is set. An empty field keeps the stored one, or takes over the one from Helm, as long as the issuer is unchanged. With another issuer it has to be entered again (ADR-0028).
+
+**Effect**
+
+- **FP17-F-07** MUST apply a change on all replicas without a restart, within seconds. The web UI watches `PlatformSettings` for this and reads the discovery document again when the issuer, the CA or the client changes. The sign-in page shows the button accordingly.
+- **FP17-F-08** MUST accept sessions, workspace cookies and callback tokens of OIDC users only while OIDC is on with the issuer the user is linked to; other users are signed out on the next request. Running workspaces keep running. `accounts.google.com` with and without `https://` counts as the same issuer, as in the library.
+- **FP17-F-09** MUST refuse a sign-in or sign-up that was started before a change of issuer or client, with the request to sign in again.
+- **FP17-F-10** MUST keep the local sign-in in every case; there is no setting to turn it off.
+
+**Test and page**
+
+- **FP17-F-11** MUST offer **Test** next to the issuer: the web UI runs the discovery with the entered issuer and CA and shows the issuer, the scopes and claims on offer and whether PKCE with S256 is supported, or an understandable reason: not reachable, certificate not trusted, no discovery document, another issuer (for example a missing final `/`).
+- **FP17-F-12** MUST run the same test when enabled settings are saved with a changed issuer or CA, and refuse to save if it fails.
+- **FP17-F-13** MUST limit these requests: `https` only, also after redirects, 10 seconds, 1 MiB, and no content of the answer in messages, so the test does not read internal services. The library puts the body of an error into its message; it only goes to the log, shortened.
+- **FP17-F-14** MUST replace the read-only view of FP9-F-25 with a form for admins: the switch, the redirect URI `https://app.<base domain>/auth/oidc/callback` to copy, all fields with help and default, whether the value comes from Helm or was changed here, and **Reset to the Helm value**.
+- **FP17-F-15** MUST show a preview with the old and new value of each changed field before saving, the secret only as "replaced". It names the OIDC users who are signed out and cannot sign in after the change (OIDC off or another issuer), and says that they would get a new account at another provider. For another client ID it points out that some providers, such as Entra ID, issue other subjects per client, so that existing users may appear as new ones.
+- **FP17-F-16** MUST warn on the page when OIDC is on and no enabled local admin exists, and when neither domains nor groups restrict the sign-up.
+- **FP17-F-17** MUST say after saving that client ID, secret and redirect URI are only proven by a sign-in, and to try one in a private window. A failed sign-in logs the reason without codes or tokens.
+- **FP17-F-18** MUST log every change like the other settings (FP9-F-24), with the changed fields and never the secret, and refuse a change based on an outdated version with `409`.
+
+**Tests and documentation**
+
+- **FP17-F-19** MUST cover: the CRD rules with envtest; the API with table-driven tests (secret kept, replaced, missing, another issuer, conflict, non-admins); sign-in, sessions and `/authz` across a change against an in-process test provider, with two replicas; the page with Vitest. The end-to-end test signs in through Dex after setting it up on the page. It runs only when `E2E_OIDC=1` is set, because the setting reaches every user of the cluster; CI sets it for its own cluster.
+- **FP17-F-20** MUST document the setup on the page with examples for Keycloak, Entra ID, Google and Dex, what turning off or changing the provider means for existing users, how to undo a wrong setting with the local admin or `kubectl`, and the Helm values as the other way.
+
+**Not in this pack:** several providers, roles from groups (ADR-0003), linking existing accounts to another provider, turning the local sign-in off, a required test sign-in, a list of recent sign-ins, groups from the UserInfo endpoint, and signing out at the provider.
+
+**API (changed)**
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/api/admin/settings` | `oidc` like the other settings with value, Helm value and whether it was changed; additionally `clientSecretSet` and `redirectURI` |
+| PATCH | `/api/admin/settings` | Additionally `oidc` with the write-only `clientSecret`; `null` resets to the Helm value |
+| POST | `/api/admin/settings/oidc/test` | Admin: discovery with `issuer` and `caCertificate`; returns what the provider offers or the reason of the failure |
+
+**Acceptance criteria**
+
+- [ ] On an installation without OIDC, an admin enters Dex on the **Settings** page, tests and saves; the button appears on the sign-in page without a restart, and a new user signs up.
+- [ ] A wrong issuer, an untrusted certificate and an address without a discovery document each give their own message and cannot be saved while OIDC is on.
+- [ ] Turning OIDC off signs OIDC users out of the web UI and their workspaces, hides the button and stops no workspace; turning it on again needs no new input, and the users have their accounts back.
+- [ ] Changing the issuer names the affected users in the preview and asks for the secret again.
+- [ ] An installation with OIDC from Helm behaves as before after the upgrade; a change on the page wins over Helm, also after a Helm upgrade, and the reset brings the Helm value back.
+- [ ] The client secret appears in no API response, log or audit event.
+- [ ] The local admin can sign in with every setting.
+- [ ] `make lint test` and the end-to-end tests pass; the documentation is complete.
+
 ## 7. Non-functional requirements
 
 These requirements apply to all feature packs and are checked in every pack.
@@ -1189,7 +1264,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-14: Backups.** Specified in section 6 (restic to an S3 target per user, ADR-0022).
 - **FP-15: Image components.** Stage 2 of the image management: own components (Dev Container Features with an `install.sh` editor, published as OCI artifacts with a version bump on save), a searchable public feature catalog, an impact view (which images use which component), webhooks as a faster alternative to polling, and the GitHub App as a further authentication (ADR-0019).
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
-- **FP-17: OIDC in the UI.** Set up the OIDC provider on the **Settings** page of FP-9: the client secret in a Secret, a connection test before saving, a change without a restart, protection against locking everyone out, and a warning about existing accounts when the issuer changes (ADR-0027).
+- **FP-17: OIDC in the UI.** Specified in section 6 (ADR-0028).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
 ### Decisions
@@ -1271,6 +1346,8 @@ These requirements apply to all feature packs and are checked in every pack.
 | Blocked networks | Admins manage the whole list in the UI, also the entries from Helm; only the API server stays blocked in any case. The user accepted the risk of a taken-over admin account (FP-9, ADR-0027, 2026-12-29) |
 | Limits: admins | The same rules as for everyone; an admin can change the own limits (FP-9, ADR-0026, the user's choice 2026-12-29) |
 | Limits: retained volumes | Count towards the storage, and the UI names their share (FP-9, ADR-0026, the user's choice 2026-12-29) |
+| Order after FP-9 | FP-17 OIDC in the UI next. The user's choice (2026-12-30) |
+| OIDC in the UI | As in the user's project capi-navigator: one provider, discovery test before saving, preview, write-only secret, a switch that keeps the settings, local sign-in always on, turning it off ends the sessions of OIDC users (FP-17, ADR-0028, the user's choice 2026-12-30) |
 | Backups of running workspaces | The workspace keeps running; files being written may be inconsistent (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Backup encryption password | Generated by the web UI, shown to the user once and stored in the Secret (FP-14, ADR-0022, the user's choice 2026-12-26) |
 | Testing backups | A local S3 server on kind, the acceptance on RKE2 against a bucket at Infomaniak (FP-14, the user's choice 2026-12-26) |

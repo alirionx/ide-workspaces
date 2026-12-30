@@ -31,3 +31,4 @@ One short ADR per decision that deviates from or refines `docs/requirements.md` 
 | [0025](0025-idle-shutdown.md) | Idle shutdown | accepted |
 | [0026](0026-limits-per-user.md) | Limits per user | accepted |
 | [0027](0027-platform-settings-in-the-ui.md) | Platform settings in the UI | accepted |
+| [0028](0028-oidc-settings-in-the-ui.md) | OIDC settings in the UI | accepted |
