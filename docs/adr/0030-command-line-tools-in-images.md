@@ -83,6 +83,11 @@ tried on 2026-12-30 with mise v2026.12.22 in the base image:
   publisher offers them, so an unchecked download over HTTPS is possible for some tools.
 - The runner of the repository downloads from GitHub and the publishers' servers. On GitHub the
   workflow's token avoids the limit for anonymous requests; a Gitea runner has to live with it.
+- That token may also push packages, and Dev Container Features run as root and may replace any
+  program of their image. The tools are therefore downloaded in the image the `devcontainer.json`
+  names, from before its Features, and copied into the finished one; no step with programs of a
+  Feature gets the token (security review of 0.2.0). The named image itself is trusted: whoever may
+  choose it may also change the workflow.
 - The registry repeats tools under their aliases; without those, and without tools that need a
   language runtime or would replace a program of the platform, the list has 917 tools (v2026.12.20).
 - A new mise version means a new list, a new workflow and a trial with the test script.

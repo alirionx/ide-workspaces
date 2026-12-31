@@ -194,7 +194,9 @@ jobs:
           // Puts the command-line tools of a devcontainer.json into an image of ide-workspaces (FP-19,
           // ADR-0030).
           //   tools.js check <file>    prints yes or no: whether the file names any; fails if they are invalid
-          //   tools.js install <file>  installs them; runs as root while the image is built
+          //   tools.js download <file> <dir> <plan>  installs them below <dir> and writes to <plan> what to link;
+          //                            runs in the base image, before any Feature, as it may see the token
+          //   tools.js link <plan>     links the programs in the image, after the directory was copied
           //   tools.js complete        adds the bash completions of the installed tools that offer them
           'use strict';
           const { spawnSync } = require('child_process');
@@ -409,8 +411,13 @@ jobs:
             }
           }
 
-          function install(file) {
+          // download installs the tools and moves them below dir, where they lie as they will in the image. It
+          // runs in the image that the definition names, not in the one with the Features: those run as root and
+          // could replace any program there, and this step may read the token (ADR-0030).
+          function download(file, dir, plan) {
             const tools = read(file);
+            fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+            fs.writeFileSync(plan, '[]');
             if (!tools.length) return;
             const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-tools-'));
             try {
@@ -446,14 +453,23 @@ jobs:
                 const declared = registry.get(tool.name)?.bins ?? [];
                 return { tool, version, ...programsOf(tool, dirs, fs.realpathSync(installPath), declared) };
               });
-              const owners = link(installed);
               clean(data);
-              for (const { tool, version } of installed) {
-                const programs = [...owners].filter(([, o]) => o.tool === tool).map(([name]) => name);
-                console.log(`Installed ${tool.name} ${tool.url ? tool.url : version}: ${programs.join(', ') || 'no program of its own'}`);
-              }
+              const target = path.join(dir, data);
+              fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
+              fs.renameSync(data, target);
+              fs.writeFileSync(plan, JSON.stringify(installed.map((i) => ({ ...i, own: [...i.own] }))));
             } finally {
               fs.rmSync(work, { recursive: true, force: true });
+            }
+          }
+
+          // linkAll links the programs of a plan that download has written.
+          function linkAll(plan) {
+            const installed = readJSON(plan).map((i) => ({ ...i, own: new Map(i.own) }));
+            const owners = link(installed);
+            for (const { tool, version } of installed) {
+              const programs = [...owners].filter(([, o]) => o.tool === tool).map(([name]) => name);
+              console.log(`Installed ${tool.name} ${tool.url ? tool.url : version}: ${programs.join(', ') || 'no program of its own'}`);
             }
           }
 
@@ -480,8 +496,9 @@ jobs:
           }
 
           try {
-            const [command, file] = process.argv.slice(2);
-            if (command === 'install') install(file);
+            const [command, file, dir, plan] = process.argv.slice(2);
+            if (command === 'download') download(file, dir, plan);
+            else if (command === 'link') linkAll(file);
             else if (command === 'complete') complete();
             else console.log(read(file).length ? 'yes' : 'no');
           } catch (e) {
@@ -492,14 +509,27 @@ jobs:
           cat > "$RUNNER_TEMP/ide-editor/Dockerfile" <<'IDE_EOF'
           # Adds the extensions, settings (editor.js) and command-line tools (tools.js) of a devcontainer.json
           # to an image. The image keeps the user of the base image, coder (UID 1000).
+          # IMAGE is the image with the Features, BASE the one the devcontainer.json names.
           ARG IMAGE
+          ARG BASE=${IMAGE}
+
+          # Features run as root and may replace any program of their image, so the token never gets there: the
+          # tools are downloaded in the image from before the Features.
+          FROM ${BASE} AS tools
+          USER root
+          COPY tools.js devcontainer.json /tmp/ide-editor/
+          # The token only raises GitHub's limit for downloads; it is in no layer and not in the history.
+          RUN --mount=type=secret,id=github_token \
+              /usr/lib/code-server/lib/node /tmp/ide-editor/tools.js download \
+                /tmp/ide-editor/devcontainer.json /tmp/ide-tools /tmp/ide-tools.json
+
           FROM ${IMAGE}
           USER root
           COPY editor.js tools.js devcontainer.json /tmp/ide-editor/
           RUN /usr/lib/code-server/lib/node /tmp/ide-editor/editor.js install /tmp/ide-editor/devcontainer.json
-          # The token only raises GitHub's limit for downloads; it is in no layer and not in the history.
-          RUN --mount=type=secret,id=github_token \
-              /usr/lib/code-server/lib/node /tmp/ide-editor/tools.js install /tmp/ide-editor/devcontainer.json
+          COPY --from=tools /tmp/ide-tools/ /
+          COPY --from=tools /tmp/ide-tools.json /tmp/ide-editor/
+          RUN /usr/lib/code-server/lib/node /tmp/ide-editor/tools.js link /tmp/ide-editor/ide-tools.json
           RUN /usr/lib/code-server/lib/node /tmp/ide-editor/tools.js complete && rm -r /tmp/ide-editor
           USER 1000:1000
           IDE_EOF
@@ -520,7 +550,8 @@ jobs:
           }
           # build_image builds $file and pushes it as $image:$version and $image:sha-$SHA.
           build_image() {
-            local with_editor with_tools
+            local with_editor with_tools base
+            local -a tools=()
             with_editor=$(node "$editor/editor.js" check "$file") || return 1
             with_tools=$(node "$editor/tools.js" check "$file") || return 1
             if [ "$with_editor$with_tools" = nono ]; then
@@ -531,8 +562,13 @@ jobs:
             cp "$file" "$editor/devcontainer.json"
             # The base image names its own source repository; GHCR would link the image to that one
             # and refuse the push, as this workflow has no rights there.
-            docker buildx build --no-cache --build-arg "IMAGE=ide-build/$name:$version" \
-              --secret id=github_token,env=GITHUB_TOKEN \
+            # The tools are downloaded in the image from before the Features, which never see the token.
+            # A file without "image" has none, so it gets no token either.
+            base=$(node -p "require(process.argv[1]).image || ''" "$PWD/$file") || return 1
+            if [ -n "$base" ]; then
+              tools=(--build-arg "BASE=$base" --secret id=github_token,env=GITHUB_TOKEN)
+            fi
+            docker buildx build --no-cache --build-arg "IMAGE=ide-build/$name:$version" "${tools[@]}" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --tag "$image:$version" --tag "$image:sha-$SHA" --push "$editor"
           }

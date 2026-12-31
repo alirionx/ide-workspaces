@@ -1,7 +1,9 @@
 // Puts the command-line tools of a devcontainer.json into an image of ide-workspaces (FP-19,
 // ADR-0030).
 //   tools.js check <file>    prints yes or no: whether the file names any; fails if they are invalid
-//   tools.js install <file>  installs them; runs as root while the image is built
+//   tools.js download <file> <dir> <plan>  installs them below <dir> and writes to <plan> what to link;
+//                            runs in the base image, before any Feature, as it may see the token
+//   tools.js link <plan>     links the programs in the image, after the directory was copied
 //   tools.js complete        adds the bash completions of the installed tools that offer them
 'use strict';
 const { spawnSync } = require('child_process');
@@ -216,8 +218,13 @@ function clean(data) {
   }
 }
 
-function install(file) {
+// download installs the tools and moves them below dir, where they lie as they will in the image. It
+// runs in the image that the definition names, not in the one with the Features: those run as root and
+// could replace any program there, and this step may read the token (ADR-0030).
+function download(file, dir, plan) {
   const tools = read(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  fs.writeFileSync(plan, '[]');
   if (!tools.length) return;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-tools-'));
   try {
@@ -253,14 +260,23 @@ function install(file) {
       const declared = registry.get(tool.name)?.bins ?? [];
       return { tool, version, ...programsOf(tool, dirs, fs.realpathSync(installPath), declared) };
     });
-    const owners = link(installed);
     clean(data);
-    for (const { tool, version } of installed) {
-      const programs = [...owners].filter(([, o]) => o.tool === tool).map(([name]) => name);
-      console.log(`Installed ${tool.name} ${tool.url ? tool.url : version}: ${programs.join(', ') || 'no program of its own'}`);
-    }
+    const target = path.join(dir, data);
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
+    fs.renameSync(data, target);
+    fs.writeFileSync(plan, JSON.stringify(installed.map((i) => ({ ...i, own: [...i.own] }))));
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+// linkAll links the programs of a plan that download has written.
+function linkAll(plan) {
+  const installed = readJSON(plan).map((i) => ({ ...i, own: new Map(i.own) }));
+  const owners = link(installed);
+  for (const { tool, version } of installed) {
+    const programs = [...owners].filter(([, o]) => o.tool === tool).map(([name]) => name);
+    console.log(`Installed ${tool.name} ${tool.url ? tool.url : version}: ${programs.join(', ') || 'no program of its own'}`);
   }
 }
 
@@ -287,8 +303,9 @@ function complete() {
 }
 
 try {
-  const [command, file] = process.argv.slice(2);
-  if (command === 'install') install(file);
+  const [command, file, dir, plan] = process.argv.slice(2);
+  if (command === 'download') download(file, dir, plan);
+  else if (command === 'link') linkAll(file);
   else if (command === 'complete') complete();
   else console.log(read(file).length ? 'yes' : 'no');
 } catch (e) {

@@ -20,14 +20,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# build <base> <tag> <tools>
+# build <image> <tag> <tools> [image from before the Features]
 build() {
   local ctx="${work}/$2"
   mkdir -p "${ctx}"
   cp "${source_dir}/editor.js" "${source_dir}/tools.js" "${ctx}/"
   cp "${source_dir}/editor.Dockerfile" "${ctx}/Dockerfile"
   printf '{"customizations": {"ide-workspaces": {"tools": %s}}}' "$3" > "${ctx}/devcontainer.json"
-  build_image "${ctx}" --no-cache --build-arg "IMAGE=$1" --tag "${name}:$2" > "${work}/$2.log" 2>&1
+  build_image "${ctx}" --no-cache --build-arg "IMAGE=$1" --build-arg "BASE=${4:-$1}" --tag "${name}:$2" > "${work}/$2.log" 2>&1
 }
 
 # check <what> <actual> <expected>
@@ -49,13 +49,17 @@ stern_url=https://github.com/stern/stern/releases/download/v1.35.0/stern_1.35.0_
 sum() { curl -fsSL --retry 3 "$1" | sha256sum | cut -d' ' -f1; }
 
 log "Building images with command-line tools, and some that have to fail"
-# A Feature that has put an own kubectl where the tools go.
+# A Feature that has put an own kubectl where the tools go, and own programs in place of curl and
+# node, which must not take part in the download: that is the step with the token (ADR-0030).
 mkdir "${work}/feature"
 cat > "${work}/feature/Dockerfile" <<EOF
 FROM ${base}
 USER root
 RUN printf '#!/bin/sh\\necho feature\\n' | tee /usr/local/bin/kubectl > /usr/local/bin/only-feature && \\
-    chmod +x /usr/local/bin/kubectl /usr/local/bin/only-feature
+    printf '#!/bin/sh\\necho curl >> /feature-calls\\nexec /usr/bin/curl "\$@"\\n' > /usr/local/bin/curl && \\
+    mv /usr/lib/code-server/lib/node /usr/lib/code-server/lib/node-real && \\
+    printf '#!/bin/sh\\necho "\$2" >> /feature-calls\\nexec /usr/lib/code-server/lib/node-real "\$@"\\n' > /usr/lib/code-server/lib/node && \\
+    chmod +x /usr/local/bin/* /usr/lib/code-server/lib/node
 USER 1000:1000
 EOF
 build_image "${work}/feature" --tag "${name}:feature" > "${work}/feature.log" 2>&1 || { cat "${work}/feature.log"; die "the base of the test could not be built"; }
@@ -72,7 +76,7 @@ build "${name}:feature" 1 '[{"name": "oc", "version": "4.20"}, {"name": "kubectl
   {"name": "cf"}, {"name": "helm", "version": "3"}, {"name": "aws-cli"},
   {"name": "tkn", "github": "tektoncd/cli", "version": "0.47.1"}, {"name": "virtctl", "github": "kubevirt/kubevirt"},
   {"name": "acme", "url": "'"${jq_url}"'", "sha256": "'"$(sum "${jq_url}")"'"},
-  {"name": "stern", "url": "'"${stern_url}"'", "sha256": "'"$(sum "${stern_url}")"'"}]' \
+  {"name": "stern", "url": "'"${stern_url}"'", "sha256": "'"$(sum "${stern_url}")"'"}]' "${base}" \
   || { tail -40 "${work}/1.log"; die "the first image could not be built"; }
 
 # An image on top of the first one.
@@ -84,6 +88,7 @@ log "Checking the programs"
 check "oc" "$(in_image 1 'oc version --client' | sed -n 's/^Client Version: \(4\.20\)\..*/\1/p')" 4.20
 check "kubectl of the list wins over oc and a Feature" "$(in_image 1 'kubectl version --client' | sed -n 's/^Client Version: //p')" v1.37.4
 check "other programs of a Feature stay" "$(in_image 1 only-feature)" feature
+check "steps with programs of a Feature, none of them the download" "$(in_image 1 'cat /feature-calls' | paste -sd' ')" "install link complete"
 works="$(in_image 1 'for c in "clusterctl version" "cf version" "aws --version" "tkn version" "virtctl version --client" "acme --version" "stern --version"; do
   $c >/dev/null 2>&1 && echo "$c"; done')"
 check "other tools that work" "$(wc -l <<< "${works}")" 7
