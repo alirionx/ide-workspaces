@@ -34,7 +34,9 @@ test('a user works within the limits an admin sets', async ({ browser, baseURL }
     const adminPage = await newPage(browser, baseURL);
     await signIn(adminPage, admin);
     await adminPage.getByTestId('nav-settings').click();
+    await adminPage.getByTestId('tab-networks').click();
     await expect(adminPage.getByTestId('setting-networks')).toContainText('always blocked');
+    await adminPage.getByTestId('tab-sso').click();
     await expect(adminPage.getByTestId('setting-oidc')).toBeVisible();
 
     await adminPage.getByRole('link', { name: 'Users', exact: true }).first().click();

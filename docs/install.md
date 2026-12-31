@@ -426,12 +426,12 @@ kubectl -n ws-alice describe resourcequota
 
 The page **Settings**, for admins only, changes some Helm values without an upgrade (ADR-0027):
 
-| Setting | Helm value |
-| --- | --- |
-| Default limits per user | `userLimits` |
-| Blocked networks | `operator.egressBlockedCIDRs` |
-| Defaults of containers | `operator.limitRange` |
-| Single sign-on (OIDC) | `webui.oidc` |
+| Tab | Setting | Helm value |
+| --- | --- | --- |
+| Limits | Default limits per user | `userLimits` |
+| Limits | Defaults of containers | `operator.limitRange` |
+| Networks | Blocked networks | `operator.egressBlockedCIDRs` |
+| Single sign-on | Single sign-on (OIDC) | `webui.oidc` |
 
 - **A value changed here wins over Helm**, also after an upgrade, until **Reset to the Helm value**.
   The page shows for each setting where its value comes from. With `kubectl`:
@@ -441,6 +441,8 @@ The page **Settings**, for admins only, changes some Helm values without an upgr
   ```
 
 - Changes apply within seconds to all users. No workspace restarts.
+- Each setting is saved on its own. A dot at a tab marks input that is not saved yet; it is kept
+  while you look at another tab.
 - **Removing a blocked network opens it for every workspace of every user**, at once. The defaults
   protect the pods, services and nodes of the cluster, your internal network, and the metadata
   address of the cloud (`169.254.169.254`), which may hand out credentials. The page therefore asks
@@ -457,7 +459,7 @@ An admin can set up the sign-in through an OpenID Connect provider without Helm 
 
 1. Make sure that a **local** admin exists who can sign in with a password. This account undoes a
    wrong setting.
-2. Under **Settings → Single sign-on (OIDC)**, copy the **redirect URI**. At the provider, register a
+2. Under **Settings → Single sign-on**, copy the **redirect URI**. At the provider, register a
    confidential client for the authorization code flow with this URI.
 3. Turn the switch on, enter the issuer and press **Test**. It shows what the provider offers, or why
    it cannot be used.
@@ -774,6 +776,9 @@ builds and pushes them (ADR-0019).
   builds every changed image on a push and pushes `<registry>/<name>:<version>`. The page shows
   the last builds with a link to each run, and **Rebuild** repeats a failed one. A version that is
   already in the registry is never built again.
+- **Image dialog:** the steps **Basics**, **Features**, **Tools**, **Editor** (VS Code extensions and
+  settings) and **Preview** open in any order, so a new version of an image needs only a click on
+  **Preview**. A step with an error is marked in red. Nothing is saved before **Commit and build**.
 - **Import:** **New image** → **Import devcontainer.json** takes a project's existing
   `devcontainer.json`, pasted or chosen as a file and read in the browser only (comments and
   trailing commas are fine). It fills in the name, the Features from an OCI registry, the VS Code
@@ -789,7 +794,7 @@ builds and pushes them (ADR-0019).
 
 ### Finding Features
 
-**Search** in the Features section of the image dialog searches the public catalog of
+**Search** in the step **Features** of the image dialog searches the public catalog of
 [containers.dev](https://containers.dev/features) by ID, name, description and keywords (FP-18,
 ADR-0029). All words must occur: `aws cli` finds fewer Features than `aws`. **Add** puts a Feature
 into the image with its major version, e.g. `ghcr.io/devcontainers/features/node:2`.
@@ -825,7 +830,7 @@ An image can carry command-line tools such as `kubectl`, `oc`, `clusterctl` or `
 the terminal of its workspaces at the first start (FP-19, ADR-0030). They are outside the home
 volume: they take no space there and are not in the backups.
 
-- **Adding tools:** in the image dialog under **Command-line tools**. The search covers names,
+- **Adding tools:** in the image dialog, step **Tools**. The search covers names,
   programs and descriptions, so `cluster api` finds `clusterctl` and `tofu` finds `opentofu`.
 - **Versions:** empty for the newest one, a prefix such as `4.20` for the newest 4.20.x, or an exact
   version. The build picks the version and names it in its log.
@@ -861,7 +866,7 @@ with a newer release of ide-workspaces; until then use an own source.
 An image can carry VS Code extensions and editor settings, so its workspaces have them at the first
 start without a download (FP-16, ADR-0023).
 
-- **Adding extensions:** in the image dialog, by their ID, e.g. `redhat.vscode-yaml`, or with a
+- **Adding extensions:** in the image dialog, step **Editor**, by their ID, e.g. `redhat.vscode-yaml`, or with a
   version, `redhat.vscode-yaml@2.0.0`. Without one the build takes the newest stable version.
 - **Open VSX:** extensions come from [open-vsx.org](https://open-vsx.org), not from Microsoft's
   marketplace. Some are missing there, e.g. Pylance (`ms-python.vscode-pylance`). The dialog marks

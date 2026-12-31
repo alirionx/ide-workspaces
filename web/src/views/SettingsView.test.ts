@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
 import type { OidcSetting, OidcValues, Settings } from '../api/settings';
 import { cidrRule, opened, risks } from '../components/settings/networks';
@@ -62,22 +63,40 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function open(patch: Route = [200, settings], got = settings, test: Route = [404]) {
+async function open(
+  patch: Route = [200, settings],
+  got = settings,
+  test: Route = [404],
+  path = '/',
+) {
   const fetch = mockRoutes({
     'GET /api/admin/settings': [200, got],
     'POST /api/admin/settings/oidc/test': test,
     'PATCH /api/admin/settings': patch,
   });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: SettingsView },
+      { path: '/users', name: 'users', component: { template: '<div />' } },
+    ],
+  });
+  await router.push(path);
   const wrapper = mount(SettingsView, {
     attachTo: document.body,
-    global: { plugins: [createVuetify()], stubs: { RouterLink: true } },
+    global: { plugins: [createVuetify(), router] },
   });
   await flushPromises();
   const sent = () =>
     fetch.mock.calls
       .filter(([, init]) => init?.method === 'PATCH')
       .map(([, init]) => JSON.parse(init?.body as string) as unknown);
-  return { wrapper, sent, card: (id: string) => wrapper.get(`[data-testid="setting-${id}"]`) };
+  return {
+    wrapper,
+    router,
+    sent,
+    card: (id: string) => wrapper.get(`[data-testid="setting-${id}"]`),
+  };
 }
 
 describe('SettingsView (FP9-F-22)', () => {
@@ -88,6 +107,32 @@ describe('SettingsView (FP9-F-22)', () => {
     expect(card('networks').get('[data-testid="source"]').text()).toBe('From the Helm values');
     expect(card('networks').find('[data-testid="reset"]').exists()).toBe(false);
     expect(card('oidc').get('[data-testid="helm-value"]').text()).toContain('https://idp.test');
+  });
+
+  it('has a tab per topic, keeps unsaved input and marks its tab (FP9-F-22)', async () => {
+    const { wrapper, router, card } = await open(undefined, undefined, undefined, '/?tab=sso');
+    const tab = (id: string) => wrapper.get(`[data-testid="tab-${id}"]`);
+    const hidden = (id: string) =>
+      (wrapper.get(`[data-testid="panel-${id}"]`).element as HTMLElement).style.display === 'none';
+    // The address names the tab, e.g. after a reload.
+    expect([hidden('limits'), hidden('networks'), hidden('sso')]).toEqual([true, true, false]);
+    await card('oidc').get('[data-testid="oidc-name"] input').setValue('Login');
+    expect(tab('sso').find('.v-badge').exists()).toBe(true);
+
+    await tab('limits').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query.tab).toBe('limits');
+    expect([hidden('limits'), hidden('sso')]).toEqual([false, true]);
+    expect(tab('limits').find('.v-badge').exists()).toBe(false);
+    await card('limits').get('[data-testid="limit-cpu"] input').setValue('8');
+    expect(tab('limits').find('.v-badge').exists()).toBe(true);
+    const name = card('oidc').get('[data-testid="oidc-name"] input').element as HTMLInputElement;
+    expect(name.value).toBe('Login');
+  });
+
+  it('opens the limits for an unknown tab', async () => {
+    const { wrapper } = await open(undefined, undefined, undefined, '/?tab=nothing');
+    expect(wrapper.get('[data-testid="tab-limits"]').attributes('aria-selected')).toBe('true');
   });
 
   it('saves the limits with the version and resets them with null', async () => {

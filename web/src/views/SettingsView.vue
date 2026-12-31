@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { mdiDelete, mdiPlus, mdiRefresh } from '@mdi/js';
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
   settingsApi,
   type ContainerDefaults,
@@ -26,6 +27,20 @@ import SettingCard from '../components/settings/SettingCard.vue';
 // The platform settings for admins (FP9-F-22, ADR-0027): the default limits, the blocked networks,
 // the container defaults and OIDC (FP-17) can be changed and reset to their Helm values.
 type Key = keyof SettingsChange;
+
+// The tab is part of the address, so that a reload or a link opens it. All tabs stay mounted: a
+// change of the tab keeps unsaved input, and the tab is marked.
+const tabs = [
+  { value: 'limits', title: 'Limits' },
+  { value: 'networks', title: 'Networks' },
+  { value: 'sso', title: 'Single sign-on' },
+] as const;
+const route = useRoute();
+const router = useRouter();
+const tab = computed({
+  get: () => tabs.find((t) => t.value === route.query.tab)?.value ?? 'limits',
+  set: (value) => void router.replace({ query: { ...route.query, tab: value } }),
+});
 
 const settings = ref<Settings | null>(null);
 const loading = ref(false);
@@ -62,6 +77,12 @@ const networksDirty = computed(
 const defaultsDirty = computed(
   () => !!settings.value && !same(defaults.value, settings.value.containerDefaults.value),
 );
+const oidcDirty = ref(false);
+const unsaved = computed(() => ({
+  limits: limitsDirty.value || defaultsDirty.value,
+  networks: networksDirty.value,
+  sso: oidcDirty.value,
+}));
 const cpuRule = quantityRule('500m', true);
 const memoryRule = sizeRule('512Mi', true);
 const defaultsValid = computed(
@@ -153,129 +174,140 @@ function confirmOpening(): void {
   <v-progress-linear v-if="loading && !settings" indeterminate />
 
   <div v-if="settings" class="settings">
-    <SettingCard
-      title="Default limits per user"
-      helm-key="userLimits"
-      :helm-text="limitsText(settings.userLimits.helm)"
-      :changed="settings.userLimits.changed"
-      :dirty="limitsDirty"
-      :valid="validForm(limits)"
-      :busy="busy === 'userLimits'"
-      :error="errors.userLimits"
-      data-testid="setting-limits"
-      @save="save('userLimits', { userLimits: fromForm(limits) })"
-      @reset="save('userLimits', { userLimits: null })"
-    >
-      <p class="text-body-medium mb-4">
-        They apply to every user without own limits; set exceptions on the
-        <router-link :to="{ name: 'users' }">Users</router-link> page. Limits reserve nothing, and
-        lowering one stops no running workspace.
-      </p>
-      <LimitFields v-model="limits" />
-    </SettingCard>
+    <v-tabs v-model="tab" class="mb-4" data-testid="settings-tabs">
+      <v-tab v-for="t in tabs" :key="t.value" :value="t.value" :data-testid="`tab-${t.value}`">
+        {{ t.title }}
+        <v-badge v-if="unsaved[t.value]" dot inline color="warning" label="Unsaved changes" />
+      </v-tab>
+    </v-tabs>
+    <div v-show="tab === 'limits'" data-testid="panel-limits">
+      <SettingCard
+        title="Default limits per user"
+        helm-key="userLimits"
+        :helm-text="limitsText(settings.userLimits.helm)"
+        :changed="settings.userLimits.changed"
+        :dirty="limitsDirty"
+        :valid="validForm(limits)"
+        :busy="busy === 'userLimits'"
+        :error="errors.userLimits"
+        data-testid="setting-limits"
+        @save="save('userLimits', { userLimits: fromForm(limits) })"
+        @reset="save('userLimits', { userLimits: null })"
+      >
+        <p class="text-body-medium mb-4">
+          They apply to every user without own limits; set exceptions on the
+          <router-link :to="{ name: 'users' }">Users</router-link> page. Limits reserve nothing, and
+          lowering one stops no running workspace.
+        </p>
+        <LimitFields v-model="limits" />
+      </SettingCard>
 
-    <SettingCard
-      title="Blocked networks"
-      helm-key="operator.egressBlockedCIDRs"
-      :helm-text="settings.egressBlockedCIDRs.helm.join(', ') || 'none'"
-      :changed="settings.egressBlockedCIDRs.changed"
-      :dirty="networksDirty"
-      :valid="networks.length <= 100"
-      :busy="busy === 'egressBlockedCIDRs'"
-      :error="errors.egressBlockedCIDRs"
-      data-testid="setting-networks"
-      @save="saveNetworks([...networks])"
-      @reset="saveNetworks(null)"
-    >
-      <p class="text-body-medium mb-4">
-        Workspaces reach the internet, but not these IP ranges. The Kubernetes API server is always
-        blocked and therefore not in the list. A change applies to running workspaces too; none
-        restarts.
-      </p>
-      <v-list density="compact" border rounded class="mb-4" data-testid="networks">
-        <v-list-item v-for="n in networks" :key="n" :data-testid="`network-${n}`">
-          <code>{{ n }}</code>
-          <template #append>
-            <v-btn
-              :icon="mdiDelete"
-              variant="text"
-              size="small"
-              :aria-label="`Remove ${n}`"
-              @click="networks = networks.filter((x) => x !== n)"
-            />
-          </template>
-        </v-list-item>
-        <v-list-item v-if="networks.length === 0" title="No network is blocked." />
-      </v-list>
-      <div class="d-flex ga-3">
-        <v-text-field
-          v-model="network"
-          label="Add a network"
-          :rules="[networkRule]"
-          hint="An IPv4 or IPv6 range, e.g. 203.0.113.0/24. No default."
-          persistent-hint
-          data-testid="field-network"
-          @keydown.enter.prevent="addNetwork"
-        />
-        <v-btn
-          variant="tonal"
-          class="mt-2"
-          :prepend-icon="mdiPlus"
-          :disabled="!network.trim() || networkRule(network) !== true"
-          data-testid="add-network"
-          @click="addNetwork"
-        >
-          Add
-        </v-btn>
-      </div>
-    </SettingCard>
-
-    <SettingCard
-      title="Defaults of containers"
-      helm-key="operator.limitRange"
-      :helm-text="`${settings.containerDefaults.helm.cpu} CPU · ${settings.containerDefaults.helm.memory} memory`"
-      :changed="settings.containerDefaults.changed"
-      :dirty="defaultsDirty"
-      :valid="defaultsValid"
-      :busy="busy === 'containerDefaults'"
-      :error="errors.containerDefaults"
-      data-testid="setting-defaults"
-      @save="save('containerDefaults', { containerDefaults: { ...defaults } })"
-      @reset="save('containerDefaults', { containerDefaults: null })"
-    >
-      <p class="text-body-medium mb-4">
-        For containers without resources of their own in the namespaces of users. They hardly
-        matter: workspaces and backups always set their own, those of a workspace come from its
-        template. They apply to new containers only.
-      </p>
-      <div class="d-flex flex-wrap ga-3">
-        <v-text-field
-          v-model="defaults.cpu"
-          label="CPU"
-          :rules="[cpuRule]"
-          :hint="`Cores, e.g. 500m. Default: ${settings.containerDefaults.helm.cpu}.`"
-          persistent-hint
-          data-testid="field-default-cpu"
-        />
-        <v-text-field
-          v-model="defaults.memory"
-          label="Memory"
-          :rules="[memoryRule]"
-          :hint="`E.g. 512Mi. Default: ${settings.containerDefaults.helm.memory}.`"
-          persistent-hint
-          data-testid="field-default-memory"
-        />
-      </div>
-    </SettingCard>
-
-    <OidcSettings
-      :key="oidcRound"
-      :setting="settings.oidc"
-      :busy="busy === 'oidc'"
-      :error="errors.oidc"
-      :saved="oidcSaved"
-      @change="(oidc) => save('oidc', { oidc })"
-    />
+      <SettingCard
+        title="Defaults of containers"
+        helm-key="operator.limitRange"
+        :helm-text="`${settings.containerDefaults.helm.cpu} CPU · ${settings.containerDefaults.helm.memory} memory`"
+        :changed="settings.containerDefaults.changed"
+        :dirty="defaultsDirty"
+        :valid="defaultsValid"
+        :busy="busy === 'containerDefaults'"
+        :error="errors.containerDefaults"
+        data-testid="setting-defaults"
+        @save="save('containerDefaults', { containerDefaults: { ...defaults } })"
+        @reset="save('containerDefaults', { containerDefaults: null })"
+      >
+        <p class="text-body-medium mb-4">
+          For containers without resources of their own in the namespaces of users. They hardly
+          matter: workspaces and backups always set their own, those of a workspace come from its
+          template. They apply to new containers only.
+        </p>
+        <div class="d-flex flex-wrap ga-3">
+          <v-text-field
+            v-model="defaults.cpu"
+            label="CPU"
+            :rules="[cpuRule]"
+            :hint="`Cores, e.g. 500m. Default: ${settings.containerDefaults.helm.cpu}.`"
+            persistent-hint
+            data-testid="field-default-cpu"
+          />
+          <v-text-field
+            v-model="defaults.memory"
+            label="Memory"
+            :rules="[memoryRule]"
+            :hint="`E.g. 512Mi. Default: ${settings.containerDefaults.helm.memory}.`"
+            persistent-hint
+            data-testid="field-default-memory"
+          />
+        </div>
+      </SettingCard>
+    </div>
+    <div v-show="tab === 'networks'" data-testid="panel-networks">
+      <SettingCard
+        title="Blocked networks"
+        helm-key="operator.egressBlockedCIDRs"
+        :helm-text="settings.egressBlockedCIDRs.helm.join(', ') || 'none'"
+        :changed="settings.egressBlockedCIDRs.changed"
+        :dirty="networksDirty"
+        :valid="networks.length <= 100"
+        :busy="busy === 'egressBlockedCIDRs'"
+        :error="errors.egressBlockedCIDRs"
+        data-testid="setting-networks"
+        @save="saveNetworks([...networks])"
+        @reset="saveNetworks(null)"
+      >
+        <p class="text-body-medium mb-4">
+          Workspaces reach the internet, but not these IP ranges. The Kubernetes API server is
+          always blocked and therefore not in the list. A change applies to running workspaces too;
+          none restarts.
+        </p>
+        <v-list density="compact" border rounded class="mb-4" data-testid="networks">
+          <v-list-item v-for="n in networks" :key="n" :data-testid="`network-${n}`">
+            <code>{{ n }}</code>
+            <template #append>
+              <v-btn
+                :icon="mdiDelete"
+                variant="text"
+                size="small"
+                :aria-label="`Remove ${n}`"
+                @click="networks = networks.filter((x) => x !== n)"
+              />
+            </template>
+          </v-list-item>
+          <v-list-item v-if="networks.length === 0" title="No network is blocked." />
+        </v-list>
+        <div class="d-flex ga-3">
+          <v-text-field
+            v-model="network"
+            label="Add a network"
+            :rules="[networkRule]"
+            hint="An IPv4 or IPv6 range, e.g. 203.0.113.0/24. No default."
+            persistent-hint
+            data-testid="field-network"
+            @keydown.enter.prevent="addNetwork"
+          />
+          <v-btn
+            variant="tonal"
+            class="mt-2"
+            :prepend-icon="mdiPlus"
+            :disabled="!network.trim() || networkRule(network) !== true"
+            data-testid="add-network"
+            @click="addNetwork"
+          >
+            Add
+          </v-btn>
+        </div>
+      </SettingCard>
+    </div>
+    <div v-show="tab === 'sso'" data-testid="panel-sso">
+      <OidcSettings
+        :key="oidcRound"
+        :setting="settings.oidc"
+        :busy="busy === 'oidc'"
+        :error="errors.oidc"
+        :saved="oidcSaved"
+        @dirty="(v: boolean) => (oidcDirty = v)"
+        @change="(oidc) => save('oidc', { oidc })"
+      />
+    </div>
   </div>
 
   <v-dialog

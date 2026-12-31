@@ -176,7 +176,7 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
     await nextTick();
     await type('feature-id-0', 'ghcr.io/devcontainers/features/go:1');
     await type('feature-options-0', '{oops');
-    expect(q('preview-image')?.classList).toContain('v-btn--disabled');
+    expect((q('preview-image') as HTMLButtonElement).disabled).toBe(true);
     await type('feature-options-0', '{"version": "1.25"}');
 
     q('preview-image')?.click();
@@ -203,6 +203,55 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
       dryRun: false,
     });
     expect(wrapper.find('[data-testid="image-go"]').exists()).toBe(true);
+  });
+
+  it('leads through the steps and names what is missing (FP11-F-04)', async () => {
+    const post = 'POST /api/image-repos/devboxes/images';
+    const { fetch } = mountView({ [post]: [422, { error: 'the image go exists already' }] });
+    await flushPromises();
+    q('new-image')?.click();
+    await flushPromises();
+    const next = () => q('next') as HTMLButtonElement;
+    const click = async (id: string) => {
+      q(id)?.click();
+      await flushPromises();
+    };
+    const shown = (id: string) => {
+      let el = q(id);
+      while (el && el.style.display !== 'none') el = el.parentElement;
+      return el === null && q(id) !== null;
+    };
+
+    // Without a name the first step does not end; the others can be opened.
+    expect(q('step-problem')?.textContent).toContain('Enter a name.');
+    expect(next().disabled).toBe(true);
+    expect(q('back')).toBeNull();
+    await click('step-4');
+    expect(shown('extensions')).toBe(true);
+    expect(shown('field-image-name')).toBe(false);
+    expect(q('step-problem')?.textContent).toContain('Basics: Enter a name.');
+    expect(q('step-1')?.classList).toContain('v-stepper-item--error');
+    await click('step-1');
+    await type('field-image-name', 'go');
+
+    await click('next');
+    expect(shown('features')).toBe(true);
+    await click('add-feature');
+    await type('feature-id-0', 'ghcr.io/devcontainers/features/go:1');
+    expect(q('step-2')?.textContent).toContain('Features (1)');
+    await click('next');
+    expect(shown('tools')).toBe(true);
+    await click('next');
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+
+    // The last step asks the server; a refusal is shown there, and Back keeps the input.
+    await click('next');
+    expect(q('error')?.textContent).toContain('the image go exists already');
+    expect((q('commit-image') as HTMLButtonElement).disabled).toBe(true);
+    await click('back');
+    expect(q('error')).toBeNull();
+    expect(shown('extensions')).toBe(true);
+    expect((q('field-image-name')?.querySelector('input') as HTMLInputElement).value).toBe('go');
   });
 
   it('imports, checks and saves extensions and settings (FP16-F-02 to FP16-F-04)', async () => {
@@ -411,7 +460,7 @@ describe('ImageRepoView (FP11-F-04 to FP11-F-06)', () => {
 
     expect((q('field-version')?.querySelector('input') as HTMLInputElement).value).toBe('1.0.1');
     await type('field-version', '1.0.0');
-    expect(q('preview-image')?.classList).toContain('v-btn--disabled');
+    expect((q('preview-image') as HTMLButtonElement).disabled).toBe(true);
     await type('field-version', '1.0.1');
     q('preview-image')?.click();
     await flushPromises();

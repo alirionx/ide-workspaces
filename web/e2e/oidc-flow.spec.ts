@@ -51,6 +51,8 @@ test('an admin sets up single sign-on, a user signs up and is signed out when it
   await test.step('the test explains an untrusted certificate, then the settings are saved', async () => {
     await signIn(adminPage, admin);
     await adminPage.getByTestId('nav-settings').click();
+    // The tab is in the address and stays after a reload.
+    await adminPage.getByTestId('tab-sso').click();
     await expect(field('redirect-uri')).toHaveValue(`${baseURL}/auth/oidc/callback`);
     await field('enabled').check();
     await field('issuer').fill(`${baseURL}/dex`);

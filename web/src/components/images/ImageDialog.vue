@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { mdiFileImport } from '@mdi/js';
+import { mdiArrowLeft, mdiArrowRight, mdiFileImport } from '@mdi/js';
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { useDisplay } from 'vuetify';
 import { imagesApi, type Image, type ImageRequest } from '../../api/images';
 import ErrorAlert from '../ErrorAlert.vue';
 import ExtensionList from './ExtensionList.vue';
@@ -23,9 +24,10 @@ import { fromToolRows, toToolRows, type ToolRow } from './tools';
 // Monaco loads only when a preview is shown.
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
-// Creates an image or changes one (FP11-F-04): the form, then a preview of devcontainer.json
+// Creates an image or changes one (FP11-F-04) in steps: the form, a preview of devcontainer.json
 // (for a change, a diff against the committed file, NF-09), then one commit. A change must raise
-// the version and starts from the blob SHA read here; the server refuses anything else.
+// the version and starts from the blob SHA read here; the server refuses anything else. All steps
+// stay mounted, so that each keeps its input and tells whether it is valid.
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ repo: string; image: string | null; defaultBaseImage: string }>();
 const emit = defineEmits<{ saved: [image: Image] }>();
@@ -43,6 +45,10 @@ const toolsValid = ref(true);
 const current = ref<Image | null>(null);
 const preview = ref<Image | null>(null);
 const loading = ref(false);
+const step = ref(1);
+// On a phone the steps are numbers only, and the name of the current one is below the title.
+const { xs } = useDisplay();
+let previews = 0;
 const busy = ref(false);
 const error = ref<unknown>(null);
 // The import of a devcontainer.json, for new images only (FP12-F-09).
@@ -80,20 +86,48 @@ const versionRules = [
     compareVersions(v, current.value.version) > 0 ||
     `Raise the version above ${current.value.version}.`,
 ];
-const valid = computed(
-  () =>
-    (editing.value || imageNameRule(name.value) === true) &&
-    versionRules.every((r) => r(version.value) === true) &&
-    rows.value.every((r) => optionsError(r.options) === '') &&
-    extensionsValid.value &&
-    toolsValid.value &&
-    settingsError(settings.value) === '',
-);
+// What is wrong in each step before the preview; '' if nothing.
+const problems = computed(() => [
+  !editing.value && name.value.trim() === ''
+    ? 'Enter a name.'
+    : !editing.value && imageNameRule(name.value) !== true
+      ? 'Check the name.'
+      : versionRules.some((r) => r(version.value) !== true)
+        ? 'Check the version.'
+        : '',
+  rows.value.some((r) => optionsError(r.options) !== '') ? 'Check the options.' : '',
+  toolsValid.value ? '' : 'Check the tools.',
+  !extensionsValid.value
+    ? 'Check the extensions.'
+    : settingsError(settings.value) !== ''
+      ? 'Check the settings.'
+      : '',
+]);
+const valid = computed(() => problems.value.every((p) => p === ''));
+const previewStep = 5;
+const steps = computed(() => {
+  const count = (n: number) => (n ? ` (${n})` : '');
+  const editor = extensions.value.filter((e) => e.trim() !== '').length;
+  return [
+    'Basics',
+    `Features${count(rows.value.filter((r) => r.id.trim() !== '').length)}`,
+    `Tools${count(tools.value.filter((t) => t.name.trim() !== '').length)}`,
+    `Editor${count(editor + (settings.value.trim() ? 1 : 0))}`,
+  ];
+});
+// The step before the preview names what is missing in any of them.
+const problem = computed(() => {
+  const own = problems.value[step.value - 1];
+  if (own || step.value !== previewStep - 1) return own ?? '';
+  const i = problems.value.findIndex((p) => p !== '');
+  return i < 0 ? '' : `${steps.value[i]}: ${problems.value[i]}`;
+});
 
 watch(open, async (value) => {
   if (!value) return;
   error.value = null;
   preview.value = null;
+  step.value = 1;
   current.value = null;
   name.value = props.image ?? '';
   description.value = '';
@@ -174,17 +208,23 @@ async function send(dryRun: boolean): Promise<Image> {
     : imagesApi.create(props.repo, request(dryRun));
 }
 
-async function showPreview(): Promise<void> {
-  busy.value = true;
+// The last step asks the server for the file; leaving the step drops it and a late answer.
+watch(step, async (value) => {
+  const mine = ++previews;
   error.value = null;
+  preview.value = null;
+  busy.value = false;
+  if (value !== previewStep) return;
+  busy.value = true;
   try {
-    preview.value = await send(true);
+    const image = await send(true);
+    if (mine === previews) preview.value = image;
   } catch (e) {
-    error.value = e;
+    if (mine === previews) error.value = e;
   } finally {
-    busy.value = false;
+    if (mine === previews) busy.value = false;
   }
-}
+});
 
 async function commit(): Promise<void> {
   busy.value = true;
@@ -204,12 +244,48 @@ async function commit(): Promise<void> {
   <v-dialog v-model="open" max-width="900" scrollable>
     <v-card
       :title="editing ? `Edit ${image}` : 'New image'"
-      :subtitle="preview ? 'Preview of devcontainer.json' : undefined"
+      :subtitle="xs ? (steps[step - 1] ?? 'Preview') : undefined"
+      height="min(800px, calc(100vh - 48px))"
       data-testid="image-dialog"
     >
-      <v-card-text>
+      <v-stepper
+        v-model="step"
+        :alt-labels="!xs"
+        :mobile="xs"
+        flat
+        class="steps"
+        data-testid="image-steps"
+      >
+        <v-stepper-header>
+          <template v-for="(title, i) in steps" :key="i">
+            <v-stepper-item
+              :value="i + 1"
+              :title="title"
+              :aria-label="title"
+              :color="step === i + 1 ? 'primary' : undefined"
+              :error="problems[i] !== '' && step !== i + 1"
+              editable
+              :aria-current="step === i + 1 ? 'step' : undefined"
+              :data-testid="`step-${i + 1}`"
+            />
+            <v-divider />
+          </template>
+          <v-stepper-item
+            :value="previewStep"
+            title="Preview"
+            aria-label="Preview"
+            :color="step === previewStep ? 'primary' : undefined"
+            editable
+            :disabled="!valid || loading"
+            :aria-current="step === previewStep ? 'step' : undefined"
+            data-testid="preview-image"
+          />
+        </v-stepper-header>
+      </v-stepper>
+      <v-divider />
+      <v-card-text class="pt-5">
         <v-progress-linear v-if="loading" indeterminate class="mb-3" />
-        <template v-if="!preview">
+        <div v-show="step === 1">
           <template v-if="!editing">
             <div class="d-flex justify-end mb-2">
               <v-btn
@@ -330,14 +406,11 @@ async function commit(): Promise<void> {
             class="mb-4"
             data-testid="field-base-image"
           />
-
-          <FeatureList v-model="rows" />
-          <ToolList v-model="tools" class="mt-4" @valid="(v: boolean) => (toolsValid = v)" />
-          <ExtensionList
-            v-model="extensions"
-            class="mt-4"
-            @valid="(v: boolean) => (extensionsValid = v)"
-          />
+        </div>
+        <FeatureList v-show="step === 2" v-model="rows" />
+        <ToolList v-show="step === 3" v-model="tools" @valid="(v: boolean) => (toolsValid = v)" />
+        <div v-show="step === 4">
+          <ExtensionList v-model="extensions" @valid="(v: boolean) => (extensionsValid = v)" />
           <v-textarea
             v-model="settings"
             label="Editor settings (JSON)"
@@ -350,9 +423,10 @@ async function commit(): Promise<void> {
             persistent-hint
             data-testid="field-settings"
           />
-        </template>
+        </div>
 
-        <template v-else>
+        <v-progress-linear v-if="step === previewStep && busy && !preview" indeterminate />
+        <template v-if="step === previewStep && preview">
           <p class="text-body-medium mb-2">
             <code>{{ preview.path }}</code> is committed to the repository; its CI then builds
             <code>{{ preview.reference }}:{{ preview.version }}</code
@@ -380,22 +454,43 @@ async function commit(): Promise<void> {
       </v-card-text>
 
       <v-card-actions>
-        <v-btn v-if="preview" variant="text" data-testid="back" @click="preview = null">
+        <v-btn
+          v-if="step > 1"
+          variant="text"
+          :prepend-icon="mdiArrowLeft"
+          data-testid="back"
+          @click="step--"
+        >
           Back
         </v-btn>
         <v-spacer />
+        <span
+          v-if="problem"
+          class="text-body-small text-medium-emphasis mr-2"
+          aria-live="polite"
+          data-testid="step-problem"
+        >
+          {{ problem }}
+        </span>
         <v-btn variant="text" @click="open = false">Cancel</v-btn>
         <v-btn
-          v-if="!preview"
+          v-if="step < previewStep"
+          color="primary"
+          :append-icon="mdiArrowRight"
+          :disabled="problem !== '' || loading"
+          data-testid="next"
+          @click="step++"
+        >
+          Next
+        </v-btn>
+        <v-btn
+          v-else
           color="primary"
           :loading="busy"
-          :disabled="!valid || loading"
-          data-testid="preview-image"
-          @click="showPreview"
+          :disabled="!preview"
+          data-testid="commit-image"
+          @click="commit"
         >
-          Preview
-        </v-btn>
-        <v-btn v-else color="primary" :loading="busy" data-testid="commit-image" @click="commit">
           Commit and build
         </v-btn>
       </v-card-actions>
@@ -404,6 +499,9 @@ async function commit(): Promise<void> {
 </template>
 
 <style scoped>
+.steps {
+  flex: none;
+}
 .mono :deep(textarea) {
   font-family: monospace;
   font-size: 0.85rem;

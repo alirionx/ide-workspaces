@@ -25,7 +25,7 @@ const props = defineProps<{
   // OIDC was just saved and is on.
   saved: boolean;
 }>();
-const emit = defineEmits<{ change: [change: OidcChange | null] }>();
+const emit = defineEmits<{ change: [change: OidcChange | null]; dirty: [dirty: boolean] }>();
 
 const form = ref(toForm(props.setting.value));
 const now = computed(() => fromForm(toForm(props.setting.value)));
@@ -41,6 +41,7 @@ const requiredSecret = (v: string) =>
 const dirty = computed(
   () => form.value.clientSecret !== '' || JSON.stringify(next.value) !== JSON.stringify(now.value),
 );
+watch(dirty, (v) => emit('dirty', v), { immediate: true });
 const valid = computed(
   () =>
     requiredIssuer(form.value.issuer) === true &&
