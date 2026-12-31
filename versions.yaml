@@ -129,11 +129,11 @@ workspace:
       GET /healthz answers 200 with status and lastHeartbeat. The idle shutdown (FP-7, ADR-0025)
       relies on lastHeartbeat, which is not documented: milliseconds, 0 before the first use, renewed
       every 60 seconds while a connection is open, not set by /healthz itself. Try it with every new
-      version: an open tab keeps it current, and it stops after the tab is closed (last: 2026-12-29).
+      version: an open tab keeps it current, and it stops after the tab is closed (last: 2026-12-31).
       v4.149.1 changed how a host is matched against --proxy-domain; port hosts still work (FP-10,
       end-to-end test of 2026-12-31).
       Images rely on how it treats built-in extensions and their configurationDefaults, which is not
-      documented (ADR-0023): run make test-image-editor with every new version (last: 2026-12-29).
+      documented (ADR-0023): run make test-image-editor with every new version (last: 2026-12-31).
       Port hosts rely on --proxy-domain with {{port}}, which connects over IPv4 only (FP-10,
       ADR-0024): run make test-e2e with every new version, and try a Vite dev server by hand.
   sysbox:
