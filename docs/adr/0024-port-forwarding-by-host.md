@@ -72,6 +72,10 @@ match the same host again, without end.
 - The first request to a port host has to be a page opened in the browser. A page on one port that
   calls an API on another port needs the dev server's own proxy, as cross-origin requests without a
   cookie are refused, preflight requests included.
+- All hosts share one registrable domain, so `SameSite` cookies do not separate them: once a user
+  has opened a port host, pages of other workspaces and ports can send requests to it with the
+  user's cookie, though not read the answers. A dev server that changes data on a plain request needs
+  its own protection against that, as it would on `localhost`.
 - Other frameworks with a host check may need the host in their own settings.
 - `/proxy/<port>/` keeps working.
 - The variable for Vite is not a documented interface, and the forwarding is code-server's; both are
