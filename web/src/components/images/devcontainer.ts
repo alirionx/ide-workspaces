@@ -11,7 +11,7 @@ export const maxImportSize = 256 * 1024;
 // option names, and the limits of an image name.
 const featureRE =
   /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(\/[a-z0-9]+([._-][a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})?$/;
-const optionRE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const optionRE = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const maxNameLength = 63;
 
 // One key, Feature or option that the import leaves out, with the reason shown to the user.

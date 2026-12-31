@@ -150,7 +150,7 @@ func TestValidate_FP11_F_04(t *testing.T) {
 		{"long description", with(func(d *Definition) { d.Description = strings.Repeat("x", 501) }), "more than 500"},
 		{"local feature", with(func(d *Definition) { d.Features = []Feature{{ID: "./local"}} }), "not a Feature reference"},
 		{"feature twice", with(func(d *Definition) { d.Features = append(d.Features, d.Features[0]) }), "listed twice"},
-		{"bad option name", with(func(d *Definition) { d.Features[1].Options = map[string]any{"a-b": "x"} }), "invalid option name"},
+		{"bad option name", with(func(d *Definition) { d.Features[1].Options = map[string]any{"a b": "x"} }), "invalid option name"},
 		{"number option", with(func(d *Definition) { d.Features[1].Options = map[string]any{"a": 1.0} }), "string or a boolean"},
 		{"long option", with(func(d *Definition) { d.Features[1].Options = map[string]any{"a": strings.Repeat("x", 1001)} }), "more than 1000"},
 		{"too many features", with(func(d *Definition) {
@@ -305,5 +305,16 @@ func TestEditorScript_FP16_F_06(t *testing.T) {
 				t.Errorf("%v: %s, want %q", err, out, tt.want)
 			}
 		})
+	}
+}
+
+func TestOptionNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		"version": true, "llvm-version": true, "_x1": true,
+		"": false, "-x": false, "1x": false, "a b": false, "a.b": false, `a"b`: false,
+	} {
+		if got := ValidOptionName(name); got != want {
+			t.Errorf("%q: %v, want %v", name, got, want)
+		}
 	}
 }

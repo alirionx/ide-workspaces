@@ -65,7 +65,7 @@ var (
 	// featureRE is a Feature in an OCI registry with an optional tag or digest; local Features
 	// are not supported (ADR-0029).
 	featureRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})?$`)
-	optionRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	optionRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
 	// extensionRE is <publisher>.<name>[@<version>], the identifiers VS Code accepts; editor.js
 	// checks the same.
 	extensionRE = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9-]*)(@([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?))?$`)
@@ -308,15 +308,26 @@ func (d Definition) EditorSettings() (json.RawMessage, error) {
 	return d.Settings, nil
 }
 
+// ValidateFeatureID checks the reference of a Feature.
+func ValidateFeatureID(id string) error {
+	if len(id) > maxFeatureIDLength || !featureRE.MatchString(id) {
+		return fmt.Errorf("%q is not a Feature reference such as ghcr.io/devcontainers/features/python:1", id)
+	}
+	return nil
+}
+
+// ValidOptionName tells whether an option of a Feature may have the name.
+func ValidOptionName(name string) bool { return optionRE.MatchString(name) }
+
 func validateFeature(f Feature) error {
-	if len(f.ID) > maxFeatureIDLength || !featureRE.MatchString(f.ID) {
-		return fmt.Errorf("%q is not a Feature reference such as ghcr.io/devcontainers/features/python:1", f.ID)
+	if err := ValidateFeatureID(f.ID); err != nil {
+		return err
 	}
 	if len(f.Options) > MaxOptions {
 		return fmt.Errorf("the Feature %s has more than %d options", f.ID, MaxOptions)
 	}
 	for k, v := range f.Options {
-		if !optionRE.MatchString(k) {
+		if !ValidOptionName(k) {
 			return fmt.Errorf("the Feature %s has an invalid option name %q", f.ID, k)
 		}
 		switch val := v.(type) {
