@@ -2,6 +2,9 @@
 baseDomain: ide-workspace.example.org
 gateway:
   className: envoy-gateway
+  infrastructure:
+    annotations:
+      kube-vip.io/loadbalancerIPs: 192.0.2.10
 tls:
   letsEncrypt:
     enabled: true

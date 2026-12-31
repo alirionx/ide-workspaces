@@ -60,6 +60,11 @@ metadata:
 spec:
   gatewayClassName: {{ required "gateway.className is required" .Values.gateway.className }}
   infrastructure:
+    {{- with .Values.gateway.infrastructure.annotations }}
+    # Envoy Gateway puts them on the proxy Service, where load balancers read them (FP3-F-10).
+    annotations:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     parametersRef:
       group: gateway.envoyproxy.io
       kind: EnvoyProxy

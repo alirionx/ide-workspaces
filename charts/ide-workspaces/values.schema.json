@@ -435,6 +435,17 @@
           "type": "string",
           "minLength": 1
         },
+        "infrastructure": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "type": "object",
+              "maxProperties": 16,
+              "additionalProperties": { "type": "string" }
+            }
+          }
+        },
         "workspaces": {
           "type": "object",
           "additionalProperties": false,

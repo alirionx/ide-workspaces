@@ -238,6 +238,12 @@ gateway:
   # Namespace of the Envoy proxy pods, the only pods that may reach workspaces: Envoy Gateway's
   # own namespace by default; the release namespace in Envoy Gateway's GatewayNamespace mode.
   envoyNamespace: envoy-gateway-system
+  infrastructure:
+    # Annotations for the resources Envoy Gateway creates for this Gateway, above all the
+    # LoadBalancer Service, e.g. kube-vip.io/loadbalancerIPs: 192.168.1.50 for a fixed address
+    # (FP3-F-10). At most 16, all values strings. They are also on the proxy pods, so a change
+    # replaces those pods. Default empty.
+    annotations: {}
   # Connection settings of the "workspaces" listener (FP3-F-04, ADR-0007).
   workspaces:
     # Closes a connection without open requests after this time.

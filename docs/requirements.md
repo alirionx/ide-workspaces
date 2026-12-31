@@ -584,6 +584,7 @@ Release 0.2.0 consists of FP-7 to FP-14 and FP-16 to FP-19. After release 0.1.0 
 - **FP3-F-07** MUST NOT expose the `workspaces` listener beyond the local kind cluster until FP-4 adds extAuth (code-server runs with `--auth none`).
 - **FP3-F-08** MUST verify the Gateway API and Envoy Gateway resources and fields against the pinned versions and record them in `versions.yaml`.
 - **FP3-F-09** MUST configure the access log of the `workspaces` listener to record the path without the query string (ADR-0007).
+- **FP3-F-10** MUST let the Helm values set `spec.infrastructure.annotations` of the Gateway, so load balancers such as kube-vip or MetalLB can take a fixed address from the proxy Service.
 
 **Acceptance criteria**
 

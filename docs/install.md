@@ -218,6 +218,19 @@ kubectl -n ide-workspaces-system get gateway ide-workspaces \
   -o jsonpath='{.status.addresses[*].value}{"\n"}'
 ```
 
+**A fixed address:** load balancers such as kube-vip or MetalLB take it from an annotation of the
+Service that Envoy Gateway creates. Set it in the values, with the annotation of your load balancer:
+
+```yaml
+gateway:
+  infrastructure:
+    annotations:
+      kube-vip.io/loadbalancerIPs: 192.168.1.50
+```
+
+Envoy Gateway puts these annotations on its proxy pods as well, so changing them later replaces the
+pods, and open editors and terminals reconnect.
+
 In Cloudflare, create one wildcard record for the base domain:
 
 | Type | Name | Content | Proxy status |
