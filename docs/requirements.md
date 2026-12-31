@@ -1312,12 +1312,12 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 **Acceptance criteria**
 
-- [ ] An image maintainer searches for `node`, finds the official Feature first, adds it, takes the option `version` over with a click, changes it to `22` and saves; the image builds.
-- [ ] Opening an existing image shows the options of its Features; a Feature outside the catalog has none and can be saved.
-- [ ] `docker-in-docker` is marked with what does not take effect; a deprecated Feature is marked and comes last.
-- [ ] With the source unreachable, the search names the reason, and an image can be created with a typed-in ID; with an empty chart value the button is missing.
-- [ ] A user gets 403 on both routes; no search text leaves the installation.
-- [ ] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
+- [x] An image maintainer searches for `node`, finds the official Feature first, adds it, takes the option `version` over with a click, changes it to `22` and saves; the image builds (2026-12-31, local Gitea).
+- [x] Opening an existing image shows the options of its Features; a Feature outside the catalog has none and can be saved.
+- [x] `docker-in-docker` is marked with what does not take effect; a deprecated Feature is marked and comes last.
+- [x] With the source unreachable, the search names the reason, and an image can be created with a typed-in ID; with an empty chart value the button is missing.
+- [x] A user gets 403 on both routes; no search text leaves the installation.
+- [x] `make lint test` and the end-to-end test on kind pass; the documentation is complete.
 
 ## 7. Non-functional requirements
 
@@ -1378,7 +1378,7 @@ These requirements apply to all feature packs and are checked in every pack.
 - **FP-15: Image components.** Dropped on 2026-12-30: no need for own components, an impact view, webhooks or the GitHub App; the catalog search became FP-18 (ADR-0029).
 - **FP-16: Editor extensions and settings in images.** Specified in section 6 (ADR-0023).
 - **FP-17: OIDC in the UI.** Done, see section 6 (ADR-0028).
-- **FP-18: Feature search.** Specified in section 6 (ADR-0029).
+- **FP-18: Feature search.** Done, see section 6 (ADR-0029).
 - **FP-19: Command-line tools in images.** Done, see section 6 (ADR-0030).
 - **Validating webhook** for template limits and images, for resources created with `kubectl`.
 
