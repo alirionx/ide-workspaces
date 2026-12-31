@@ -52,7 +52,7 @@ This file tells Claude Code how to work in this repository. Read it fully before
 | FP-19 | Command-line tools in images (ADR-0030) | done |
 | FP-18 | Feature search in the image dialog (ADR-0029) | done |
 
-Release 0.1.0 = FP-0 to FP-6. FP-15 (image components) was dropped (ADR-0029). Outlook in section 8 of the requirements.
+Release 0.1.0 = FP-0 to FP-6, release 0.2.0 = all other packs above. FP-15 (image components) was dropped (ADR-0029). Outlook in section 8 of the requirements.
 
 ## Architecture in short
 

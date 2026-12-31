@@ -4,8 +4,8 @@ description: Lightweight, self-hosted browser-based development environments on 
 type: application
 # Chart and app version: both set to the release version before tagging vX.Y.Z; CI refuses a tag
 # that does not match (FP6-F-06, README "Releases"). appVersion is the default image tag.
-version: 0.1.0
-appVersion: 0.1.0
+version: 0.2.0
+appVersion: 0.2.0
 home: https://github.com/alirionx/ide-workspaces
 sources:
   - https://github.com/alirionx/ide-workspaces

@@ -4,9 +4,9 @@ Lightweight, self-hosted browser-based development environments on Kubernetes: o
 custom resource is one code-server with a terminal and its own persistent home, reachable at its
 own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources only, no database.
 
-> Status: release 0.1.0 is out; `main` adds the administration of all workspaces and of the
-> templates in the UI (FP-8), and image management with builds in GitHub or Gitea CI (FP-11). See [docs/requirements.md](docs/requirements.md) for the
-> specification and the feature packs, and [docs/adr/](docs/adr/README.md) for decisions.
+> Status: release 0.2.0, see its [release notes](docs/release-notes/0.2.0.md). The specification and
+> the feature packs are in [docs/requirements.md](docs/requirements.md), decisions in
+> [docs/adr/](docs/adr/README.md).
 
 ## Documentation
 
@@ -15,7 +15,7 @@ own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources
 | [docs/install.md](docs/install.md) | Installing on a cluster, or trying it on kind |
 | [docs/architecture.md](docs/architecture.md) | Components, ownership and the main flows |
 | [docs/auth.md](docs/auth.md) | Sign-in and workspace access in detail |
-| [docs/security-review-0.1.0.md](docs/security-review-0.1.0.md) | Security review of release 0.1.0 and accepted risks |
+| [docs/security-review-0.2.0.md](docs/security-review-0.2.0.md) | Security review of release 0.2.0 and open risks; [0.1.0](docs/security-review-0.1.0.md) before it |
 | [docs/maintenance.md](docs/maintenance.md) | Keeping dependencies current, before every release |
 
 ## Repository layout
@@ -59,7 +59,7 @@ at a private address.
 ## Releases
 
 A version tag `vX.Y.Z` publishes a release ([ci.yml](.github/workflows/ci.yml), FP6-F-06): after
-the tests and the end-to-end test, the images `ghcr.io/alirionx/ide-workspaces-{operator,webui,devbox-base}:X.Y.Z`,
+the tests and the end-to-end test, the images `ghcr.io/alirionx/ide-workspaces-{operator,webui,devbox-base,dockerd}:X.Y.Z`,
 the chart `oci://ghcr.io/alirionx/charts/ide-workspaces` and a GitHub release with the packaged
 chart, its checksum and the release notes.
 

@@ -501,7 +501,7 @@ Release 0.1.0 consists of FP-0 to FP-6, which together cover phases 1 to 4 of th
 | FP-19 | Command-line tools in images | FP-11, FP-16 |
 | FP-18 | Feature search | FP-11, FP-12 |
 
-After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 to FP-19 are specified below, the further packs are in the outlook.
+Release 0.2.0 consists of FP-7 to FP-14 and FP-16 to FP-19. After release 0.1.0 the packs follow the order in the decisions (section 8): FP-7 to FP-14 and FP-16 to FP-19 are specified below, the further packs are in the outlook.
 
 ### FP-0: Project scaffold
 
