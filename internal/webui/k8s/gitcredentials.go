@@ -86,3 +86,19 @@ func (s *Store) SaveGitCredentials(ctx context.Context, user *idev1alpha1.Worksp
 	secret.ResourceVersion = version
 	return s.Client.Update(ctx, secret, client.FieldOwner(FieldManager))
 }
+
+// DeleteCredentials removes the Git and backup credentials of a deleted user at once. Garbage
+// collection would do so a little later, and until then a new user of the same name would get them
+// (NF-01).
+func (s *Store) DeleteCredentials(ctx context.Context, username string) error {
+	remove := func(namespace, name string) error {
+		if namespace == "" {
+			return nil
+		}
+		return client.IgnoreNotFound(s.Client.Delete(ctx, &corev1.Secret{Name: name, Namespace: namespace}))
+	}
+	return errors.Join(
+		remove(s.GitCredentialNamespace, naming.GitCredentialSecretName(username)),
+		remove(s.BackupCredentialNamespace, naming.BackupCredentialSecretName(username)),
+	)
+}

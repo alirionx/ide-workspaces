@@ -106,6 +106,8 @@ func newEnv(t *testing.T) *env {
 		user("root", idev1alpha1.RoleAdmin), user("boss", idev1alpha1.RoleAdmin), user("alice", idev1alpha1.RoleUser),
 		user("bob", idev1alpha1.RoleUser), user("eve", idev1alpha1.RoleUser), dave,
 		passwordSecret("root"), passwordSecret("alice"), passwordSecret("bob"),
+		&corev1.Secret{Name: naming.GitCredentialSecretName("bob"), Namespace: testGitNS},
+		&corev1.Secret{Name: naming.BackupCredentialSecretName("bob"), Namespace: testBackupNS},
 		&idev1alpha1.Workspace{Name: "backend", Namespace: naming.Namespace("alice")},
 		&corev1.PersistentVolumeClaim{
 			Name: naming.HomePVCName("old"), Namespace: naming.Namespace("eve"),
@@ -118,7 +120,7 @@ func newEnv(t *testing.T) *env {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
 		WithStatusSubresource(&idev1alpha1.WorkspaceUser{}).
 		WithIndex(&idev1alpha1.WorkspaceUser{}, k8s.OIDCIdentityIndex, k8s.IndexOIDCIdentity).Build()
-	store := &k8s.Store{Client: c, SystemNamespace: testSystemNS}
+	store := &k8s.Store{Client: c, SystemNamespace: testSystemNS, GitCredentialNamespace: testGitNS, BackupCredentialNamespace: testBackupNS}
 	codec, err := auth.NewCodec([]byte(strings.Repeat("k", auth.MasterKeyLength)))
 	if err != nil {
 		t.Fatal(err)
@@ -368,6 +370,13 @@ func TestDeleteUser_FP4_F_12(t *testing.T) {
 			case http.StatusNoContent:
 				if err == nil || secretErr == nil {
 					t.Errorf("user or password Secret left: %v, %v", err, secretErr)
+				}
+				// A new user of the same name must not get the credentials (NF-01).
+				secrets := &corev1.SecretList{}
+				for _, ns := range []string{testGitNS, testBackupNS} {
+					if err := e.store.Client.List(t.Context(), secrets, client.InNamespace(ns)); err != nil || len(secrets.Items) != 0 {
+						t.Errorf("%d Secrets left in %s, %v", len(secrets.Items), ns, err)
+					}
 				}
 			case http.StatusConflict:
 				var resp httpx.ErrorResponse

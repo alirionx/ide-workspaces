@@ -462,6 +462,9 @@ func (u *Users) delete(w http.ResponseWriter, r *http.Request) {
 	if err := u.store.DeletePasswordSecret(r.Context(), user.Name); err != nil {
 		u.log.Warn("Deleting the password Secret of a deleted user", "user", user.Name, "error", err)
 	}
+	if err := u.store.DeleteCredentials(r.Context(), user.Name); err != nil {
+		u.log.Warn("Deleting the Git and backup credentials of a deleted user", "user", user.Name, "error", err)
+	}
 	u.audit(r, "User deleted", user.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
