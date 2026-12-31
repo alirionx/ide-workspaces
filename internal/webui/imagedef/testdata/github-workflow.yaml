@@ -37,7 +37,7 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io/alirionx
-  DEVCONTAINER_CLI: "0.92.0"
+  DEVCONTAINER_CLI: "0.93.0"
 
 jobs:
   build:

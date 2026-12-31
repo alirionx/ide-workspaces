@@ -5,7 +5,7 @@ ARG DEBIAN_IMAGE=debian:trixie-slim
 # The Docker CLI with its compose and buildx plugins (FP12-F-05); it talks to the rootless dockerd
 # of the Docker sidecar (images/dockerd, ADR-0020) through DOCKER_HOST, which the operator sets only
 # for templates with Docker. Keep it on the major version of images/dockerd.
-ARG DOCKER_CLI_IMAGE=docker:29.10.1-cli
+ARG DOCKER_CLI_IMAGE=docker:29.10.2-cli
 
 FROM ${DOCKER_CLI_IMAGE} AS docker-cli
 

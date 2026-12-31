@@ -60,15 +60,15 @@ cluster:
       The binding minimum is v1.34 from Envoy Gateway's compatibility matrix (see envoy-gateway).
       envtest and kind test against v1.37.
   envoy-gateway:
-    version: v1.10.0
+    version: v1.10.1
     source:
       datasource: github-releases
       package: envoyproxy/gateway
-    verified: 2026-12-05
+    verified: 2026-12-31
     note: >-
       Helm chart oci://docker.io/envoyproxy/gateway-helm. Bundles Gateway API v1.6.1 and Envoy
-      Proxy v1.40; supports Kubernetes v1.34 to v1.37 (compatibility matrix). v1.9.4 is a newer
-      patch of the older line and does not list Kubernetes v1.37. EnvoyProxy
+      Proxy v1.40; supports Kubernetes v1.34 to v1.37 (compatibility matrix). v1.10.1 fixes several
+      security problems; tried on kind on 2026-12-31. EnvoyProxy
       spec.provider.kubernetes.envoyService has type, name and patch (checked in api/v1alpha1).
       FP-3, checked against the installed CRDs and on kind (ADR-0009): Gateway
       spec.infrastructure.parametersRef to an EnvoyProxy with mergeType StrategicMerge keeps the
@@ -118,11 +118,11 @@ cluster:
 # ---- Workspace image (FP-2) ----------------------------------------------------------------------
 workspace:
   code-server:
-    version: v4.149.0
+    version: v4.151.0
     source:
       datasource: github-releases
       package: coder/code-server
-    verified: 2026-12-08
+    verified: 2026-12-31
     note: >-
       Installed from the official release .deb into images/devbox-base (FP-2). Checked in the built
       image: --auth none, --bind-addr, --disable-telemetry and --disable-update-check exist;
@@ -130,8 +130,8 @@ workspace:
       relies on lastHeartbeat, which is not documented: milliseconds, 0 before the first use, renewed
       every 60 seconds while a connection is open, not set by /healthz itself. Try it with every new
       version: an open tab keeps it current, and it stops after the tab is closed (last: 2026-12-29).
-      v4.149.0 taken one day after its release, against the three-day rule, because it fixes a
-      CRITICAL finding in its bundled cross-spawn (decision of 2026-12-08, release 0.1.0).
+      v4.149.1 changed how a host is matched against --proxy-domain; port hosts still work (FP-10,
+      end-to-end test of 2026-12-31).
       Images rely on how it treats built-in extensions and their configurationDefaults, which is not
       documented (ADR-0023): run make test-image-editor with every new version (last: 2026-12-29).
       Port hosts rely on --proxy-domain with {{port}}, which connects over IPv4 only (FP-10,
@@ -162,19 +162,20 @@ workspace:
 # ---- Image management (FP-11, ADR-0019) ---------------------------------------------------------
 images:
   devcontainer-cli:
-    version: 0.92.0
+    version: 0.93.0
     source:
       datasource: npm
       package: "@devcontainers/cli"
-    verified: 2026-12-09
+    verified: 2026-12-31
     note: >-
       Runs in the build workflow that ide-workspaces commits into linked image repositories
-      (FP11-F-05). v0.92.0 (tag of 2026-12-04) requires Node.js 22. Features install as root and
-      are baked into the image; options become upper-case environment variables of install.sh;
-      dependsOn and installsAfter are resolved by the CLI. The build and push flags are checked
-      against the CLI source of v0.92.0 (2026-12-09): build --workspace-folder, --config (resolved
-      from the current directory), repeatable --image-name, --push (BuildKit only, not with
-      --output), --no-lockfile; prints {"outcome":"success","imageName":[...]} on stdout.
+      (FP11-F-05). v0.92.0 and later require Node.js 22. Features install as root and are baked into
+      the image; options become upper-case environment variables of install.sh; dependsOn and
+      installsAfter are resolved by the CLI. The build and push flags are checked against the CLI
+      source of v0.92.0 (2026-12-09), and v0.93.0 did not change them: build --workspace-folder,
+      --config (resolved from the current directory), repeatable --image-name, --push (BuildKit
+      only, not with --output), --no-lockfile; prints {"outcome":"success","imageName":[...]} on
+      stdout.
   actions-checkout:
     version: v7.0.1
     source:
@@ -237,11 +238,11 @@ images:
       ?return_run_details=true; runs and commits page with limit (commits ignore it with path); the
       repository has empty and has_actions. Authorization header "token <token>".
   gitea-runner:
-    version: 6.2.0
+    version: 6.2.1
     source:
       datasource: docker
       package: gitea/runner
-    verified: 2026-12-09
+    verified: 2026-12-31
     note: >-
       Successor of act_runner (gitea/act_runner has no 6.x tags). make gitea-up runs the
       -dind flavour, which needs --privileged, only on the developer machine; registration with
@@ -275,11 +276,11 @@ tools:
     verified: 2026-12-04
     note: controller-gen, installed into ./bin by the Makefile.
   golangci-lint:
-    version: v2.15.0
+    version: v2.16.0
     source:
       datasource: github-releases
       package: golangci/golangci-lint
-    verified: 2026-12-04
+    verified: 2026-12-31
     note: Installed into ./bin by the Makefile.
   gitleaks:
     version: v8.30.1
@@ -305,11 +306,11 @@ tools:
     verified: 2026-12-08
     note: Runs in Docker over the locally built images (make image-scan, ADR-0016).
   govulncheck:
-    version: v1.10.0
+    version: v1.11.0
     source:
       datasource: go
       package: golang.org/x/vuln
-    verified: 2026-12-08
+    verified: 2026-12-31
     note: Run with go run golang.org/x/vuln/cmd/govulncheck@<version> (make vulncheck, ADR-0016).
   kubebuilder:
     version: v4.16.0

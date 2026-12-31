@@ -8,7 +8,7 @@
 # outside it), seccomp and AppArmor Unconfined, procMount Unmasked and /dev/net/tun for slirp4netns;
 # storage driver overlayfs, cgroup driver none. Keep the Docker CLI of images/devbox-base on the
 # same major version.
-ARG DOCKER_IMAGE=docker:29.10.1-dind-rootless
+ARG DOCKER_IMAGE=docker:29.10.2-dind-rootless
 
 FROM ${DOCKER_IMAGE}
 
@@ -18,6 +18,9 @@ LABEL org.opencontainers.image.source="https://github.com/alirionx/ide-workspace
 
 USER root
 COPY rootfs/ /
+# Security updates of the base image's packages come in with every build, as in images/devbox-base.
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache
 # The user "rootless" (UID 1000) maps its containers' UIDs 1-64535 to the pod's 1001-65535 and
 # 64536-65534 to the pod's 1-999, so images with files of nobody (65534) unpack; the pod's 65536
 # IDs leave no room for more, and its root (0) stays unmapped. The order keeps the first range as

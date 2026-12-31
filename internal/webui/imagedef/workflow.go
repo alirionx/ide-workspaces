@@ -30,7 +30,7 @@ import (
 // Versions used by the build workflow; versions.yaml (group images) pins them, and a test keeps
 // both in step (NF-24).
 const (
-	CLIVersion         = "0.92.0"
+	CLIVersion         = "0.93.0"
 	CheckoutVersion    = "v7.0.1"
 	SetupNodeVersion   = "v7.2.0"
 	SetupBuildxVersion = "v4.4.1"

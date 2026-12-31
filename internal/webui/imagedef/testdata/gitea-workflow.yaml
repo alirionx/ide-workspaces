@@ -36,7 +36,7 @@ concurrency:
 
 env:
   REGISTRY: gitea.ide-workspace.127.0.0.1.nip.io/ide-test
-  DEVCONTAINER_CLI: "0.92.0"
+  DEVCONTAINER_CLI: "0.93.0"
 
 jobs:
   build:
