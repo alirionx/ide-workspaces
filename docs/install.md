@@ -202,11 +202,11 @@ Install:
 
 ```bash
 helm upgrade --install ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
-  --version 0.2.0 --namespace ide-workspaces-system --create-namespace \
+  --version 0.2.1 --namespace ide-workspaces-system --create-namespace \
   -f ide-workspaces-values.yaml --wait
 ```
 
-The chart is also attached as `ide-workspaces-0.2.0.tgz` to the GitHub release. `helm install`
+The chart is also attached as `ide-workspaces-0.2.1.tgz` to the GitHub release. `helm install`
 accepts that file instead of the `oci://` reference.
 
 ## 6. Point DNS to the Gateway
@@ -1054,7 +1054,7 @@ make kind-up
 export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig
 
 helm upgrade --install ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
-  --version 0.2.0 --namespace ide-workspaces-system --create-namespace \
+  --version 0.2.1 --namespace ide-workspaces-system --create-namespace \
   -f hack/kind/values.yaml --wait
 ```
 

@@ -4,7 +4,7 @@ Lightweight, self-hosted browser-based development environments on Kubernetes: o
 custom resource is one code-server with a terminal and its own persistent home, reachable at its
 own HTTPS subdomain. A web UI manages users and workspaces. Kubernetes resources only, no database.
 
-> Status: release 0.2.0, see its [release notes](docs/release-notes/0.2.0.md). The specification and
+> Status: release 0.2.1, see its [release notes](docs/release-notes/0.2.1.md). The specification and
 > the feature packs are in [docs/requirements.md](docs/requirements.md), decisions in
 > [docs/adr/](docs/adr/README.md).
 
