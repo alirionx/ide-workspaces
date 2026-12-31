@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -130,19 +129,22 @@ func (c *apiClient) translate(status int, h http.Header, msg string) *Error {
 	return e
 }
 
-// providerMessage extracts the message of a JSON error body (both providers use "message").
+// maxMessageLength bounds the text of a provider in an error, in characters.
+const maxMessageLength = 300
+
+// providerMessage extracts the message of a JSON error body (both providers use "message"). Other
+// bodies are not shown: the address may belong to something else than a Git provider.
 func providerMessage(raw []byte) string {
 	var body struct {
 		Message string `json:"message"`
 	}
-	if json.Unmarshal(raw, &body) == nil && body.Message != "" {
-		return body.Message
+	if json.Unmarshal(raw, &body) != nil || body.Message == "" {
+		return "no message"
 	}
-	s := strings.TrimSpace(string(raw))
-	if len(s) > 200 {
-		s = s[:200] + "…"
+	if r := []rune(body.Message); len(r) > maxMessageLength {
+		return string(r[:maxMessageLength]) + "…"
 	}
-	return s
+	return body.Message
 }
 
 // retryAfter reads Retry-After in seconds, or the reset time of GitHub's rate limit.

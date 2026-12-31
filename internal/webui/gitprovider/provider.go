@@ -22,6 +22,7 @@ package gitprovider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -156,7 +157,7 @@ type Repo struct {
 // ParseURL splits https://<host>/<owner>/<repository>.
 func ParseURL(raw string) (Repo, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return Repo{}, fmt.Errorf("url must be https://<host>/<owner>/<repository>")
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
@@ -198,9 +199,7 @@ func New(cfg Config) (Provider, error) {
 	if cfg.Branch == "" {
 		return nil, fmt.Errorf("the branch is missing")
 	}
-	if cfg.HTTP == nil {
-		cfg.HTTP = &http.Client{Timeout: 20 * time.Second}
-	}
+	cfg.HTTP = SameHost(cfg.HTTP)
 	switch cfg.Provider {
 	case idev1alpha1.ProviderGitHub:
 		return newGitHub(cfg, repo), nil
@@ -209,6 +208,37 @@ func New(cfg Config) (Provider, error) {
 	default:
 		return nil, fmt.Errorf("unknown provider %q", cfg.Provider)
 	}
+}
+
+const schemeHTTPS = "https"
+
+// SameHost returns a copy of c, or a new client for nil, that follows redirects only to the same
+// host and only over HTTPS. Otherwise a server that an image maintainer names could send the web UI,
+// with the body of a write, to any address inside the cluster (NF-05).
+func SameHost(c *http.Client) *http.Client {
+	out := &http.Client{Timeout: 20 * time.Second}
+	if c != nil {
+		*out = *c
+	}
+	out.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		switch {
+		case req.URL.Scheme != schemeHTTPS || req.URL.Host != via[0].URL.Host:
+			return fmt.Errorf("it redirects to %s://%s, which is not followed", req.URL.Scheme, req.URL.Host)
+		case len(via) >= 5:
+			return errors.New("it redirects too often")
+		}
+		return nil
+	}
+	return out
+}
+
+// httpLink keeps an address that a provider sent only if a browser may open it.
+func httpLink(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != schemeHTTPS && u.Scheme != "http") || u.Host == "" {
+		return ""
+	}
+	return s
 }
 
 // runState normalizes the status and conclusion of a run, which both providers report like

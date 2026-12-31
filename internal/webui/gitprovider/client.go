@@ -199,7 +199,7 @@ func (c *client) PutFile(ctx context.Context, p string, content []byte, sha, mes
 		return Commit{}, c.fileError(err, p)
 	}
 	c.empty = false
-	out := Commit{SHA: resp.Commit.SHA, Message: resp.Commit.Message, URL: resp.Commit.HTMLURL}
+	out := Commit{SHA: resp.Commit.SHA, Message: resp.Commit.Message, URL: httpLink(resp.Commit.HTMLURL)}
 	if resp.Content != nil {
 		out.FileSHA = resp.Content.SHA
 	}
@@ -212,7 +212,7 @@ func (c *client) DeleteFile(ctx context.Context, p, sha, message string) (Commit
 	if err := c.api.do(ctx, http.MethodDelete, c.contentsPath(p), nil, body, &resp); err != nil {
 		return Commit{}, c.fileError(err, p)
 	}
-	return Commit{SHA: resp.Commit.SHA, Message: resp.Commit.Message, URL: resp.Commit.HTMLURL}, nil
+	return Commit{SHA: resp.Commit.SHA, Message: resp.Commit.Message, URL: httpLink(resp.Commit.HTMLURL)}, nil
 }
 
 func (c *client) fileError(err error, p string) error {
@@ -239,7 +239,7 @@ func (c *client) Commits(ctx context.Context, p string, limit int) ([]Commit, er
 	}
 	out := make([]Commit, 0, len(list))
 	for _, e := range list {
-		out = append(out, Commit{SHA: e.SHA, Message: e.Commit.Message, Author: e.Commit.Author.Name, Date: time.Time(e.Commit.Author.Date), URL: e.HTMLURL})
+		out = append(out, Commit{SHA: e.SHA, Message: e.Commit.Message, Author: e.Commit.Author.Name, Date: time.Time(e.Commit.Author.Date), URL: httpLink(e.HTMLURL)})
 	}
 	return out, nil
 }
@@ -265,7 +265,7 @@ func (c *client) Dispatch(ctx context.Context, workflow string, inputs map[strin
 		return Dispatched{}, withMessage(err, KindNotFound,
 			fmt.Sprintf("the build workflow %s is missing on branch %s of %s; link the repository again to restore it", workflow, c.branch, c.slug()))
 	}
-	return Dispatched{RunID: resp.WorkflowRunID, URL: resp.HTMLURL}, nil
+	return Dispatched{RunID: resp.WorkflowRunID, URL: httpLink(resp.HTMLURL)}, nil
 }
 
 func (c *client) Runs(ctx context.Context, workflow string, limit int) ([]Run, error) {
@@ -280,7 +280,7 @@ func (c *client) Runs(ctx context.Context, workflow string, limit int) ([]Run, e
 	for _, r := range resp.WorkflowRuns {
 		out = append(out, Run{
 			ID: r.ID, Number: r.RunNumber, State: runState(r.Status, r.Conclusion), Event: r.Event,
-			Title: r.DisplayTitle, Commit: r.HeadSHA, URL: r.HTMLURL, Created: time.Time(r.CreatedAt), Updated: time.Time(r.UpdatedAt),
+			Title: r.DisplayTitle, Commit: r.HeadSHA, URL: httpLink(r.HTMLURL), Created: time.Time(r.CreatedAt), Updated: time.Time(r.UpdatedAt),
 		})
 	}
 	return out, nil

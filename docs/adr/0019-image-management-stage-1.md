@@ -111,6 +111,19 @@ same, and they alone pin images in templates.
   reconciler keeps it in step with its source and deletes it once neither a Deployment of the
   namespace references it nor a workspace's template names its repository.
 
+### Requests to providers and registries (2026-12-31)
+
+An image maintainer names the hosts that the web UI contacts. From the security review of 0.2.0:
+
+- Redirects are followed only to the same host over HTTPS, at most five. A server on the Internet
+  can therefore not send the web UI to a metadata address or a service of the cluster.
+- The token service of a registry must be on the registry's own host, as with ghcr.io and Gitea; pull
+  credentials go nowhere else.
+- Bodies that are no JSON message of a provider are not shown, and links only if they are HTTP(S).
+- Private addresses named directly stay possible, because a self-hosted Gitea often has one. Such a
+  host must answer over HTTPS with a certificate the web UI trusts. Installations without one can
+  restrict the web UI's outgoing traffic with a NetworkPolicy of their own.
+
 ## Consequences
 
 - Hard rule 2 grows by `ImageRepository` and the token and pull Secrets; the operator reads the

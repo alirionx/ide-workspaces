@@ -166,6 +166,7 @@ func TestDigest_FP11_F_06(t *testing.T) {
 		{name: "rate limit", auth: "none", setup: func(f *fakeRegistry) { f.status = http.StatusTooManyRequests }, wantKind: gitprovider.KindRateLimited, wantMsg: "limits the number"},
 		{name: "server error", auth: "none", setup: func(f *fakeRegistry) { f.status = http.StatusBadGateway }, wantKind: gitprovider.KindOther, wantMsg: "HTTP 502"},
 		{name: "token service over plain HTTP", auth: "bearer-public", setup: func(f *fakeRegistry) { f.realm = "http://evil.test/token" }, wantKind: gitprovider.KindOther, wantMsg: "names no HTTPS token service"},
+		{name: "token service on another host", auth: "bearer-public", setup: func(f *fakeRegistry) { f.realm = "https://evil.test/token" }, creds: creds, wantKind: gitprovider.KindOther, wantMsg: "on another host, evil.test"},
 		{name: "image without a tag", auth: "none", image: "acme/python", wantKind: gitprovider.KindInvalid, wantMsg: "<registry>/<repository>:<tag>"},
 	}
 	for _, tt := range tests {

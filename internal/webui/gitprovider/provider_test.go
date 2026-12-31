@@ -279,7 +279,7 @@ func TestDispatchAndRuns_FP11_F_05(t *testing.T) {
 		}
 
 		f.runs = []map[string]any{
-			{"id": 5, "run_number": 5, "status": "in_progress", "event": "workflow_dispatch", "display_title": "Build python", "head_sha": "c2", "html_url": "u5", "created_at": "2026-12-09T10:00:00Z", "updated_at": "2026-12-09T10:01:00Z"},
+			{"id": 5, "run_number": 5, "status": "in_progress", "event": "workflow_dispatch", "display_title": "Build python", "head_sha": "c2", "html_url": "https://x/runs/5", "created_at": "2026-12-09T10:00:00Z", "updated_at": "2026-12-09T10:01:00Z"},
 			{"id": 4, "run_number": 4, "status": "completed", "conclusion": "success", "event": "push", "head_sha": "c1"},
 			{"id": 3, "status": "completed", "conclusion": "failure"},
 			{"id": 2, "status": "completed", "conclusion": "cancelled"},
@@ -295,7 +295,7 @@ func TestDispatchAndRuns_FP11_F_05(t *testing.T) {
 				t.Errorf("run %d: state %s, want %s", r.ID, r.State, want[i])
 			}
 		}
-		if runs[0].Title != "Build python" || runs[0].Commit != "c2" || runs[0].URL != "u5" || runs[0].Created.IsZero() || runs[0].State.Done() || !runs[1].State.Done() {
+		if runs[0].Title != "Build python" || runs[0].Commit != "c2" || runs[0].URL != "https://x/runs/5" || runs[0].Created.IsZero() || runs[0].State.Done() || !runs[1].State.Done() {
 			t.Errorf("run 5 = %+v", runs[0])
 		}
 		q := f.requests[len(f.requests)-1]
@@ -447,5 +447,70 @@ func TestErrorSentinels_FP11_F_09(t *testing.T) {
 	}
 	if KindOf(errors.New("plain")) != KindOther {
 		t.Error("KindOf of a plain error")
+	}
+}
+
+// TestRedirects_NF_05: a server named by an image maintainer cannot send the web UI, or the body of a
+// write, to another address, and bodies that are no answer of a Git provider are not shown.
+func TestRedirects_NF_05(t *testing.T) {
+	reached := ""
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = r.Method + " " + r.URL.Path
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("internal details"))
+	}))
+	defer internal.Close()
+	target := ""
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("internal details"))
+			return
+		}
+		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	p, err := New(Config{Provider: idev1alpha1.ProviderGitea, URL: "https://git.example.test/acme/images", Branch: "main", Token: fakeToken, APIBase: srv.URL, HTTP: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target = range []string{internal.URL + "/x", "https://169.254.169.254/x", srv.URL + "/loop"} {
+		_, checkErr := p.Check(t.Context())
+		writeErr := p.SetSecret(t.Context(), "NAME", "value")
+		for _, err := range []error{checkErr, writeErr} {
+			var e *Error
+			if !errors.As(err, &e) || e.Kind != KindUnreachable || !strings.Contains(e.Detail, "it redirects") {
+				t.Errorf("%s: %+v", target, err)
+			}
+		}
+	}
+	if reached != "" {
+		t.Errorf("the internal server got %s", reached)
+	}
+	// The same host may redirect, e.g. for a renamed repository.
+	target = srv.URL + "/moved"
+	_, err = p.Check(t.Context())
+	var e *Error
+	if !errors.As(err, &e) || e.Status != http.StatusInternalServerError || strings.Contains(e.Detail, "internal details") {
+		t.Errorf("same host: %+v", err)
+	}
+}
+
+func TestLinksAndMessages_NF_05(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://git.example.test/a": "https://git.example.test/a", "http://git.example.test/a": "http://git.example.test/a",
+		"javascript:alert(1)": "", "//x/y": "", "": "",
+	} {
+		if got := httpLink(in); got != want {
+			t.Errorf("httpLink(%q) = %q", in, got)
+		}
+	}
+	for in, want := range map[string]string{
+		`{"message": "Bad credentials"}`: "Bad credentials", "<html>secret</html>": "no message", `{"other": 1}`: "no message",
+		`{"message": "` + strings.Repeat("ä", 400) + `"}`: strings.Repeat("ä", maxMessageLength) + "…",
+	} {
+		if got := providerMessage([]byte(in)); got != want {
+			t.Errorf("providerMessage(%.40s) = %q", in, got)
+		}
 	}
 }

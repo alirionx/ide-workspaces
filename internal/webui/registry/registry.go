@@ -32,7 +32,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/alirionx/ide-workspaces/internal/webui/gitprovider"
 )
@@ -92,11 +91,7 @@ func (c *Client) Digest(ctx context.Context, image string, creds *Credentials) (
 	if err != nil {
 		return "", &gitprovider.Error{Kind: gitprovider.KindInvalid, Message: err.Error()}
 	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 20 * time.Second}
-	}
-	s := session{http: hc, ref: ref, creds: creds}
+	s := session{http: gitprovider.SameHost(c.HTTP), ref: ref, creds: creds}
 	manifest := "https://" + ref.Host + "/v2/" + ref.Repository + "/manifests/" + url.PathEscape(ref.Tag)
 
 	resp, err := s.send(ctx, http.MethodHead, manifest)
@@ -185,6 +180,11 @@ func (s *session) authenticate(ctx context.Context, header string) error {
 	realm, err := url.Parse(params["realm"])
 	if err != nil || realm.Scheme != "https" || realm.Host == "" {
 		return &gitprovider.Error{Kind: gitprovider.KindOther, Message: fmt.Sprintf("%s names no HTTPS token service", s.ref.Host), Detail: header}
+	}
+	// ghcr.io and Gitea issue their tokens themselves; the credentials and the web UI's requests go to
+	// no other address (NF-05).
+	if !strings.EqualFold(realm.Host, s.ref.Host) {
+		return &gitprovider.Error{Kind: gitprovider.KindOther, Message: fmt.Sprintf("%s names a token service on another host, %s", s.ref.Host, realm.Host), Detail: header}
 	}
 	q := realm.Query()
 	if params["service"] != "" {
