@@ -1,7 +1,7 @@
 # GatewayClass for the local cluster (FP0-F-07). The Envoy proxies run as a NodePort Service with a
 # fixed name and fixed node ports, which kind publishes on the host's ports 80 and 443
 # (cluster.yaml). The fixed name is also the target of the CoreDNS rewrite (coredns.sh).
-# Fields verified against Envoy Gateway v1.10.0 (versions.yaml).
+# Fields verified against Envoy Gateway v1.10.1 (versions.yaml).
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:

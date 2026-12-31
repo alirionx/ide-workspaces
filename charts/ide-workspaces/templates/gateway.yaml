@@ -1,6 +1,6 @@
 {{- /*
 The Gateway for the web UI and all workspaces (FP3-F-01, ADR-0001). Resource kinds and fields are
-verified against Envoy Gateway v1.10.0 and Gateway API v1.6.1 (versions.yaml). The listener names
+verified against Envoy Gateway v1.10.1 and Gateway API v1.6.1 (versions.yaml). The listener names
 and the user-namespace labels match internal/naming; a Go test keeps them in sync.
 */}}
 {{- $base := required "baseDomain is required" .Values.baseDomain }}

@@ -303,7 +303,7 @@ spec:
 ---
 # The access check of every workspace request (FP4-F-09, ADR-0010): Envoy asks /authz of the web UI
 # with the request's cookies and passes its answer on. failOpen is off, so workspaces stay closed
-# while the web UI is down. Fields verified against Envoy Gateway v1.10.0 (versions.yaml).
+# while the web UI is down. Fields verified against Envoy Gateway v1.10.1 (versions.yaml).
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:

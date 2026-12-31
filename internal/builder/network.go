@@ -33,7 +33,7 @@ import (
 )
 
 // Labels Envoy Gateway puts on the proxy pods of a Gateway (verified against Envoy Gateway
-// v1.10.0, versions.yaml).
+// v1.10.1, versions.yaml).
 const (
 	envoyOwningGatewayName      = "gateway.envoyproxy.io/owning-gateway-name"
 	envoyOwningGatewayNamespace = "gateway.envoyproxy.io/owning-gateway-namespace"
