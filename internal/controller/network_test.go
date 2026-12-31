@@ -26,7 +26,6 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	idev1alpha1 "github.com/alirionx/ide-workspaces/api/v1alpha1"
@@ -125,8 +124,8 @@ func setRouteStatus(t *testing.T, ctx context.Context, route *gatewayv1.HTTPRout
 // TestRouteReady_FP3_F_02 covers the evaluation of route status entries.
 func TestRouteReady_FP3_F_02(t *testing.T) {
 	ref := gatewayv1.ParentReference{
-		Name: "ide-workspaces", Namespace: ptr.To(gatewayv1.Namespace("ide-system")),
-		SectionName: ptr.To(gatewayv1.SectionName(naming.WorkspacesListener)),
+		Name: "ide-workspaces", Namespace: new(gatewayv1.Namespace("ide-system")),
+		SectionName: new(gatewayv1.SectionName(naming.WorkspacesListener)),
 	}
 	otherRef := ref
 	otherRef.Name = "other"
