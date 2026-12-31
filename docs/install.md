@@ -956,8 +956,14 @@ to pull its images, and the Gitea runner's Docker daemon needs it under
    helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm --version v1.10.1 \
      --set crds.envoyGateway.enabled=true | kubectl apply --server-side --force-conflicts -f -
    helm upgrade envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 \
-     --namespace envoy-gateway-system --reuse-values --wait
+     --namespace envoy-gateway-system --reset-then-reuse-values --wait
+   kubectl -n envoy-gateway-system get deployment envoy-gateway \
+     -o jsonpath='{.spec.template.spec.containers[*].image}{"\n"}'
    ```
+
+   The last command must print the new version. `--reset-then-reuse-values` (Helm 3.14 or newer) keeps
+   your own values and takes the defaults of the new chart. Do not use `--reuse-values`: it also keeps
+   the old defaults, among them the image, so the old Envoy Gateway would go on running.
 
    This leaves the CRDs of the Gateway API as they are, which is right within Envoy Gateway v1.10. For
    a jump from an older minor version follow the

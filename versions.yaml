@@ -68,7 +68,7 @@ cluster:
     note: >-
       Helm chart oci://docker.io/envoyproxy/gateway-helm. Bundles Gateway API v1.6.1 and Envoy
       Proxy v1.40; supports Kubernetes v1.34 to v1.37 (compatibility matrix). v1.10.1 fixes several
-      security problems; tried on kind on 2026-12-31. EnvoyProxy
+      security problems; tried on kind and RKE2 on 2026-12-31. EnvoyProxy
       spec.provider.kubernetes.envoyService has type, name and patch (checked in api/v1alpha1).
       FP-3, checked against the installed CRDs and on kind (ADR-0009): Gateway
       spec.infrastructure.parametersRef to an EnvoyProxy with mergeType StrategicMerge keeps the
