@@ -168,17 +168,18 @@ func TestBackupCheckScript_FP14_F_03(t *testing.T) {
 	if !run.report.Complete || run.report.Total != 2 || len(run.report.Snapshots) != 2 {
 		t.Fatalf("list: %+v\n%s", run.report, run.stderr)
 	}
-	if s := run.report.Snapshots[1]; s.ID != hexB[:16] || s.Workspace != "api-2" || !s.Scheduled || s.Size != 7 ||
+	// The newest comes first (FP14-F-04).
+	if s := run.report.Snapshots[0]; s.ID != hexB[:16] || s.Workspace != "api-2" || !s.Scheduled || s.Size != 7 ||
 		!s.Time.Equal(time.Date(2026, 12, 27, 0, 26, 4, 0, time.UTC)) {
 		t.Fatalf("snapshot = %+v", s)
 	}
-	if s := run.report.Snapshots[0]; s.ID != hexA[:16] || s.Workspace != "web" || s.Scheduled || s.Size != 5 {
+	if s := run.report.Snapshots[1]; s.ID != hexA[:16] || s.Workspace != "web" || s.Scheduled || s.Size != 5 {
 		t.Fatalf("snapshot = %+v", s)
 	}
 
 	in.Offset = 1
 	run = runBackupScript(t, in, t.TempDir(), map[string]string{"out.snapshots": listJSON}, nil)
-	if run.report.Total != 2 || len(run.report.Snapshots) != 1 || run.report.Snapshots[0].ID != hexB[:16] {
+	if run.report.Total != 2 || len(run.report.Snapshots) != 1 || run.report.Snapshots[0].ID != hexA[:16] {
 		t.Fatalf("second page: %+v", run.report)
 	}
 	in.Offset = 0
@@ -255,6 +256,17 @@ func TestBackupRetention_FP14_F_08(t *testing.T) {
 	run = runBackupScript(t, in, "/h", files, nil)
 	if run.report.Failed || run.report.Kept != nil || !strings.Contains(run.report.KeptError, "locked") || run.report.SnapshotID == "" {
 		t.Fatalf("failed retention: %+v", run.report)
+	}
+
+	// More than the report can hold: it names none, so the operator drops no backup from its list.
+	for n, want := range map[int]int{200: 200, 201: -1} {
+		one := `{"hostname":"web","id":"` + hexA + `"}`
+		run = runBackupScript(t, in, "/h", map[string]string{
+			"out.backup": summaryJSON, "out.snapshots": "[" + strings.Repeat(one+",", n-1) + one + "]\n",
+		}, nil)
+		if !run.report.Complete || run.report.KeptError != "" || (want < 0) != (run.report.Kept == nil) || (want > 0 && len(run.report.Kept) != want) {
+			t.Errorf("%d kept: %d, %+v", n, len(run.report.Kept), run.report.KeptError)
+		}
 	}
 }
 

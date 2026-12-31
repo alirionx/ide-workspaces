@@ -61,7 +61,7 @@ spec:
           [ "$code" = 0 ] || fail "$code"
           timeout -k 10 600 restic snapshots --json --tag ide-workspaces >"$TMPDIR/list" 2>"$err" || fail $?
           sed 's/},{"time":/},\
-          {"time":/g' "$TMPDIR/list" | awk -v offset="$LIST_OFFSET" -v page=30 '
+          {"time":/g' "$TMPDIR/list" | tac | awk -v offset="$LIST_OFFSET" -v page=30 '
             function text(key,  s) {
               if (!match($0, "\"" key "\":\"[^\"\\\\]*\"")) return ""
               s = substr($0, RSTART + length(key) + 4, RLENGTH - length(key) - 5)

@@ -65,6 +65,15 @@ Exit codes: 10 no repository, 12 wrong password, 3 a snapshot was written but fi
 - Endpoint, bucket and prefix of a target are fixed; another location is a new target. Snapshot IDs
   are kept as their first 16 characters.
 
+### Limits (2026-12-31)
+
+- A bucket is under the control of its user, and every imported snapshot becomes a resource that
+  operator and web UI keep in memory. The operator therefore imports the newest 500 backups per user
+  at most and says so on the Account page; the rest stays in the bucket (security review of 0.2.0).
+- When more than 200 scheduled snapshots remain after the retention, the report has no room for
+  them. The Job then names none, and the list stays as it is until the next check.
+- Without `backups.allowedCIDRs` the operator deletes the NetworkPolicy of earlier values.
+
 ### CA certificate per target (2026-12-28)
 
 - Users enter the CA certificate of a server with a private CA in the target itself. It is trusted in

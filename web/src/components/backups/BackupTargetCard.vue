@@ -116,6 +116,13 @@ async function remove(): Promise<void> {
         >
           The target cannot be used: {{ state.target.message }}.
         </v-alert>
+        <p
+          v-else-if="state.target.message"
+          class="text-body-small mb-3"
+          data-testid="backup-target-note"
+        >
+          Note: {{ state.target.message }}.
+        </p>
         <v-btn
           :prepend-icon="mdiKeyChange"
           class="mr-2"

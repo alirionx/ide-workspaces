@@ -37,6 +37,10 @@ const (
 // PageSize is how many snapshots one Job reports: a termination message holds 4096 bytes.
 const PageSize = 30
 
+// MaxListed is how many backups of a user the operator lists at most from a bucket, the newest
+// first: every one is a resource that operator and web UI keep in memory (FP14-F-03).
+const MaxListed = 500
+
 // Snapshot is a snapshot of ide-workspaces found in a repository (FP14-F-04).
 type Snapshot struct {
 	ID        string

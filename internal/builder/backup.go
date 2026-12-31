@@ -92,8 +92,8 @@ fail() {
 probe() { timeout -k 10 40 restic cat config >/dev/null 2>"$err"; }
 `
 
-// backupCheckScript opens the repository and reports one page of its snapshots, starting after
-// $LIST_OFFSET. Listing takes a lock, so it also proves that the keys may write.
+// backupCheckScript opens the repository and reports one page of its snapshots, the newest first,
+// starting after $LIST_OFFSET. Listing takes a lock, so it also proves that the keys may write.
 var backupCheckScript = backupPrelude + `probe
 code=$?
 if [ "$code" = 10 ] && [ "${BACKUP_CREATE:-}" = true ]; then
@@ -103,7 +103,7 @@ fi
 [ "$code" = 0 ] || fail "$code"
 timeout -k 10 600 restic snapshots --json --tag ide-workspaces >"$TMPDIR/list" 2>"$err" || fail $?
 sed 's/},{"time":/},\
-{"time":/g' "$TMPDIR/list" | awk -v offset="$LIST_OFFSET" -v page=` + strconv.Itoa(backup.PageSize) + ` '
+{"time":/g' "$TMPDIR/list" | tac | awk -v offset="$LIST_OFFSET" -v page=` + strconv.Itoa(backup.PageSize) + ` '
   function text(key,  s) {
     if (!match($0, "\"" key "\":\"[^\"\\\\]*\"")) return ""
     s = substr($0, RSTART + length(key) + 4, RLENGTH - length(key) - 5)
@@ -147,7 +147,9 @@ if [ "$BACKUP_TRIGGER" = scheduled ]; then
     restic forget --host "$BACKUP_WORKSPACE" --tag ide-workspaces,scheduled --group-by host \
       --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --keep-monthly "$KEEP_MONTHLY" >/dev/null 2>>"$err" &&
     restic snapshots --json --host "$BACKUP_WORKSPACE" --tag ide-workspaces,scheduled >"$TMPDIR/list" 2>>"$err"; then
-    echo "kept $(grep -o '"id":"[0-9a-f]\{16\}' "$TMPDIR/list" | cut -d '"' -f 4 | head -n 200 | tr '\n' ' ')" >>"$report"
+    grep -o '"id":"[0-9a-f]\{16\}' "$TMPDIR/list" | cut -d '"' -f 4 >"$TMPDIR/kept"
+    # The report has room for 200; without the line the operator drops no backup from its list.
+    [ "$(wc -l <"$TMPDIR/kept")" -gt 200 ] || echo "kept $(tr '\n' ' ' <"$TMPDIR/kept")" >>"$report"
   else
     echo "retention-failed $(tail -n 1 "$err" | cut -c 1-300)" >>"$report"
   fi

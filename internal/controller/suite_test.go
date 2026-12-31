@@ -172,7 +172,7 @@ func run(m *testing.M) int {
 
 	if err := (&BackupReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), CredentialNamespace: testBackupNamespace,
-		Options: testBackupOptions, Now: backupClock.now,
+		Options: testBackupOptions, MaxListed: testMaxListed, Now: backupClock.now,
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "setting up backup reconciler:", err)
 		return 1

@@ -80,6 +80,8 @@ type BackupReconciler struct {
 	CredentialNamespace string
 	// CAFile has extra CA certificates (PEM) for S3 servers (FP14-F-13); optional.
 	CAFile string
+	// MaxListed is how many backups of a user are listed at most, 0 for backup.MaxListed.
+	MaxListed int
 	// Now returns the current time; tests may replace it.
 	Now func() time.Time
 }
@@ -250,13 +252,9 @@ func (r *BackupReconciler) withoutTarget(ctx context.Context, s *backupState) er
 	}
 	for _, obj := range []client.Object{
 		&corev1.Secret{Name: naming.BackupCredentialCopyName, Namespace: s.namespace},
-		&networkingv1.NetworkPolicy{Name: naming.BackupNetworkPolicyName, Namespace: s.namespace},
+		backupPolicy(s.namespace),
 	} {
-		err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj)
-		if err == nil && managedByOperator(obj) {
-			err = r.Delete(ctx, obj)
-		}
-		if client.IgnoreNotFound(err) != nil {
+		if err := r.deleteManaged(ctx, obj); err != nil {
 			return err
 		}
 	}
@@ -270,6 +268,19 @@ func (r *BackupReconciler) withoutTarget(ctx context.Context, s *backupState) er
 		return err
 	}
 	return r.summarize(ctx, s)
+}
+
+func backupPolicy(namespace string) *networkingv1.NetworkPolicy {
+	return &networkingv1.NetworkPolicy{Name: naming.BackupNetworkPolicyName, Namespace: namespace}
+}
+
+// deleteManaged deletes an object by its name if it exists and is the operator's.
+func (r *BackupReconciler) deleteManaged(ctx context.Context, obj client.Object) error {
+	err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj)
+	if err == nil && managedByOperator(obj) {
+		err = r.Delete(ctx, obj)
+	}
+	return client.IgnoreNotFound(err)
 }
 
 // dropTarget removes everything that refers to a target that is gone: its Jobs and its backups,
@@ -312,6 +323,8 @@ func (r *BackupReconciler) syncTarget(ctx context.Context, s *backupState) error
 		if err := apply(ctx, r.Client, wsbuilder.BackupNetworkPolicy(s.user.Name, r.Options.AllowedCIDRs)); err != nil {
 			return fmt.Errorf("applying NetworkPolicy %s: %w", naming.BackupNetworkPolicyName, err)
 		}
+	} else if err := r.deleteManaged(ctx, backupPolicy(s.namespace)); err != nil {
+		return err
 	}
 	switch {
 	case st == nil:
@@ -524,20 +537,30 @@ func (r *BackupReconciler) recordCheck(ctx context.Context, s *backupState, job 
 		}
 	}
 	offset, _ := strconv.Atoi(job.Annotations[wsbuilder.AnnotationBackupOffset])
-	if listed := offset + backup.PageSize; report.Total > listed {
+	if listed := offset + backup.PageSize; report.Total > listed && len(s.backups) < r.maxListed() {
 		next.Listed = int32(min(listed, 1<<30)) //nolint:gosec // G115: bounded
 		return r.setTargetStatus(ctx, s, next)
 	}
 	next.Phase, next.Message, next.CheckedAt, next.Listed = idev1alpha1.BackupTargetReady, "", &at, 0
+	if report.Total > len(s.backups) && len(s.backups) >= r.maxListed() {
+		next.Message = fmt.Sprintf("the bucket holds %d backups; only %d are listed", report.Total, len(s.backups))
+	}
 	if next.LastPruneTime == nil {
 		next.LastPruneTime = &at
 	}
 	return r.setTargetStatus(ctx, s, next)
 }
 
+func (r *BackupReconciler) maxListed() int {
+	if r.MaxListed > 0 {
+		return r.MaxListed
+	}
+	return backup.MaxListed
+}
+
 // importSnapshot creates the WorkspaceBackup of a snapshot that has none.
 func (r *BackupReconciler) importSnapshot(ctx context.Context, s *backupState, snap backup.Snapshot) error {
-	if naming.ValidateWorkspaceName(snap.Workspace) != nil ||
+	if len(s.backups) >= r.maxListed() || naming.ValidateWorkspaceName(snap.Workspace) != nil ||
 		slices.ContainsFunc(s.backups, func(b idev1alpha1.WorkspaceBackup) bool { return snapshotOf(&b) == snap.ID }) {
 		return nil
 	}

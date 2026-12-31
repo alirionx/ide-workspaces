@@ -73,7 +73,9 @@ spec:
               restic forget --host "$BACKUP_WORKSPACE" --tag ide-workspaces,scheduled --group-by host \
                 --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --keep-monthly "$KEEP_MONTHLY" >/dev/null 2>>"$err" &&
               restic snapshots --json --host "$BACKUP_WORKSPACE" --tag ide-workspaces,scheduled >"$TMPDIR/list" 2>>"$err"; then
-              echo "kept $(grep -o '"id":"[0-9a-f]\{16\}' "$TMPDIR/list" | cut -d '"' -f 4 | head -n 200 | tr '\n' ' ')" >>"$report"
+              grep -o '"id":"[0-9a-f]\{16\}' "$TMPDIR/list" | cut -d '"' -f 4 >"$TMPDIR/kept"
+              # The report has room for 200; without the line the operator drops no backup from its list.
+              [ "$(wc -l <"$TMPDIR/kept")" -gt 200 ] || echo "kept $(tr '\n' ' ' <"$TMPDIR/kept")" >>"$report"
             else
               echo "retention-failed $(tail -n 1 "$err" | cut -c 1-300)" >>"$report"
             fi

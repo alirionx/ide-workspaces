@@ -58,6 +58,9 @@ const (
 	snapC = "cccccccccccccccc"
 )
 
+// testMaxListed replaces backup.MaxListed, so a test reaches it with two pages.
+const testMaxListed = 40
+
 func testTarget() *backup.Target {
 	return &backup.Target{
 		ID: backup.NewID(), Revision: backup.NewID(), Endpoint: "https://s3.example.com", Bucket: "backups", Prefix: "p",
@@ -283,6 +286,61 @@ func TestBackupTarget_FP14_F_03(t *testing.T) {
 	})
 	if jobs := backupJobs(t, ns); len(jobs) != 0 {
 		t.Fatalf("a Job runs without a target: %s", jobs[0].Name)
+	}
+}
+
+// TestBackupImportLimit_FP14_F_04 stops at the largest number of listed backups, says so, and asks for
+// no further page.
+func TestBackupImportLimit_FP14_F_04(t *testing.T) {
+	requireEnvtest(t)
+	ns := createUser(t, "bmany").Status.Namespace
+	create(t, targetSecret(t, "bmany", testTarget()))
+	page := func(first int) string {
+		var b strings.Builder
+		b.WriteString("total 100000\n")
+		for i := range backup.PageSize {
+			fmt.Fprintf(&b, "found %08x00000000 2026-12-20T03:00:00Z manual 5 web\n", first+i)
+		}
+		return b.String() + "ok"
+	}
+	finishJob(t, waitJob(t, ns, naming.BackupCheckJobName), page(0))
+	finishJob(t, waitJob(t, ns, naming.BackupCheckJobName), page(backup.PageSize))
+	st := waitTarget(t, "bmany", idev1alpha1.BackupTargetReady)
+	if st.Message != "the bucket holds 100000 backups; only 40 are listed" {
+		t.Errorf("message %q", st.Message)
+	}
+	list := &idev1alpha1.WorkspaceBackupList{}
+	if err := k8s.List(context.Background(), list, client.InNamespace(ns)); err != nil || len(list.Items) != testMaxListed {
+		t.Errorf("%d backups, %v", len(list.Items), err)
+	}
+}
+
+// TestBackupNetworksClosed_FP14_F_13: without allowed networks the policy of earlier ones goes.
+func TestBackupNetworksClosed_FP14_F_13(t *testing.T) {
+	requireEnvtest(t)
+	const username = "bclosed"
+	ns := naming.Namespace(username)
+	create(t, &corev1.Namespace{Name: ns})
+	target := testTarget()
+	s := &backupState{namespace: ns, target: target, now: time.Now(), user: &idev1alpha1.WorkspaceUser{Name: username}}
+	s.user.Status.Backup = &idev1alpha1.BackupTargetStatus{TargetID: target.ID, Revision: target.Revision, Phase: idev1alpha1.BackupTargetReady}
+	policy := func() error { return get(&networkingv1.NetworkPolicy{}, ns, naming.BackupNetworkPolicyName) }
+
+	r := &BackupReconciler{Client: k8s, Options: testBackupOptions}
+	if err := r.syncTarget(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy(); err != nil {
+		t.Fatal(err)
+	}
+	r.Options.AllowedCIDRs = nil
+	for range 2 {
+		if err := r.syncTarget(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		if err := policy(); !apierrors.IsNotFound(err) {
+			t.Fatalf("policy: %v", err)
+		}
 	}
 }
 
