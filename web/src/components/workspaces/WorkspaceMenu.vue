@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  mdiApplicationCogOutline,
   mdiArrowUpBoldCircleOutline,
   mdiCloudClockOutline,
   mdiCloudUploadOutline,
@@ -57,10 +56,11 @@ const emit = defineEmits<{
         @click="emit('restart')"
       />
       <v-list-item
-        :prepend-icon="mdiApplicationCogOutline"
-        title="Change resources"
+        :prepend-icon="mdiCog"
+        title="Settings"
         :disabled="workspace.deleting"
-        @click="emit('change', 'resources')"
+        data-testid="menu-settings"
+        @click="emit('change', 'settings')"
       />
       <v-list-item
         v-if="workspace.updateAvailable"
@@ -74,12 +74,6 @@ const emit = defineEmits<{
         title="Switch the template"
         :disabled="workspace.deleting"
         @click="emit('change', 'template')"
-      />
-      <v-list-item
-        :prepend-icon="mdiCog"
-        title="Settings"
-        :disabled="workspace.deleting"
-        @click="emit('change', 'settings')"
       />
       <template v-if="backups">
         <v-divider />

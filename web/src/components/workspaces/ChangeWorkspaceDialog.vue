@@ -23,12 +23,12 @@ import { gitRepoPlaceholder, gitRepoRule } from './repoUrl';
 
 const CodeView = defineAsyncComponent(() => import('../CodeView.vue'));
 
-export type ChangeMode = 'resources' | 'image' | 'template' | 'settings' | 'backup';
+export type ChangeMode = 'settings' | 'image' | 'template' | 'backup';
 
 // Changes a workspace in two steps: edit, then review the diff of the server's dry run and apply
-// (NF-09). Resize (FP5-F-06), update from the template and template switch (FP5-F-05, with the
-// template's Docker setting, FP12-F-02), settings (FP5-F-07, the dotfiles read-only, FP12-F-08, the
-// time without use, FP7-F-13), backup schedule (FP14-F-07). What is left of the owner's limits shows
+// (NF-09). Settings with the resources (FP5-F-06), the Git repository (FP5-F-07), the time without
+// use (FP7-F-13) and the dotfiles read-only (FP12-F-08); update from the template and template switch
+// (FP5-F-05, with the template's Docker setting, FP12-F-02); backup schedule (FP14-F-07). What is left of the owner's limits shows
 // before the review (FP9-F-13).
 const open = defineModel<boolean>({ required: true });
 // owner: change another user's workspace through the admin routes (FP8-F-03).
@@ -38,7 +38,6 @@ const emit = defineEmits<{ changed: [ws: Workspace] }>();
 const store = useWorkspacesStore();
 
 const titles: Record<ChangeMode, string> = {
-  resources: 'Change resources',
   image: 'Update from the template',
   template: 'Switch the template',
   settings: 'Settings',
@@ -49,6 +48,7 @@ const resources = ref<Resources>({ cpu: '', memory: '', storage: '' });
 const templateName = ref('');
 const gitRepo = ref('');
 const idleMinutes = ref(0);
+const loaded = ref(false);
 const schedule = ref<BackupSchedule>({ frequency: 'off', hour: 3, weekday: 0 });
 const storageExpandable = ref(true);
 
@@ -85,13 +85,15 @@ watch(open, async (value) => {
   templateName.value = '';
   gitRepo.value = ws.value.gitRepo ?? '';
   idleMinutes.value = ws.value.idleTimeoutMinutes;
+  loaded.value = false;
   schedule.value = { ...(ws.value.backupSchedule ?? { frequency: 'off', hour: 3, weekday: 0 }) };
   storageExpandable.value = true;
   void loadLimits();
   try {
     await store.loadTemplates();
     idleMinutes.value = idleChoice(ws.value.idleTimeoutMinutes, currentTemplate.value?.idleTimeout);
-    if (props.mode === 'resources' || props.mode === 'template') {
+    loaded.value = true;
+    if (props.mode === 'settings' || props.mode === 'template') {
       storageExpandable.value = (await api.value.get(ws.value.name)).storageExpandable !== false;
     }
   } catch (e) {
@@ -99,16 +101,30 @@ watch(open, async (value) => {
   }
 });
 
+const changed = computed(() => {
+  const now = ws.value?.resources;
+  return {
+    pod: resources.value.cpu !== now?.cpu || resources.value.memory !== now?.memory,
+    storage: resources.value.storage !== now?.storage,
+    gitRepo: gitRepo.value.trim() !== (ws.value?.gitRepo ?? ''),
+    // Also when the template's maximum has lowered the time the form starts with.
+    idle: idleMinutes.value !== ws.value?.idleTimeoutMinutes,
+  };
+});
+
 const body = computed((): UpdateWorkspaceRequest => {
   switch (props.mode) {
-    case 'resources':
-      return { ...resources.value };
     case 'image':
       return { image: currentTemplate.value?.image ?? '' };
     case 'template':
       return { template: templateName.value, ...resources.value };
     case 'settings':
-      return { gitRepo: gitRepo.value.trim(), idleTimeoutMinutes: idleMinutes.value };
+      // Only what changed: the resources are checked against the template, which may be gone.
+      return {
+        ...(changed.value.pod || changed.value.storage ? resources.value : {}),
+        ...(changed.value.gitRepo ? { gitRepo: gitRepo.value.trim() } : {}),
+        ...(changed.value.idle ? { idleTimeoutMinutes: idleMinutes.value } : {}),
+      };
     case 'backup':
       return { backupSchedule: schedule.value };
   }
@@ -119,17 +135,12 @@ const body = computed((): UpdateWorkspaceRequest => {
 // changes the pod.
 const restarts = computed(() => {
   if (!ws.value?.running || props.mode === 'backup') return false;
-  if (props.mode === 'settings') return gitRepo.value.trim() !== (ws.value.gitRepo ?? '');
-  if (props.mode !== 'resources') return true;
-  return (
-    resources.value.cpu !== ws.value.resources.cpu ||
-    resources.value.memory !== ws.value.resources.memory
-  );
+  return props.mode !== 'settings' || changed.value.pod || changed.value.gitRepo;
 });
 
 // What the change needs of the owner's limits, and what the workspace has now (FP9-F-13).
 const limits = ref<LimitsInfo | null>(null);
-const showLimits = computed(() => ['resources', 'image', 'template'].includes(props.mode));
+const showLimits = computed(() => props.mode !== 'backup');
 const own = computed((): Partial<Amounts> =>
   ws.value?.running ? podAmounts(ws.value.resources, ws.value.docker) : {},
 );
@@ -140,7 +151,7 @@ const need = computed((): Partial<Amounts> => {
     (parseQuantity(ws.value.resources.storage) ?? 0);
   // A stopped workspace takes CPU and memory only at its next start (FP9-F-10).
   if (!restarts.value) return { storage: grown };
-  const docker = props.mode === 'resources' ? ws.value.docker : targetTemplate.value?.docker;
+  const docker = props.mode === 'settings' ? ws.value.docker : targetTemplate.value?.docker;
   return { ...podAmounts(resources.value, docker), storage: grown };
 });
 
@@ -193,16 +204,15 @@ async function apply(): Promise<void> {
     <v-card v-if="ws" :title="`${titles[mode]}: ${ws.name}`" data-testid="change-dialog">
       <v-card-text>
         <template v-if="!preview">
-          <template v-if="mode === 'resources' && targetTemplate">
-            <ResourceFields
-              v-model="resources"
-              :limits="targetTemplate.limits"
-              :min-storage="ws.resources.storage"
-              :storage-locked="storageLocked"
-            />
-          </template>
+          <ResourceFields
+            v-if="mode === 'settings' && targetTemplate"
+            v-model="resources"
+            :limits="targetTemplate.limits"
+            :min-storage="ws.resources.storage"
+            :storage-locked="storageLocked"
+          />
           <v-alert
-            v-else-if="mode === 'resources'"
+            v-else-if="mode === 'settings' && loaded"
             type="warning"
             variant="tonal"
             data-testid="template-gone"
@@ -276,7 +286,7 @@ async function apply(): Promise<void> {
             <IdleField
               v-model="idleMinutes"
               :template="currentTemplate?.idleTimeout"
-              class="mb-3"
+              class="mt-6 mb-3"
             />
             <v-text-field
               v-model="gitRepo"
@@ -286,6 +296,7 @@ async function apply(): Promise<void> {
               hint="https:// repository, cloned into ~/project at the next start, but only while that folder is empty; a private one needs Git credentials for its host on the Account page. Default: none."
               persistent-hint
               class="mb-3"
+              data-testid="field-git-repo"
             />
             <v-text-field
               :model-value="ws.dotfilesRepo || 'none'"
@@ -324,7 +335,10 @@ async function apply(): Promise<void> {
           v-if="!preview"
           color="primary"
           :loading="busy"
-          :disabled="mode === 'template' && !templateName"
+          :disabled="
+            (mode === 'template' && !templateName) ||
+            (mode === 'settings' && Object.keys(body).length === 0)
+          "
           data-testid="review"
           @click="review"
         >

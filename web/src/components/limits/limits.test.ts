@@ -198,7 +198,7 @@ describe('limits in the views', () => {
     });
     const wrapper = open(ChangeWorkspaceDialog, {
       modelValue: false,
-      mode: 'resources',
+      mode: 'settings',
       owner: 'alice',
       workspace: workspace('a'),
     });

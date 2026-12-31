@@ -640,7 +640,7 @@ After release 0.1.0 the packs follow the order in the decisions (section 8): FP-
 - **FP5-F-04** MUST provide start, stop and restart; actions that restart a running workspace ask for confirmation.
 - **FP5-F-05** MUST let users change the image: to the template's current image (one click from the badge) or to another template, which sets `spec.template` and `spec.image` and checks the resources against the new limits; with a diff preview.
 - **FP5-F-06** MUST let users resize CPU and memory within the template limits, and grow storage; storage growth is disabled with a hint when the StorageClass does not allow expansion; with a diff preview.
-- **FP5-F-07** MUST provide settings with the Git repository for the first clone (hint: only used while the project directory is empty).
+- **FP5-F-07** MUST provide **Settings** with the resources (FP5-F-06) and the Git repository for the first clone (hint: only used while the project directory is empty).
 - **FP5-F-08** MUST show diagnostics: events of the workspace's pod and PVC, and the last lines of the init container and code-server logs.
 - **FP5-F-09** MUST delete with a checkbox "also delete data" (sets `delete-data`), list the user's retained volumes with size and date, delete them, and offer to reuse a retained volume when a workspace of the same name is created (sets `adopt-volume`).
 - **FP5-F-10** MUST update lists and status live through server-sent events from informer watches, reconnecting automatically; the `app` listener keeps Envoy's 15-second request timeout, so the event stream needs a policy without request timeout and heartbeats within Envoy's 5-minute stream idle timeout (ADR-0009).
@@ -1102,7 +1102,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 **User interface**
 
 - **FP9-F-12** MUST show users with a limit their use on the **Workspaces** page: workspaces, CPU, memory and storage, each "used of limit", with the share of retained volumes, updated live. Without limits nothing is shown.
-- **FP9-F-13** MUST show in the create wizard and under **Change resources** what is left, and name the limit that stands in the way before the user reaches the preview. If CPU or memory is short, the message says that stopping another workspace helps; for storage it names retained volumes, and for the number of workspaces deleting one.
+- **FP9-F-13** MUST show in the create wizard and in the workspace's **Settings** what is left, and name the limit that stands in the way before the user reaches the preview. If CPU or memory is short, the message says that stopping another workspace helps; for storage it names retained volumes, and for the number of workspaces deleting one.
 - **FP9-F-14** MUST show the message of a refused start on the card and on the start page of FP-7.
 - **FP9-F-15** MUST let admins see use and limits per user on the **Users** page, and choose between **Default of the installation** and **Own limits**, with fields prefilled from the default. Limits below the current use are allowed, with a warning that running workspaces keep running but may not start again.
 
@@ -1465,6 +1465,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | OIDC in the UI | As in the user's project capi-navigator: one provider, discovery test before saving, preview, write-only secret, a switch that keeps the settings, local sign-in always on, turning it off ends the sessions of OIDC users (FP-17, ADR-0028, the user's choice 2026-12-30) |
 | Order after FP-17 | FP-19 command-line tools in images, then FP-18 feature search. The user's choice (2026-12-30) |
 | FP-15 image components | Dropped; only the feature search is built, as FP-18. The rest comes back with a concrete need (ADR-0029, the user's choice 2026-12-30) |
+| Resources of a workspace | Changed under **Settings** in its menu, without an entry of their own (FP-5, the user's choice 2026-12-31) |
 | Long forms | The image dialog in steps and the Settings page in tabs instead of one long form each (FP-9, FP-11, the user's choice 2026-12-31) |
 | Options of a Feature | Stay a JSON field, with the catalog's options as help below it and a click to take one over, instead of a generated form (FP-18, ADR-0029, the user's choice 2026-12-30) |
 | Features in the search | All of the public catalog, official ones first and marked, the others with their publisher (FP-18, ADR-0029, the user's choice 2026-12-30) |

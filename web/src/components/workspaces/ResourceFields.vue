@@ -19,7 +19,7 @@ defineProps<{
     <v-text-field
       v-model="model.cpu"
       label="CPU"
-      :hint="`Cores, e.g. 2 or 500m.${defaults ? ` Default ${defaults.cpu},` : ''} at most ${limits.cpu}.`"
+      :hint="`Cores, e.g. 2 or 500m.${defaults ? ` Default ${defaults.cpu}, at most` : ' At most'} ${limits.cpu}.`"
       persistent-hint
       class="resource-field"
       data-testid="field-cpu"
@@ -28,7 +28,7 @@ defineProps<{
       v-model="model.memory"
       label="Memory"
       :rules="[sizeRule('4Gi')]"
-      :hint="`E.g. 4Gi.${defaults ? ` Default ${defaults.memory},` : ''} at most ${limits.memory}.`"
+      :hint="`E.g. 4Gi.${defaults ? ` Default ${defaults.memory}, at most` : ' At most'} ${limits.memory}.`"
       persistent-hint
       class="resource-field"
       data-testid="field-memory"
@@ -41,8 +41,8 @@ defineProps<{
       :hint="
         storageLocked ||
         `Home volume, e.g. 20Gi.${defaults ? ` Default ${defaults.storage},` : ''}${
-          minStorage ? ` at least ${minStorage} (it can only grow),` : ''
-        } at most ${limits.storage}.`
+          minStorage ? ` ${defaults ? 'at' : 'At'} least ${minStorage} (it can only grow),` : ''
+        } ${defaults || minStorage ? 'at' : 'At'} most ${limits.storage}.`
       "
       persistent-hint
       class="resource-field"

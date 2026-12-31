@@ -386,8 +386,8 @@ total. Without a setting nothing is limited.
 | CPU, memory | Running workspaces, with their [Docker](#docker-in-workspaces) sidecars. Stopped ones and backups do not count |
 | Storage | The sizes of all home volumes, also those of stopped workspaces and retained ones |
 
-For users: the **Workspaces** page shows what is in use of each limit. The create wizard and **Change
-resources** show what is left. If a limit is in the way:
+For users: the **Workspaces** page shows what is in use of each limit. The create wizard and the
+**Settings** of a workspace show what is left. If a limit is in the way:
 
 - **CPU or memory:** stop another workspace if one runs, or choose less. Restoring a backup creates a workspace
   and needs room like any other.

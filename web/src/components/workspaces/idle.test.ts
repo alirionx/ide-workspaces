@@ -198,7 +198,6 @@ describe('dialogs (FP7-F-13)', () => {
     q('review')?.click();
     await flushPromises();
     expect(bodyOf(fetch, 'PATCH', '/api/workspaces/box?dryRun=true')).toEqual({
-      gitRepo: '',
       idleTimeoutMinutes: 120,
     });
     expect(q('apply')).not.toBeNull();

@@ -199,12 +199,13 @@ describe('ChangeWorkspaceDialog (FP5-F-05, FP5-F-06)', () => {
     });
     const wrapper = open(ChangeWorkspaceDialog, {
       workspace: workspace('backend'),
-      mode: 'resources',
+      mode: 'settings',
     });
     await wrapper.setProps({ modelValue: true });
     await flushPromises();
 
     expect(q('field-storage')?.textContent).toContain('does not allow growing');
+    expect(q<HTMLButtonElement>('review')?.disabled).toBe(true); // nothing changed yet
     await type('field-cpu', '2');
     q('review')?.click();
     await flushPromises();
@@ -219,6 +220,30 @@ describe('ChangeWorkspaceDialog (FP5-F-05, FP5-F-06)', () => {
       storage: '10Gi',
     });
     expect(wrapper.emitted('changed')).toHaveLength(1);
+  });
+
+  it('changes other settings when the template is gone (FP5-F-07)', async () => {
+    const fetch = mockRoutes({
+      'GET /api/templates': [200, []],
+      'GET /api/workspaces/backend': [200, workspace('backend')],
+      'PATCH /api/workspaces/backend?dryRun=true': [
+        200,
+        { workspace: workspace('backend'), before: 'a', after: 'b' },
+      ],
+    });
+    const wrapper = open(ChangeWorkspaceDialog, {
+      workspace: workspace('backend'),
+      mode: 'settings',
+    });
+    await wrapper.setProps({ modelValue: true });
+    await flushPromises();
+    expect(q('template-gone')).not.toBeNull();
+    await type('field-git-repo', 'https://github.com/acme/app');
+    q('review')?.click();
+    await flushPromises();
+    expect(bodyOf(fetch, 'PATCH', '/api/workspaces/backend?dryRun=true')).toEqual({
+      gitRepo: 'https://github.com/acme/app',
+    });
   });
 });
 

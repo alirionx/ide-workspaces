@@ -82,7 +82,7 @@ test('a user manages a workspace; another user cannot enter it', async ({ browse
 
   await test.step('the label of a first field is not cut off', async () => {
     await card.getByTestId('more').click();
-    await page.getByText('Settings', { exact: true }).click();
+    await page.getByTestId('menu-settings').click();
     const dialog = page.getByTestId('change-dialog');
     const label = dialog.locator('.v-field-label--floating').first();
     await expect(label).toBeVisible();
