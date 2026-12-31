@@ -534,6 +534,10 @@
           "type": "string",
           "pattern": "^(https://[^\\s]+)?$"
         },
+        "featureIndexURL": {
+          "type": "string",
+          "pattern": "^(https://[^\\s]+)?$"
+        },
         "pullSecretNamespace": {
           "type": "object",
           "additionalProperties": false,

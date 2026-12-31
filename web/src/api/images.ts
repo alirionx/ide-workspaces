@@ -161,6 +161,43 @@ export interface ImageRequest {
   dryRun?: boolean;
 }
 
+// A Feature of the public catalog (FP-18). All texts come from its publisher.
+export interface FeatureHit {
+  id: string;
+  // The ID with the major version, ready for an image.
+  reference: string;
+  major: string;
+  name: string;
+  description?: string;
+  publisher?: string;
+  documentationURL?: string;
+  official?: boolean;
+  deprecated?: boolean;
+  // What the Feature asks for and workspaces do not have.
+  noEffect?: string[];
+}
+
+export interface FeatureOption {
+  name: string;
+  type: 'string' | 'boolean';
+  description?: string;
+  default: string | boolean;
+  // Proposals or, if fixed, the only values allowed.
+  values?: string[];
+  fixed?: boolean;
+}
+
+export interface FeatureInfo extends FeatureHit {
+  options: FeatureOption[];
+}
+
+export interface FeatureSearch {
+  // false: the search is switched off.
+  enabled: boolean;
+  total: number;
+  hits: FeatureHit[];
+}
+
 export interface Dispatched {
   runID?: number;
   url?: string;
@@ -197,6 +234,10 @@ export const imagesApi = {
   rebuild: (repo: string, image: string) =>
     request<Dispatched>('POST', `${imagePath(repo, image)}/builds`),
   tools: () => getJSON<ListedTool[]>('/api/image-tools'),
+  searchFeatures: (q: string) =>
+    getJSON<FeatureSearch>(`/api/features${q ? `?${new URLSearchParams({ q }).toString()}` : ''}`),
+  featureInfo: (id: string) =>
+    getJSON<FeatureInfo>(`/api/features/info?${new URLSearchParams({ id }).toString()}`),
   checkExtension: (id: string, version: string) =>
     getJSON<ExtensionCheck>(
       `/api/extensions/${enc(id)}${version ? `?${new URLSearchParams({ version }).toString()}` : ''}`,

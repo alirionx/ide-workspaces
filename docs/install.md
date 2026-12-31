@@ -787,6 +787,38 @@ builds and pushes them (ADR-0019).
   available**. The template dialog can do the same: choose the **Image repository** first, then one
   of its images in the menu of the field **Image**.
 
+### Finding Features
+
+**Search** in the Features section of the image dialog searches the public catalog of
+[containers.dev](https://containers.dev/features) by ID, name, description and keywords (FP-18,
+ADR-0029). All words must occur: `aws cli` finds fewer Features than `aws`. **Add** puts a Feature
+into the image with its major version, e.g. `ghcr.io/devcontainers/features/node:2`.
+
+| Mark | Meaning |
+| --- | --- |
+| **Official** | Maintained by the Dev Container project (`ghcr.io/devcontainers/features`). All others are third-party code |
+| **Deprecated** | Its publisher no longer maintains it; look for another one |
+| **No effect in workspaces** | The Feature asks for something that workspaces do not have, e.g. privileged mode, mounts, an entrypoint or a lifecycle command such as `postCreateCommand`. It can be added, and the rest of it often works. For Docker, use a template with **Docker** instead of `docker-in-docker` |
+
+A Feature runs as root while the image is built, in the CI of the repository. Use only those whose
+publisher you trust; the link **Documentation** leads to the source.
+
+**Options (n)** below a Feature lists its options with their values and defaults, also for Features
+that were typed in or imported. A click puts an option with its default into the JSON field, where
+you change the value. If the catalog has another major version than the image, the dialog says so,
+because the options may differ.
+
+The catalog is a help only: a Feature that is not in it, e.g. from your own registry, is typed in with
+**Add**, and saving an image never asks the catalog. The build decides whether a Feature works.
+
+For admins: the web UI reads the catalog from `https://containers.dev/static/devcontainer-index.json`
+(about 2 MB) on the first use, keeps it in memory and refreshes it every 6 hours at most. It needs
+outbound HTTPS to `containers.dev`; the browser does not, and search texts stay in the installation.
+`imageManagement.featureIndexURL` names a mirror, e.g. a copy of the file on a web server of your own
+(`https` only, without a sign-in; a private CA goes into `imageManagement.caSecret`). An empty value
+turns the search off and hides the button. Without an answer the search shows the reason, and
+everything else works as before.
+
 ### Command-line tools
 
 An image can carry command-line tools such as `kubectl`, `oc`, `clusterctl` or `cf`, so they are in

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { mdiDelete, mdiFileImport, mdiPlus } from '@mdi/js';
+import { mdiFileImport } from '@mdi/js';
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { imagesApi, type Image, type ImageRequest } from '../../api/images';
 import ErrorAlert from '../ErrorAlert.vue';
 import ExtensionList from './ExtensionList.vue';
+import FeatureList from './FeatureList.vue';
 import ToolList from './ToolList.vue';
 import { importDevcontainer, type ImportResult } from './devcontainer';
 import { parseSettings, settingsError, settingsText } from './extensions';
@@ -64,6 +65,9 @@ const importSummary = computed(() => {
 });
 
 const editing = computed(() => props.image !== null);
+// An empty name shows no error when the field loses the focus: the shorter text would move the
+// buttons below away under the mouse, and their first click would be lost. Preview stays off.
+const nameRule = (v: string) => v === '' || imageNameRule(v);
 const versionHint = computed(() =>
   current.value
     ? `Must be higher than ${current.value.version}: a version is built once, so its tag never changes. Default: the next patch version.`
@@ -294,7 +298,7 @@ async function commit(): Promise<void> {
             v-if="!editing"
             v-model="name"
             label="Name"
-            :rules="[imageNameRule]"
+            :rules="[nameRule]"
             hint="The image's name in the registry, e.g. python; lowercase letters or digits, separated by dots, dashes or underscores. It cannot be changed later. No default."
             persistent-hint
             autofocus
@@ -327,56 +331,7 @@ async function commit(): Promise<void> {
             data-testid="field-base-image"
           />
 
-          <div class="d-flex align-center mb-1">
-            <div class="text-title-small">Dev Container Features</div>
-            <v-spacer />
-            <v-btn
-              variant="text"
-              size="small"
-              :prepend-icon="mdiPlus"
-              data-testid="add-feature"
-              @click="rows.push({ id: '', options: '' })"
-            >
-              Add
-            </v-btn>
-          </div>
-          <p class="text-body-small text-medium-emphasis mb-2">
-            E.g. ghcr.io/devcontainers/features/node:1 with options {"version": "22"}; see
-            containers.dev/features. The Dev Containers CLI orders them by their dependencies.
-            Default: none. Rows without an ID are dropped.
-          </p>
-          <div
-            v-for="(f, i) in rows"
-            :key="i"
-            class="d-flex flex-wrap ga-2 align-start mb-2"
-            :data-testid="`feature-${i}`"
-          >
-            <v-text-field
-              v-model="f.id"
-              label="Feature ID"
-              density="compact"
-              hide-details
-              class="feature-id"
-              :data-testid="`feature-id-${i}`"
-            />
-            <v-text-field
-              v-model="f.options"
-              label="Options (JSON)"
-              density="compact"
-              :error-messages="optionsError(f.options)"
-              :hide-details="optionsError(f.options) === ''"
-              class="feature-options"
-              :data-testid="`feature-options-${i}`"
-            />
-            <v-btn
-              :icon="mdiDelete"
-              variant="text"
-              size="small"
-              :aria-label="`Remove ${f.id || 'the Feature'}`"
-              @click="rows.splice(i, 1)"
-            />
-          </div>
-
+          <FeatureList v-model="rows" />
           <ToolList v-model="tools" class="mt-4" @valid="(v: boolean) => (toolsValid = v)" />
           <ExtensionList
             v-model="extensions"
@@ -449,12 +404,6 @@ async function commit(): Promise<void> {
 </template>
 
 <style scoped>
-.feature-id {
-  flex: 2 1 320px;
-}
-.feature-options {
-  flex: 1 1 220px;
-}
 .mono :deep(textarea) {
   font-family: monospace;
   font-size: 0.85rem;

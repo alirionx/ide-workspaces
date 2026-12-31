@@ -279,6 +279,10 @@ sequenceDiagram
   generated extension. `internal/webui/openvsx` tells the dialog whether Open VSX has an extension.
   Saving an image first brings an outdated workflow up to date. `make test-image-editor` checks the
   result in a running code-server.
+- **Feature search (FP-18, ADR-0029):** `internal/webui/features` reads the public catalog of Dev
+  Container Features on the first use, keeps the needed fields in memory, refreshes them in the
+  background every 6 hours and answers searches from them. Its format is not specified, so entries
+  that cannot be read are skipped.
 - **Command-line tools (FP-19, ADR-0030):** the workflow also carries `tools.js`, which installs the
   tools with a pinned `mise` into `/opt/ide-tools` and links their programs into `/usr/local/bin`,
   in the same added layer. `tools.json` is the list the dialog searches; `make tools-list` writes

@@ -48,6 +48,7 @@ import (
 	"github.com/alirionx/ide-workspaces/internal/version"
 	"github.com/alirionx/ide-workspaces/internal/webui/api"
 	"github.com/alirionx/ide-workspaces/internal/webui/auth"
+	"github.com/alirionx/ide-workspaces/internal/webui/features"
 	"github.com/alirionx/ide-workspaces/internal/webui/k8s"
 	"github.com/alirionx/ide-workspaces/internal/webui/openvsx"
 	"github.com/alirionx/ide-workspaces/internal/webui/server"
@@ -70,6 +71,7 @@ type options struct {
 	imageBase                 string
 	imageCAFile               string
 	openVSXURL                string
+	featureIndexURL           string
 	keysSecret                string
 	admin                     auth.InitialAdmin
 	extraOrigins              string
@@ -133,6 +135,8 @@ func main() {
 	flag.StringVar(&o.openVSXURL, "open-vsx-url", openvsx.DefaultURL,
 		"Registry that the VS Code extensions of images are checked against (FP16-F-05); "+
 			"empty turns the check off.")
+	flag.StringVar(&o.featureIndexURL, "feature-index-url", features.DefaultURL,
+		"Catalog of Dev Container Features that the image dialog searches (FP18-F-09); empty turns the search off.")
 	o.settings.Bind(flag.CommandLine)
 	flag.Parse()
 
@@ -231,7 +235,12 @@ func run(o options, log *slog.Logger) error {
 		return fmt.Errorf("--open-vsx-url: %w", err)
 	}
 	extensions := &openvsx.Client{URL: vsxURL}
-	imageRepos := api.NewImageRepos(store, svc, o.imageBase, log).WithExtensions(extensions)
+	indexURL, err := features.ParseURL(o.featureIndexURL)
+	if err != nil {
+		return fmt.Errorf("--feature-index-url: %w", err)
+	}
+	catalog := &features.Catalog{URL: indexURL, Log: log}
+	imageRepos := api.NewImageRepos(store, svc, o.imageBase, log).WithExtensions(extensions).WithFeatures(catalog)
 	if o.imageCAFile != "" {
 		hc, err := caClient(o.imageCAFile, 20*time.Second)
 		if err != nil {
@@ -239,6 +248,7 @@ func run(o options, log *slog.Logger) error {
 		}
 		imageRepos.WithHTTPClient(hc)
 		extensions.HTTP = hc
+		catalog.HTTP = hc
 	}
 
 	appSrv := &http.Server{

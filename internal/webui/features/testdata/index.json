@@ -1,0 +1,45 @@
+{
+  "collections": [
+    {
+      "sourceInformation": { "name": "Community", "maintainer": "Jane Doe", "ociReference": "ghcr.io/jane/features" },
+      "features": [
+        { "id": "ghcr.io/jane/features/node", "version": "1.0.0", "majorVersion": "1", "name": "Node.js", "description": "Another Node.js", "documentationURL": "javascript:alert(1)" },
+        { "id": "ghcr.io/jane/features/old-node", "version": "0.3.0", "majorVersion": "0", "name": "Old Node.js", "deprecated": true, "documentationURL": "http://example.org/old" },
+        { "id": "ghcr.io/jane/features/eslint", "version": "1.2.0", "majorVersion": "1", "name": "ESLint", "description": "Lints JavaScript with Node" },
+        { "id": "ghcr.io/Jane/features/Mixed", "version": "2.0.0", "name": "", "options": { "good": { "type": "string" }, "bad": ["x"], "not valid": { "type": "string" }, "null": null } },
+        { "id": "ghcr.io/jane/features/bad id", "version": "1.0.0", "majorVersion": "1", "name": "node with a bad ID" },
+        { "id": 7, "name": "node with a number" },
+        "node as a string",
+        null
+      ]
+    },
+    "not a collection",
+    { "sourceInformation": "broken", "features": "broken" },
+    {
+      "sourceInformation": { "name": "Reference", "maintainer": "Dev Container Spec Maintainers" },
+      "features": [
+        {
+          "id": "ghcr.io/devcontainers/features/docker-in-docker", "version": "4.1.4", "majorVersion": "4", "name": "Docker (Docker-in-Docker)",
+          "description": "Create child containers inside a container", "keywords": ["moby", 5],
+          "privileged": true, "init": false, "mounts": [{ "source": "a", "target": "/b", "type": "volume" }], "securityOpt": [], "entrypoint": "/start.sh",
+          "postCreateCommand": { "a": "b" }
+        },
+        {
+          "id": "ghcr.io/devcontainers/features/typescript-node", "version": "1.0.0", "majorVersion": "1", "name": "TypeScript"
+        },
+        {
+          "id": "ghcr.io/devcontainers/features/node", "version": "2.1.2", "majorVersion": "2", "name": "Node.js (via nvm), yarn and pnpm.",
+          "documentationURL": "https://github.com/devcontainers/features/tree/main/src/node",
+          "description": "Installs Node.js, nvm, yarn, pnpm, and needed dependencies.",
+          "options": {
+            "version": { "type": "string", "proposals": ["lts", "22"], "default": "lts", "description": "Select a version" },
+            "nodeGypDependencies": { "type": "boolean", "default": true },
+            "installYarn": { "type": "boolean", "default": "false" },
+            "arch": { "type": "string", "enum": ["x64", "arm64"] }
+          }
+        },
+        { "id": "ghcr.io/devcontainers/features/nodes-only", "version": "1.0.0", "majorVersion": "1", "name": "Cluster", "description": "official, but only by its text: node" }
+      ]
+    }
+  ]
+}
