@@ -58,6 +58,10 @@ Tried on 2026-12-29 with code-server 4.149.0 in the base image, in a browser:
 - **Check against Open VSX.** The web UI asks Open VSX whether an extension exists. Only the ID
   and the version are sent. The address is a chart value; an empty one switches the check off, for
   clusters without internet access.
+- **Search in Open VSX (added 2026-12-31).** The image dialog searches Open VSX through the backend,
+  as hardly anyone knows the IDs by heart. Unlike the catalog of Features (ADR-0029), the registry
+  is too large to be kept in memory, so the typed text is sent there, but nothing about the user.
+  The same chart value switches it off.
 - **The workflow comes first.** Before saving an image the web UI updates an outdated build
   workflow in the repository. Otherwise an old workflow would build the image without its
   extensions and report success.

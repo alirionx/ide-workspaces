@@ -106,6 +106,7 @@ function mountView(routes: Record<string, Route>, role: Role = 'image-maintainer
     'GET /api/image-repos/devboxes/images': [200, images()],
     'GET /api/image-tools': [200, toolList],
     'GET /api/features': [200, { enabled: false, total: 0, hits: [] }],
+    'GET /api/extensions': [200, { enabled: false, hits: [] }],
     ...routes,
   });
   const pinia = createPinia();

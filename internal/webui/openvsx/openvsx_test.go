@@ -18,6 +18,8 @@ package openvsx
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +93,63 @@ func TestParseURL_FP16_F_05(t *testing.T) {
 		if _, err := ParseURL(in); err == nil {
 			t.Errorf("ParseURL(%q) accepted", in)
 		}
+	}
+}
+
+func TestSearch_FP16_F_12(t *testing.T) {
+	var query string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		if r.URL.Path != "/api/-/search" {
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+		switch r.URL.Query().Get("query") {
+		case "busy":
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "gone":
+			w.WriteHeader(http.StatusNotFound)
+		case "broken":
+			_, _ = w.Write([]byte(`<html>`))
+		case "nothing":
+			_, _ = w.Write([]byte(`{"offset": 0, "totalSize": 0, "extensions": []}`))
+		default:
+			_, _ = w.Write([]byte(`{"offset": 0, "totalSize": 5, "extensions": [
+				{"name": "vscode-yaml", "namespace": "redhat", "displayName": "YAML", "description": "YAML support", "downloadCount": 9754374, "verified": true, "deprecated": false},
+				{"name": "yaml", "namespace": "vscode", "displayName": "YAML Language Basics (built-in)"},
+				{"name": "old", "namespace": "jane", "deprecated": true},
+				{"name": "", "namespace": "jane"},
+				{"name": "plain", "namespace": "jane"}]}`))
+		}
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, HTTP: srv.Client()}
+
+	got, err := c.Search(t.Context(), "yaml & more")
+	want := []Hit{
+		{ID: "redhat.vscode-yaml", Name: "YAML", Description: "YAML support", Downloads: 9754374, Verified: true},
+		{ID: "jane.plain", Name: "plain"},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Search = %+v, %v", got, err)
+	}
+	if query != "query=yaml+%26+more&size=30" {
+		t.Errorf("query %q", query)
+	}
+	if got, err := c.Search(t.Context(), "nothing"); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("nothing = %+v, %v", got, err)
+	}
+	for text, want := range map[string]string{"busy": "answered with HTTP 429", "gone": "has no search", "broken": "gave no usable answer"} {
+		if _, err := c.Search(t.Context(), text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	srv.Close()
+	if _, err := c.Search(t.Context(), "yaml"); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Errorf("unreachable: %v", err)
+	}
+	if off := (&Client{}); off.Enabled() {
+		t.Error("the zero client is enabled")
+	} else if _, err := off.Search(t.Context(), "yaml"); err == nil {
+		t.Error("the switched-off search answered")
 	}
 }

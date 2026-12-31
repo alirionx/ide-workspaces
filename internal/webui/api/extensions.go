@@ -29,13 +29,23 @@ import (
 // extensionChecks is the number of extensions looked up at the same time.
 const extensionChecks = 8
 
-// ExtensionChecker tells whether the registry of code-server has an extension (FP16-F-04).
-type ExtensionChecker interface {
+// ExtensionRegistry tells whether the registry of code-server has an extension (FP16-F-04) and
+// searches it (FP16-F-12).
+type ExtensionRegistry interface {
+	Enabled() bool
 	Check(ctx context.Context, id, version string) openvsx.Result
+	Search(ctx context.Context, text string) ([]openvsx.Hit, error)
+}
+
+// ExtensionSearchResponse is the answer of GET /api/extensions. Without a search text it only
+// tells whether there is a registry to search.
+type ExtensionSearchResponse struct {
+	Enabled bool          `json:"enabled"`
+	Hits    []openvsx.Hit `json:"hits"`
 }
 
 // WithExtensions sets the registry that extensions are checked against.
-func (a *ImageRepos) WithExtensions(c ExtensionChecker) *ImageRepos {
+func (a *ImageRepos) WithExtensions(c ExtensionRegistry) *ImageRepos {
 	a.extensions = c
 	return a
 }
@@ -52,6 +62,30 @@ func (a *ImageRepos) extension(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, a.extensions.Check(r.Context(), id, version))
+}
+
+// searchExtensions searches the registry for the image dialog (FP16-F-12). Hits whose ID an image
+// cannot name are left out.
+func (a *ImageRepos) searchExtensions(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) > maxQueryLength {
+		a.writeError(w, "searching extensions", invalidf("the search text must not be longer than %d characters", maxQueryLength))
+		return
+	}
+	resp := ExtensionSearchResponse{Enabled: a.extensions.Enabled(), Hits: []openvsx.Hit{}}
+	if q != "" && resp.Enabled {
+		hits, err := a.extensions.Search(r.Context(), q)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadGateway, httpx.CodeUpstream, "extensions cannot be searched: "+err.Error())
+			return
+		}
+		for _, h := range hits {
+			if _, _, err := imagedef.ParseExtension(h.ID); err == nil {
+				resp.Hits = append(resp.Hits, h)
+			}
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 // checkExtensions refuses extensions that the registry does not have, naming them, and returns

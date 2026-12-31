@@ -866,8 +866,9 @@ with a newer release of ide-workspaces; until then use an own source.
 An image can carry VS Code extensions and editor settings, so its workspaces have them at the first
 start without a download (FP-16, ADR-0023).
 
-- **Adding extensions:** in the image dialog, step **Editor**, by their ID, e.g. `redhat.vscode-yaml`, or with a
-  version, `redhat.vscode-yaml@2.0.0`. Without one the build takes the newest stable version.
+- **Adding extensions:** in the image dialog, step **Editor**: search by name, e.g. `yaml`, and click
+  a hit, or use **Add by ID**, e.g. `redhat.vscode-yaml`. For a fixed version append it to the ID:
+  `redhat.vscode-yaml@2.0.0`. Without one the build takes the newest stable version.
 - **Open VSX:** extensions come from [open-vsx.org](https://open-vsx.org), not from Microsoft's
   marketplace. Some are missing there, e.g. Pylance (`ms-python.vscode-pylance`). The dialog marks
   them, and an image with a missing extension cannot be saved. Extensions that only a Feature names
@@ -885,9 +886,9 @@ start without a download (FP-16, ADR-0023).
 - **Existing repositories:** a repository linked with an older release gets the new build workflow
   with the next image that is saved, as a commit of its own.
 
-For the check the web UI needs outbound HTTPS to `open-vsx.org` and sends only the ID and the
-version. `imageManagement.openVSXURL` names another registry, and an empty value turns the check
-off; without an answer, images can still be saved. The CI runner needs Open VSX in any case.
+For the check and the search the web UI needs outbound HTTPS to `open-vsx.org`. It sends only the ID
+and the version, or the text of the search. `imageManagement.openVSXURL` names another registry, and
+an empty value turns both off; without an answer, images can still be saved. The CI runner needs Open VSX in any case.
 
 ### Linking a repository
 

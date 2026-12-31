@@ -930,7 +930,8 @@ The Git repository is the source of truth: every save is a commit to the linked 
 **Check against Open VSX**
 
 - **FP16-F-04** MUST check each extension, and its version if one is given, against Open VSX when it is entered, imported or saved, and show its display name and publisher. A missing extension is marked, and saving it is refused with `422` naming it. If Open VSX does not answer, the dialog says that the check was not possible, and saving stays possible.
-- **FP16-F-05** MUST send Open VSX only the ID and the version, through the web UI's backend, with a short time limit and a short in-memory cache. The chart value `imageManagement.openVSXURL` (default `https://open-vsx.org`) sets the address; empty switches the check off.
+- **FP16-F-05** MUST send Open VSX only the ID and the version, or the text of a search (FP16-F-12), through the web UI's backend, with a short time limit; answers to checks are kept in a short in-memory cache. The chart value `imageManagement.openVSXURL` (default `https://open-vsx.org`) sets the address; empty switches the check and the search off.
+- **FP16-F-12** MUST offer a search of Open VSX in the image dialog (added 2026-12-31): while typing, it shows up to 30 hits in the order of Open VSX with name, ID, downloads, description and a note if the publisher is not verified. A click adds the extension without a version. Extensions that code-server brings along (publisher `vscode`), deprecated ones and those in the list already are left out. Typing in an ID stays possible, also when Open VSX does not answer, which the dialog says.
 
 **Build**
 
@@ -948,6 +949,7 @@ The Git repository is the source of truth: every save is a commit to the linked 
 
 | Method | Path | Action |
 | --- | --- | --- |
+| GET | `/api/extensions?q=` | Hits of the search in Open VSX; without a text only whether it is switched on; 502 if Open VSX does not answer |
 | GET | `/api/extensions/{id}?version=` | Whether Open VSX has the extension: found, missing or not checked, with display name and publisher |
 | POST, PUT | `/api/image-repos/{repo}/images`, `/api/image-repos/{repo}/images/{image}` | Additionally accept `extensions` and `settings`; the response names an updated workflow |
 
@@ -1465,6 +1467,7 @@ These requirements apply to all feature packs and are checked in every pack.
 | OIDC in the UI | As in the user's project capi-navigator: one provider, discovery test before saving, preview, write-only secret, a switch that keeps the settings, local sign-in always on, turning it off ends the sessions of OIDC users (FP-17, ADR-0028, the user's choice 2026-12-30) |
 | Order after FP-17 | FP-19 command-line tools in images, then FP-18 feature search. The user's choice (2026-12-30) |
 | FP-15 image components | Dropped; only the feature search is built, as FP-18. The rest comes back with a concrete need (ADR-0029, the user's choice 2026-12-30) |
+| Extension search | In the image dialog, asked live from Open VSX through the backend, so the typed text goes to `open-vsx.org` (FP-16, ADR-0023, the user's choice 2026-12-31) |
 | Resources of a workspace | Changed under **Settings** in its menu, without an entry of their own (FP-5, the user's choice 2026-12-31) |
 | Long forms | The image dialog in steps and the Settings page in tabs instead of one long form each (FP-9, FP-11, the user's choice 2026-12-31) |
 | Options of a Feature | Stay a JSON field, with the catalog's options as help below it and a click to take one over, instead of a generated form (FP-18, ADR-0029, the user's choice 2026-12-30) |

@@ -79,7 +79,7 @@ type ImageRepos struct {
 	log         *slog.Logger
 	newProvider ProviderFactory
 	digests     DigestResolver
-	extensions  ExtensionChecker
+	extensions  ExtensionRegistry
 	features    *features.Catalog
 	// baseImage is the default base image of new images: the devbox base of the release.
 	baseImage string
@@ -127,6 +127,7 @@ func (a *ImageRepos) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/image-repos/{repo}/images/{image}/builds", m(a.builds))
 	mux.Handle("POST /api/image-repos/{repo}/images/{image}/builds", m(a.rebuild))
 	mux.Handle("GET /api/image-repos/{repo}/images/{image}/digest", m(a.digest))
+	mux.Handle("GET /api/extensions", m(a.searchExtensions))
 	mux.Handle("GET /api/extensions/{id}", m(a.extension))
 	mux.Handle("GET /api/image-tools", m(a.tools))
 	mux.Handle("GET /api/features", m(a.searchFeatures))

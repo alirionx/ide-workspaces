@@ -133,8 +133,8 @@ func main() {
 		"PEM file with extra CA certificates for the Git providers and registries of image repositories, "+
 			"e.g. of a self-hosted Gitea (FP11-F-02).")
 	flag.StringVar(&o.openVSXURL, "open-vsx-url", openvsx.DefaultURL,
-		"Registry that the VS Code extensions of images are checked against (FP16-F-05); "+
-			"empty turns the check off.")
+		"Registry that is searched for VS Code extensions and that those of images are checked against "+
+			"(FP16-F-05, FP16-F-12); empty turns both off.")
 	flag.StringVar(&o.featureIndexURL, "feature-index-url", features.DefaultURL,
 		"Catalog of Dev Container Features that the image dialog searches (FP18-F-09); empty turns the search off.")
 	o.settings.Bind(flag.CommandLine)

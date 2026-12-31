@@ -148,6 +148,20 @@ export interface ExtensionCheck {
   reason?: string;
 }
 
+// An extension that a search of Open VSX found (FP16-F-12). All texts come from its publisher.
+export interface ExtensionHit {
+  id: string;
+  name: string;
+  description?: string;
+  downloads: number;
+  verified?: boolean;
+}
+
+export interface ExtensionSearch {
+  enabled: boolean;
+  hits: ExtensionHit[];
+}
+
 export interface ImageRequest {
   name?: string;
   image: string;
@@ -238,6 +252,10 @@ export const imagesApi = {
     getJSON<FeatureSearch>(`/api/features${q ? `?${new URLSearchParams({ q }).toString()}` : ''}`),
   featureInfo: (id: string) =>
     getJSON<FeatureInfo>(`/api/features/info?${new URLSearchParams({ id }).toString()}`),
+  searchExtensions: (q: string) =>
+    getJSON<ExtensionSearch>(
+      `/api/extensions${q ? `?${new URLSearchParams({ q }).toString()}` : ''}`,
+    ),
   checkExtension: (id: string, version: string) =>
     getJSON<ExtensionCheck>(
       `/api/extensions/${enc(id)}${version ? `?${new URLSearchParams({ version }).toString()}` : ''}`,

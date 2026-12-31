@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { mdiDelete, mdiPlus } from '@mdi/js';
-import { computed, onBeforeUnmount, reactive, watch } from 'vue';
-import { imagesApi, type ExtensionCheck } from '../../api/images';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { imagesApi, type ExtensionCheck, type ExtensionHit } from '../../api/images';
 import { extensionErrors, maxExtensions, parseExtension } from './extensions';
 
-// The VS Code extensions of an image (FP16-F-02). Every entry is looked up in Open VSX while it is
-// typed (FP16-F-04); the server checks again on saving.
+// The VS Code extensions of an image (FP16-F-02), found with a search of Open VSX (FP16-F-12) or
+// typed in. Every entry is looked up there while it is typed (FP16-F-04); the server checks again
+// on saving.
 const rows = defineModel<string[]>({ required: true });
 const emit = defineEmits<{ valid: [valid: boolean] }>();
 
@@ -65,7 +66,96 @@ watch(
   },
   { deep: true, immediate: true },
 );
-onBeforeUnmount(() => clearTimeout(timer));
+
+// The search only helps: without it, or without an answer, extensions are typed in.
+const enabled = ref(false);
+const search = ref('');
+const selected = ref<ExtensionHit | null>(null);
+const found = ref<ExtensionHit[]>([]);
+const answered = ref(false);
+const busy = ref(false);
+const searchError = ref('');
+let seq = 0;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+// Long descriptions would make the menu wider than the dialog (its width without the padding).
+const fieldWidth = 852;
+
+const listed = computed(
+  () => new Set(rows.value.map((r) => (r.trim().split('@')[0] ?? '').toLowerCase())),
+);
+const hits = computed(() => found.value.filter((h) => !listed.value.has(h.id.toLowerCase())));
+const noHits = computed(() => {
+  if (search.value?.trim() && !answered.value) return 'Searching Open VSX …';
+  if (!answered.value) return 'Type a name, e.g. yaml or python.';
+  return found.value.length
+    ? 'Everything found is in the list already.'
+    : 'No extension found; if you know its ID, use "Add by ID".';
+});
+
+onMounted(async () => {
+  try {
+    enabled.value = (await imagesApi.searchExtensions('')).enabled;
+  } catch {
+    // Extensions are typed in as before.
+  }
+});
+
+watch(search, () => {
+  clearTimeout(searchTimer);
+  seq++;
+  busy.value = false;
+  searchError.value = '';
+  if (!search.value?.trim()) {
+    found.value = [];
+    answered.value = false;
+    return;
+  }
+  searchTimer = setTimeout(() => void runSearch(), 300);
+});
+
+async function runSearch(): Promise<void> {
+  const mine = ++seq;
+  busy.value = true;
+  try {
+    const r = await imagesApi.searchExtensions(search.value.trim());
+    if (mine !== seq) return;
+    found.value = r.hits;
+    answered.value = true;
+  } catch (e) {
+    if (mine !== seq) return;
+    found.value = [];
+    answered.value = true;
+    searchError.value = `${(e as Error).message.replace(/\.$/, '')}. You can still add extensions by their ID.`;
+  } finally {
+    if (mine === seq) busy.value = false;
+  }
+}
+
+function add(hit: ExtensionHit | null): void {
+  if (hit) {
+    // An empty row, e.g. from "Add by ID", is filled first.
+    const empty = rows.value.findIndex((r) => r.trim() === '');
+    if (empty >= 0) rows.value[empty] = hit.id;
+    else rows.value.push(hit.id);
+  }
+  selected.value = null;
+  // The field writes the name of the hit into the search after this.
+  void nextTick(() => (search.value = ''));
+}
+
+const count = new Intl.NumberFormat('en', { notation: 'compact' });
+const about = (hit: ExtensionHit) =>
+  [
+    hit.id,
+    `${count.format(hit.downloads)} downloads`,
+    ...(hit.verified ? [] : ['publisher not verified']),
+  ].join(' · ');
+
+onBeforeUnmount(() => {
+  clearTimeout(timer);
+  clearTimeout(searchTimer);
+  seq++;
+});
 </script>
 
 <template>
@@ -81,15 +171,48 @@ onBeforeUnmount(() => clearTimeout(timer));
         data-testid="add-extension"
         @click="rows.push('')"
       >
-        Add
+        Add by ID
       </v-btn>
     </div>
     <p class="text-body-small text-medium-emphasis mb-2">
-      E.g. redhat.vscode-yaml, or redhat.vscode-yaml@2.0.0 for a fixed version; without one, the
-      build takes the newest stable version. They come from open-vsx.org, not from Microsoft's
-      marketplace, so some are missing. Users can disable them, but not update or remove them.
-      Default: none. Empty rows are dropped.
+      By their ID, e.g. redhat.vscode-yaml, or redhat.vscode-yaml@2.0.0 for a fixed version; without
+      one, the build takes the newest stable version. They come from open-vsx.org, not from
+      Microsoft's marketplace, so some are missing. Users can disable them, but not update or remove
+      them. Default: none. Empty rows are dropped.
     </p>
+    <v-autocomplete
+      v-if="enabled"
+      v-model="selected"
+      v-model:search="search"
+      :items="hits"
+      item-title="name"
+      item-value="id"
+      return-object
+      no-filter
+      label="Add an extension"
+      placeholder="Search Open VSX by name or description"
+      density="compact"
+      maxlength="200"
+      :loading="busy"
+      :disabled="rows.length >= maxExtensions"
+      :error-messages="searchError"
+      :hide-details="searchError === ''"
+      :no-data-text="noHits"
+      :menu-props="{ maxWidth: fieldWidth }"
+      class="mb-3"
+      data-testid="extension-search"
+      @update:model-value="add"
+    >
+      <template #item="{ props: item, item: hit }">
+        <v-list-item v-bind="item" :title="hit.name" :data-testid="`extension-hit-${hit.id}`">
+          <div class="text-body-small">{{ about(hit) }}</div>
+          <div class="text-body-small text-medium-emphasis text-truncate">
+            {{ hit.description }}
+          </div>
+        </v-list-item>
+      </template>
+    </v-autocomplete>
+
     <div v-for="(_, i) in rows" :key="i" class="d-flex ga-2 align-start mb-3">
       <v-text-field
         v-model="rows[i]"

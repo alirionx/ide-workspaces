@@ -276,7 +276,8 @@ sequenceDiagram
   the missing permission. There are no webhooks: the page polls while a build runs.
 - **Extensions and settings (FP-16, ADR-0023):** the workflow carries `editor.js`, which installs
   the extensions as built-in ones of code-server and writes the settings as the defaults of a small
-  generated extension. `internal/webui/openvsx` tells the dialog whether Open VSX has an extension.
+  generated extension. `internal/webui/openvsx` tells the dialog whether Open VSX has an extension and
+  searches it.
   Saving an image first brings an outdated workflow up to date. `make test-image-editor` checks the
   result in a running code-server.
 - **Feature search (FP-18, ADR-0029):** `internal/webui/features` reads the public catalog of Dev

@@ -19,6 +19,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -35,7 +36,19 @@ const (
 )
 
 // fakeExtensions is an Open VSX that knows the YAML extension, also as version 1.15.0.
-type fakeExtensions struct{ down bool }
+type fakeExtensions struct{ down, off bool }
+
+func (f *fakeExtensions) Enabled() bool { return !f.off }
+
+func (f *fakeExtensions) Search(_ context.Context, text string) ([]openvsx.Hit, error) {
+	if f.down {
+		return nil, errors.New("open-vsx.org does not answer")
+	}
+	if text != "yaml" {
+		return nil, nil
+	}
+	return []openvsx.Hit{{ID: yamlExtension, Name: "YAML", Downloads: 7}, {ID: "bad_name.x y", Name: "Bad"}}, nil
+}
 
 func (f *fakeExtensions) Check(_ context.Context, id, version string) openvsx.Result {
 	switch {
@@ -70,6 +83,32 @@ func TestExtension_FP16_F_04(t *testing.T) {
 	e.vsx.down = true
 	if got := decodeBody[openvsx.Result](t, e.do("mia", http.MethodGet, "/api/extensions/a.b", nil)); got.State != openvsx.Unchecked || got.Reason == "" {
 		t.Errorf("down: %+v", got)
+	}
+}
+
+func TestSearchExtensions_FP16_F_12(t *testing.T) {
+	const path = "/api/extensions"
+	for _, tt := range []struct {
+		name, path string
+		down, off  bool
+		code       int
+		body       string
+	}{
+		{"hit, without an ID that images cannot name", path + "?q=+yaml+", false, false, 200,
+			`{"enabled":true,"hits":[{"id":"redhat.vscode-yaml","name":"YAML","downloads":7}]}`},
+		{"no hit", path + "?q=nothing", false, false, 200, `{"enabled":true,"hits":[]}`},
+		{"no text", path, true, false, 200, `{"enabled":true,"hits":[]}`},
+		{"long text", path + "?q=" + strings.Repeat("a", 201), false, false, 422, "200 characters"},
+		{"off", path + "?q=yaml", false, true, 200, `{"enabled":false,"hits":[]}`},
+		{"unreachable", path + "?q=yaml", true, false, 502, "cannot be searched: open-vsx.org does not answer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newImageEnv(t, idev1alpha1.ProviderGitHub)
+			e.vsx.down, e.vsx.off = tt.down, tt.off
+			if rec := e.do("mia", http.MethodGet, tt.path, nil); rec.Code != tt.code || !strings.Contains(rec.Body.String(), tt.body) {
+				t.Errorf("%d %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 

@@ -14,16 +14,19 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 // Package openvsx asks Open VSX, the extension registry of code-server, whether an extension
-// exists (FP16-F-04, FP16-F-05). It sends only the ID and the version.
+// exists (FP16-F-04), and searches it (FP16-F-12). It sends only the ID and the version, or the
+// text of the search (FP16-F-05).
 package openvsx
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +41,10 @@ const (
 	// cacheTTL and cacheSize bound the answers kept in memory.
 	cacheTTL  = 5 * time.Minute
 	cacheSize = 1000
+	// searchSize is the number of hits asked for.
+	searchSize = 30
+	// builtinNamespace holds the extensions that are part of VS Code, and so of code-server.
+	builtinNamespace = "vscode"
 	// maxBody bounds an answer; one with many versions has some 10 KiB.
 	maxBody = 2 << 20
 )
@@ -65,7 +72,17 @@ type Result struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// Client asks one registry. The zero URL switches the check off.
+// Hit is one extension that a search found. All texts come from its publisher.
+type Hit struct {
+	// ID is <publisher>.<name>.
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Downloads   int64  `json:"downloads"`
+	Verified    bool   `json:"verified,omitempty"`
+}
+
+// Client asks one registry. The zero URL switches the check and the search off.
 type Client struct {
 	URL  string
 	HTTP *http.Client
@@ -125,34 +142,10 @@ func (c *Client) store(key string, r Result) {
 }
 
 func (c *Client) ask(ctx context.Context, id, version string) Result {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	publisher, name, _ := strings.Cut(id, ".")
-	address := c.URL + "/api/" + url.PathEscape(publisher) + "/" + url.PathEscape(name)
+	path := "/api/" + url.PathEscape(publisher) + "/" + url.PathEscape(name)
 	if version != "" {
-		address += "/" + url.PathEscape(version)
-	}
-	host := strings.TrimPrefix(c.URL, "https://")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return Result{State: Unchecked, Reason: host + " could not be asked"}
-	}
-	req.Header.Set("Accept", "application/json")
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return Result{State: Unchecked, Reason: host + " does not answer"}
-	}
-	defer func() { _ = resp.Body.Close() }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return Result{State: Missing}
-	default:
-		return Result{State: Unchecked, Reason: fmt.Sprintf("%s answered with HTTP %d", host, resp.StatusCode)}
+		path += "/" + url.PathEscape(version)
 	}
 	var body struct {
 		Name                 string `json:"name"`
@@ -161,8 +154,14 @@ func (c *Client) ask(ctx context.Context, id, version string) Result {
 		NamespaceDisplayName string `json:"namespaceDisplayName"`
 		Verified             bool   `json:"verified"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&body); err != nil || body.Name == "" {
-		return Result{State: Unchecked, Reason: host + " gave no usable answer"}
+	err := c.get(ctx, path, &body)
+	switch {
+	case errors.Is(err, errNotFound):
+		return Result{State: Missing}
+	case err != nil:
+		return Result{State: Unchecked, Reason: err.Error()}
+	case body.Name == "":
+		return Result{State: Unchecked, Reason: c.host() + " gave no usable answer"}
 	}
 	r := Result{State: Found, Name: body.DisplayName, Publisher: body.NamespaceDisplayName, Verified: body.Verified}
 	if r.Name == "" {
@@ -172,4 +171,81 @@ func (c *Client) ask(ctx context.Context, id, version string) Result {
 		r.Publisher = body.Namespace
 	}
 	return r
+}
+
+// Enabled tells whether there is a registry to ask.
+func (c *Client) Enabled() bool { return c.URL != "" }
+
+// Search returns the best hits for a text, without extensions that code-server brings along and
+// deprecated ones (FP16-F-12). The error tells why there is no answer.
+func (c *Client) Search(ctx context.Context, text string) ([]Hit, error) {
+	if !c.Enabled() {
+		return nil, errors.New("the search is switched off")
+	}
+	var body struct {
+		Extensions []struct {
+			Name          string `json:"name"`
+			Namespace     string `json:"namespace"`
+			DisplayName   string `json:"displayName"`
+			Description   string `json:"description"`
+			DownloadCount int64  `json:"downloadCount"`
+			Verified      bool   `json:"verified"`
+			Deprecated    bool   `json:"deprecated"`
+		} `json:"extensions"`
+	}
+	query := url.Values{"query": {text}, "size": {strconv.Itoa(searchSize)}}
+	switch err := c.get(ctx, "/api/-/search?"+query.Encode(), &body); {
+	case errors.Is(err, errNotFound):
+		return nil, fmt.Errorf("%s has no search", c.host())
+	case err != nil:
+		return nil, err
+	}
+	hits := make([]Hit, 0, len(body.Extensions))
+	for _, e := range body.Extensions {
+		if e.Name == "" || e.Namespace == "" || e.Deprecated || strings.EqualFold(e.Namespace, builtinNamespace) {
+			continue
+		}
+		h := Hit{ID: e.Namespace + "." + e.Name, Name: e.DisplayName, Description: e.Description,
+			Downloads: e.DownloadCount, Verified: e.Verified}
+		if h.Name == "" {
+			h.Name = e.Name
+		}
+		hits = append(hits, h)
+	}
+	return hits, nil
+}
+
+var errNotFound = errors.New("not found")
+
+func (c *Client) host() string { return strings.TrimPrefix(c.URL, "https://") }
+
+// get reads one answer of the registry. Its errors are meant for the user.
+func (c *Client) get(ctx context.Context, path string, into any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+path, nil)
+	if err != nil {
+		return fmt.Errorf("%s could not be asked", c.host())
+	}
+	req.Header.Set("Accept", "application/json")
+	hc := c.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("%s does not answer", c.host())
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return errNotFound
+	default:
+		return fmt.Errorf("%s answered with HTTP %d", c.host(), resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(into); err != nil {
+		return fmt.Errorf("%s gave no usable answer", c.host())
+	}
+	return nil
 }
