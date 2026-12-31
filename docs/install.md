@@ -14,8 +14,8 @@ workspace access are explained in [auth.md](auth.md).
 The chart `oci://ghcr.io/alirionx/charts/ide-workspaces` installs into one namespace, called the
 system namespace below (`ide-workspaces-system` in the examples):
 
-- the CRDs `WorkspaceUser`, `WorkspaceTemplate`, `Workspace`, `WorkspaceBackup` and
-  `ImageRepository`;
+- the CRDs `WorkspaceUser`, `WorkspaceTemplate`, `Workspace`, `WorkspaceBackup`,
+  `ImageRepository` and `PlatformSettings`;
 - the operator (one active replica) and the web UI (two replicas with a PodDisruptionBudget);
 - a `Gateway` with the listeners `app` (`app.<base domain>`) and `workspaces` (`*.<base domain>`),
   plus the Envoy Gateway policies for timeouts, access logs and the access check;
@@ -31,8 +31,8 @@ system namespace below (`ide-workspaces-system` in the examples):
 - the namespace `ide-workspaces-backup-credentials` for the users' backup targets (see
   [Backups](#backups)). It stays on uninstall.
 
-All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui` and
-`-devbox-base`); no pull secret is needed.
+All images are public on GHCR (`ghcr.io/alirionx/ide-workspaces-operator`, `-webui`,
+`-devbox-base` and `-dockerd`); no pull secret is needed.
 
 Each user gets a namespace `ws-<username>`. The operator creates it together with a NetworkPolicy
 and a LimitRange, and with [limits](#limits-per-user) ResourceQuotas. Each workspace in it consists of a PersistentVolumeClaim for the home directory,
@@ -202,11 +202,11 @@ Install:
 
 ```bash
 helm upgrade --install ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
-  --version 0.1.0 --namespace ide-workspaces-system --create-namespace \
+  --version 0.2.0 --namespace ide-workspaces-system --create-namespace \
   -f ide-workspaces-values.yaml --wait
 ```
 
-The chart is also attached as `ide-workspaces-0.1.0.tgz` to the GitHub release. `helm install`
+The chart is also attached as `ide-workspaces-0.2.0.tgz` to the GitHub release. `helm install`
 accepts that file instead of the `oci://` reference.
 
 ## 6. Point DNS to the Gateway
@@ -283,13 +283,18 @@ kubectl -n ide-workspaces-system get pods,gateway,certificate
 
 ### Security notes
 
-Release 0.1.0 accepts a few risks that need cluster-side measures to close (ADR-0015):
+A few accepted risks need cluster-side measures to close (ADR-0015 and the
+[security review](security-review-0.2.0.md)):
 
 - The operator holds rights on Deployments, Services, PVCs and HTTPRoutes in every namespace, and
   the web UI may delete PVCs in every namespace. Both restrict themselves to `ws-*` namespaces in
   code; protect their service accounts like cluster-admin credentials.
 - Whoever may label namespaces can attach routes to `*.<base domain>`. Grant that right only to
   cluster admins.
+- Public node addresses are not blocked for workspaces. On Azure, the platform address
+  `168.63.129.16/32` is not either, and in clusters with NAT64 the range `64:ff9b::/96` leads around
+  the blocked IPv4 networks. Add what applies to `operator.egressBlockedCIDRs`, together with the
+  default ranges, as the value replaces them.
 - Behind a load balancer that translates source addresses, all clients share one address for the
   sign-in limits. Set `externalTrafficPolicy: Local` on the Gateway's service where your load
   balancer supports it (ADR-0011).
@@ -944,15 +949,30 @@ to pull its images, and the Gitea runner's Docker daemon needs it under
 ## Upgrading
 
 1. Read the release notes of the new version.
-2. **Apply the CRDs first.** Helm installs the CRDs from the chart's `crds/` directory only on the
-   first install and never upgrades them:
+2. Upgrade Envoy Gateway if the release notes name a newer version. Helm does not upgrade its CRDs, so
+   they come first:
+
+   ```bash
+   helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm --version v1.10.1 \
+     --set crds.envoyGateway.enabled=true | kubectl apply --server-side --force-conflicts -f -
+   helm upgrade envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 \
+     --namespace envoy-gateway-system --reuse-values --wait
+   ```
+
+   This leaves the CRDs of the Gateway API as they are, which is right within Envoy Gateway v1.10. For
+   a jump from an older minor version follow the
+   [upgrade notes of Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-yaml/).
+3. **Apply the CRDs of the chart before the chart.** Helm installs the CRDs from the chart's `crds/`
+   directory only on the first install and never upgrades them:
 
    ```bash
    helm pull oci://ghcr.io/alirionx/charts/ide-workspaces --version <new version> --untar
-   kubectl apply --server-side -f ide-workspaces/crds/
+   kubectl apply --server-side --force-conflicts -f ide-workspaces/crds/
    ```
 
-3. Upgrade the release with the same values file:
+   `--force-conflicts` takes the CRDs over from Helm, which created them; without it the command stops
+   with *conflict with "helm"*.
+4. Upgrade the release with the same values file:
 
    ```bash
    helm upgrade ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
@@ -964,11 +984,12 @@ What an upgrade does:
 - The web UI rolls over one replica at a time. Users stay signed in, because sessions live in
   cookies sealed with the key in the Secret `ide-workspaces-keys`. Keep that Secret.
 - Running workspaces keep running. Only a new default template image shows **Update available** on
-  their cards. Exception: the upgrade to a version with [ports](#ports) (FP-10) restarts running
-  workspaces once, as the command line of code-server changes. Announce it to your users.
+  their cards. Exception: the upgrade from 0.1.0 to 0.2.0 restarts running workspaces once, as the command line of code-server changes. Announce it to your users.
 - Running workspaces with [Docker](#docker-in-workspaces) restart once with **every** upgrade, because
   the sidecar image has the version of the chart (`operator.dockerImage.tag` pins it). Their
   containers stop; images, volumes and the home stay.
+- A linked image repository gets the build workflow of the new version, as a commit of its own, when
+  an image is saved the next time.
 - Images built on the previous base image keep working. Rebuild them when convenient, so servers that
   listen on `localhost` are reached at their [port's address](#ports).
 - [Idle timeouts](#stopping-unused-workspaces) (FP-7) stop nothing until a template or a user sets
@@ -1014,7 +1035,7 @@ make kind-up
 export KUBECONFIG=$PWD/.kube/kind-ide-workspaces.kubeconfig
 
 helm upgrade --install ide-workspaces oci://ghcr.io/alirionx/charts/ide-workspaces \
-  --version 0.1.0 --namespace ide-workspaces-system --create-namespace \
+  --version 0.2.0 --namespace ide-workspaces-system --create-namespace \
   -f hack/kind/values.yaml --wait
 ```
 
